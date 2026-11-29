@@ -143,8 +143,8 @@ tags:
     description: Supplier management (Supplier Manage → Supplier)
   - name: Units
     description: Product unit management (Product Manage → Unit)
-  - name: Brands
-    description: Brand management (Product Manage → Brand)
+  - name: Product Brands
+    description: Product brand management (Product Manage → Brand)
   - name: Product Categories
     description: Product category management (Product Manage → Product Category)
   - name: Product Types
@@ -894,7 +894,8 @@ paths:
         | `system-configuration` | `user-role` | `GET /roles` | `id` (SL), `name` (Name), `status` (Status) |
         | `supplier-manage` | `supplier-group` | `GET /supplier-groups` | `id` (SL), `name` (Name), `status` (Status) |
         | `product-manage` | `product-category` | `GET /product-categories` | `id` (SL), `name` (Name), `parent_name` (Parent Category), `priority` (Priority), `status` (Status) |
-        | `product-manage` | `unit` | `GET /units` | `id` (SL), `name` (Name), `status` (Status) |
+        | `product-manage` | `product-unit` | `GET /units` | `id` (SL), `name` (Name), `status` (Status) |
+        | `product-manage` | `product-brand` | `GET /product-brands` | `id` (SL), `name` (Name), `status` (Status) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -979,7 +980,8 @@ paths:
             File download (`Content-Disposition: attachment`). File name:
             `<file_name>-<YYYY-MM-DD>.<xlsx|csv|pdf>`, e.g. `customer-groups-2026-11-26.xlsx`,
             `user-roles-2026-11-26.xlsx`, `supplier-groups-2026-11-29.xlsx`,
-            `product-categories-2026-11-29.xlsx` or `units-2026-11-29.xlsx`.
+            `product-categories-2026-11-29.xlsx`, `units-2026-11-29.xlsx` or
+            `product-brands-2026-11-29.xlsx`.
             The first row has the column headings.
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
@@ -1062,7 +1064,9 @@ paths:
         | `customer-manage` | `customer` | [customer.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/salesSetup/customer/customer.xlsx) |
         | `customer-manage` | `customer-group` | [customerGroup.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/salesSetup/customerGroup/customerGroup.xlsx) |
         | `supplier-manage` | `supplier-group` | [supplierGroup.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/supplierGroup/supplierGroup.xlsx) |
-        | `product-manage` | `unit` | [unit.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/unit/unit.xlsx) |
+        | `product-manage` | `product-category` | [productCategory.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/category/productCategory.xlsx) |
+        | `product-manage` | `product-unit` | [productUnit.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/unit/productUnit.xlsx) |
+        | `product-manage` | `product-brand` | [productBrand.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/brand/productBrand.xlsx) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -1119,7 +1123,25 @@ paths:
           repeated in the file. Spaces at the start / end are removed.
         - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending`, `Cancel` (case-sensitive).
 
-        ### menu `unit`
+        ### menu `product-category`
+
+        | name | parent | priority | status |
+        |---|---|---|---|
+        | test | | 1 | Approved |
+        | test 2 | | 2 | Inactive |
+
+        - **First row is the header** and must be exactly `name`, `parent`, `priority`, `status`
+          (lowercase, this order, no other columns). No data after column D.
+        - `name`: required, 2–100 characters (same rules as `POST /product-categories`), unique among
+          categories that are not soft-deleted (case-insensitive, of any company) and not repeated in
+          the file (case-insensitive). Spaces at the start / end are removed.
+        - `parent`: optional; the **exact** name (spelling, upper / lower case and spaces) of a category
+          that already exists and is not soft-deleted (`Parent category 'test x' not found. Use the exact
+          name.`). A category added earlier in the same file cannot be used as a parent.
+        - `priority`: optional, a whole number.
+        - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending`, `Cancel` (case-sensitive).
+
+        ### menu `product-unit`
 
         | name | status |
         |---|---|
@@ -1132,6 +1154,21 @@ paths:
         - `name`: required, 2–100 characters (same rules as `POST /units`), unique among the
           company's units (case-insensitive, so `kg` is taken when `KG` exists; soft-deleted units are
           not counted) and not repeated in the file (case-insensitive). Spaces at the start / end are removed.
+        - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending`, `Cancel` (case-sensitive).
+
+        ### menu `product-brand`
+
+        | name | status |
+        |---|---|
+        | test | Approved |
+        | test 2 | Inactive |
+        | test 3 | Pending |
+
+        - **First row is the header** and must be exactly `name`, `status` (lowercase, this order, no
+          other columns). No data after column B.
+        - `name`: required, 2–100 characters (same rules as `POST /product-brands`), unique among
+          brands that are not soft-deleted (case-insensitive, of any company) and not repeated in the
+          file (case-insensitive). Spaces at the start / end are removed.
         - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending`, `Cancel` (case-sensitive).
 
         Required permission: `module:<module>.menu:<menu>.permission:create`
@@ -1162,7 +1199,7 @@ paths:
                 menu:
                   type: string
                   maxLength: 255
-                  description: "`customer`, `customer-group`, `supplier-group` or `unit`."
+                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit` or `product-brand`."
                   example: customer
                 importFile:
                   type: string
@@ -1210,12 +1247,28 @@ paths:
                     message: 2 supplier groups imported successfully.
                     data:
                       imported: 2
+                category:
+                  summary: menu product-category
+                  value:
+                    code: 201
+                    success: true
+                    message: 2 product categories imported successfully.
+                    data:
+                      imported: 2
                 unit:
-                  summary: menu unit
+                  summary: menu product-unit
                   value:
                     code: 201
                     success: true
                     message: 3 units imported successfully.
+                    data:
+                      imported: 3
+                brand:
+                  summary: menu product-brand
+                  value:
+                    code: 201
+                    success: true
+                    message: 3 brands imported successfully.
                     data:
                       imported: 3
 
@@ -1295,7 +1348,7 @@ paths:
                       importFile:
                         - "Invalid file format. First row must be: name, customer_group, contact_person, phone, email, address, branch, customer_media, sales_representative, division, district, thana, union, tax_identification_number, credit_limit, status (see the demo file)."
                 invalidFormatCustomerGroup:
-                  summary: "customer-group / supplier-group / unit: first row is not exactly \"name, status\""
+                  summary: "customer-group / supplier-group / product-unit / product-brand: first row is not exactly \"name, status\""
                   value:
                     code: 422
                     success: false
@@ -1303,6 +1356,15 @@ paths:
                     errors:
                       importFile:
                         - "Invalid file format. First row must be: name, status (see the demo file)."
+                invalidFormatCategory:
+                  summary: "product-category: first row is not exactly \"name, parent, priority, status\""
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Invalid file format. First row must be: name, parent, priority, status (see the demo file). "
+                    errors:
+                      importFile:
+                        - "Invalid file format. First row must be: name, parent, priority, status (see the demo file)."
                 noRows:
                   summary: Header only, no data rows
                   value:
@@ -1379,7 +1441,7 @@ paths:
                       row_9:
                         - Invalid file format. Only name and status columns are allowed.
                 rowErrorsUnit:
-                  summary: "unit: wrong rows (name taken case-insensitively, status empty / invalid, name too short, duplicated in the file, extra column data)"
+                  summary: "product-unit: wrong rows (name taken case-insensitively, status empty / invalid, name too short, duplicated in the file, extra column data)"
                   value:
                     code: 422
                     success: false
@@ -1397,6 +1459,36 @@ paths:
                         - The name is duplicated in the file (row 6).
                       row_8:
                         - Invalid file format. Only the demo file columns are allowed.
+                rowErrorsCategory:
+                  summary: "product-category: wrong rows (parent not found, priority not a number, name taken, status invalid)"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Parent category 'test x' not found. Use the exact name. The priority must be an integer. The name has already been taken. The status must be one of: Approved, Inactive, Pending, Cancel. "
+                    errors:
+                      row_2:
+                        - Parent category 'test x' not found. Use the exact name.
+                      row_3:
+                        - The priority must be an integer.
+                      row_4:
+                        - The name has already been taken.
+                      row_5:
+                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                rowErrorsBrand:
+                  summary: "product-brand: wrong rows (name taken, duplicated in the file, status invalid, name too short)"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The name has already been taken. The name is duplicated in the file (row 3). The status must be one of: Approved, Inactive, Pending, Cancel. The name must be at least 2 characters. "
+                    errors:
+                      row_2:
+                        - The name has already been taken.
+                      row_4:
+                        - The name is duplicated in the file (row 3).
+                      row_5:
+                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                      row_6:
+                        - The name must be at least 2 characters.
 
         "500":
           description: The file passed validation but saving failed; nothing is saved.
@@ -2378,8 +2470,8 @@ paths:
                       branch_id: 1
                       branch:
                         id: 1
-                        name: Dhaka
-                      name: Tongi
+                        name: test
+                      name: test 2
                       email: tongi.store@example.com
                       phone: "01700000202"
                       address: Tongi Road, Gazipur
@@ -2391,8 +2483,8 @@ paths:
                       branch_id: 1
                       branch:
                         id: 1
-                        name: Dhaka
-                      name: Karamtola
+                        name: test
+                      name: test 3
                       email: karamtola.store@example.com
                       phone: "01700000201"
                       address: Karamtola, Dhaka
@@ -2466,8 +2558,8 @@ paths:
                   branch_id: 2
                   branch:
                     id: 2
-                    name: Chattogram
-                  name: Agrabad Store
+                    name: test 4
+                  name: test 5
                   email: agrabad.store@example.com
                   phone: "01711000111"
                   address: Agrabad, Chattogram
@@ -2562,7 +2654,7 @@ paths:
               nameAndStatus:
                 summary: Rename and change status
                 value:
-                  name: Agrabad Store 2
+                  name: test
                   status: Pending
               clearEmail:
                 summary: Clear the email
@@ -2591,8 +2683,8 @@ paths:
                   branch_id: 2
                   branch:
                     id: 2
-                    name: Chattogram
-                  name: Agrabad Store
+                    name: test 2
+                  name: test 3
                   email: agrabad.store@example.com
                   phone: "01711000111"
                   address: Agrabad Commercial Area
@@ -2752,8 +2844,8 @@ paths:
                   branch_id: 2
                   branch:
                     id: 2
-                    name: Chattogram
-                  name: Agrabad Store
+                    name: test
+                  name: test 2
                   email: agrabad.store@example.com
                   phone: "01711000111"
                   address: Agrabad, Chattogram
@@ -2867,14 +2959,14 @@ paths:
                   items:
                     - id: 4
                       company_id: 1
-                      name: Barisal
+                      name: test
                       bn_name: বরিশাল
                       url: www.barisaldiv.gov.bd
                       status: Approved
                       created_at: "2025-01-18T10:02:08.000000Z"
                     - id: 6
                       company_id: 1
-                      name: Dhaka
+                      name: test 2
                       bn_name: ঢাকা
                       url: www.dhakadiv.gov.bd
                       status: Approved
@@ -3307,8 +3399,8 @@ paths:
                       division_id: 1
                       division:
                         id: 1
-                        name: Chattagram
-                      name: Comilla
+                        name: test
+                      name: test 2
                       bn_name: কুমিল্লা
                       lat: "23.4682747"
                       lon: "91.1788135"
@@ -3320,8 +3412,8 @@ paths:
                       division_id: 1
                       division:
                         id: 1
-                        name: Chattagram
-                      name: Feni
+                        name: test
+                      name: test 3
                       bn_name: ফেনী
                       lat: "23.023231"
                       lon: "91.3840844"
@@ -3395,8 +3487,8 @@ paths:
                   division_id: 6
                   division:
                     id: 6
-                    name: Dhaka
-                  name: Api District
+                    name: test 4
+                  name: test 5
                   bn_name: null
                   lat: "23.81"
                   lon: "90.41"
@@ -3492,7 +3584,7 @@ paths:
               moveAndRename:
                 summary: Move to another division, rename and change status
                 value:
-                  name: Api District 2
+                  name: test
                   division_id: 7
                   status: Pending
               clearUrl:
@@ -3522,8 +3614,8 @@ paths:
                   division_id: 7
                   division:
                     id: 7
-                    name: Rangpur
-                  name: Api District 2
+                    name: test 2
+                  name: test
                   bn_name: null
                   lat: "24.00"
                   lon: "90.41"
@@ -3671,8 +3763,8 @@ paths:
                   division_id: 6
                   division:
                     id: 6
-                    name: Dhaka
-                  name: Api District
+                    name: test
+                  name: test 2
                   bn_name: null
                   lat: "23.81"
                   lon: "90.41"
@@ -3860,7 +3952,7 @@ paths:
                     - name
             example:
               district_id: 1
-              name: Sample Upazila
+              name: test
               bn_name: নমুনা উপজেলা
               url: https://sample-upazila.example.com
 
@@ -3887,7 +3979,7 @@ paths:
                   district:
                     id: 1
                     name: Test District
-                  name: Sample Upazila
+                  name: test
                   bn_name: নমুনা উপজেলা
                   url: https://sample-upazila.example.com
                   status: Approved
@@ -4315,7 +4407,7 @@ paths:
                     - name
             example:
               upazila_id: 1
-              name: Sample Union
+              name: test
               bn_name: নমুনা ইউনিয়ন
               url: https://sample-union.example.com
 
@@ -4342,7 +4434,7 @@ paths:
                   upazila:
                     id: 1
                     name: Test Upazila
-                  name: Sample Union
+                  name: test
                   bn_name: নমুনা ইউনিয়ন
                   url: https://sample-union.example.com
                   status: Approved
@@ -4786,7 +4878,7 @@ paths:
                     - name
                     - phone
             example:
-              name: Sample Employee
+              name: test
               phone: "01700000002"
               email: sample.employee@example.com
               designation: Sales Representative
@@ -4821,7 +4913,7 @@ paths:
                   supervisor:
                     id: 2
                     name: Test Supervisor
-                  name: Sample Employee
+                  name: test
                   designation: Sales Representative
                   email: sample.employee@example.com
                   phone: "01700000002"
@@ -5595,12 +5687,12 @@ paths:
                   items:
                     - id: 2
                       company_id: 1
-                      name: Wholesale
+                      name: test
                       status: Approved
                       created_at: "2026-11-09T10:20:00.000000Z"
                     - id: 1
                       company_id: 1
-                      name: Retail
+                      name: test 2
                       status: Inactive
                       created_at: "2026-11-09T10:15:00.000000Z"
                   pagination:
@@ -5757,7 +5849,7 @@ paths:
                 data:
                   id: 1
                   company_id: 1
-                  name: Wholesale Partner
+                  name: test
                   status: Inactive
                   created_at: "2026-11-09T10:15:00.000000Z"
 
@@ -5899,7 +5991,7 @@ paths:
                 data:
                   id: 2
                   company_id: 1
-                  name: Wholesale
+                  name: test
                   status: Inactive
                   created_at: "2026-11-09T10:20:00.000000Z"
 
@@ -7079,12 +7171,12 @@ paths:
                   items:
                     - id: 2
                       company_id: 1
-                      name: Importer
+                      name: test
                       status: Approved
                       created_at: "2026-11-09T10:20:00.000000Z"
                     - id: 1
                       company_id: 1
-                      name: Local
+                      name: test 2
                       status: Inactive
                       created_at: "2026-11-09T10:15:00.000000Z"
                   pagination:
@@ -7617,7 +7709,7 @@ paths:
                     - supplier_type
                     - phone
             example:
-              name: Sample Supplier
+              name: test
               supplier_type: 1
               phone: "01700000022"
               email: sample.supplier@example.com
@@ -7649,7 +7741,7 @@ paths:
                   id: 75
                   company_id: 1
                   code: SID261100074
-                  name: Sample Supplier
+                  name: test
                   contact_person: Test Contact
                   supplier_type: 1
                   supplier_group:
@@ -7945,7 +8037,7 @@ paths:
         Soft-deleted units are not listed. The units are in `data.items` and the
         pagination info in `data.pagination`.
 
-        Required permission: `module:product-manage.menu:unit.permission:view`
+        Required permission: `module:product-manage.menu:product-unit.permission:view`
       operationId: listUnits
 
       security:
@@ -8014,12 +8106,12 @@ paths:
                   items:
                     - id: 2
                       company_id: 1
-                      name: KG
+                      name: test
                       status: Approved
                       created_at: "2026-11-09T10:20:00.000000Z"
                     - id: 1
                       company_id: 1
-                      name: L
+                      name: test 2
                       status: Inactive
                       created_at: "2026-11-09T10:15:00.000000Z"
                   pagination:
@@ -8047,7 +8139,7 @@ paths:
         - `name` must be unique within the logged-in user's company (not case-sensitive).
           Soft-deleted units and other companies' units are not counted.
 
-        Required permission: `module:product-manage.menu:unit.permission:create`
+        Required permission: `module:product-manage.menu:product-unit.permission:create`
       operationId: createUnit
 
       security:
@@ -8119,7 +8211,7 @@ paths:
         - `status` is taken from the body (`Approved`, `Inactive`, `Pending` or `Cancel`).
         - `company_id` is set to the logged-in user's company.
 
-        Required permission: `module:product-manage.menu:unit.permission:edit`
+        Required permission: `module:product-manage.menu:product-unit.permission:edit`
       operationId: updateUnit
 
       security:
@@ -8197,7 +8289,7 @@ paths:
         (`products.unit_id`; soft-deleted products are not counted). The web list uses the same check
         to hide the delete button; the API blocks the delete on the server.
 
-        Required permission: `module:product-manage.menu:unit.permission:delete`
+        Required permission: `module:product-manage.menu:product-unit.permission:delete`
       operationId: deleteUnit
 
       security:
@@ -8263,7 +8355,7 @@ paths:
       description: |
         Sets the unit's status to `Approved` or `Inactive`.
 
-        Required permission: `module:product-manage.menu:unit.permission:change-status`
+        Required permission: `module:product-manage.menu:product-unit.permission:change-status`
       operationId: updateUnitStatus
 
       security:
@@ -8306,7 +8398,7 @@ paths:
                 data:
                   id: 2
                   company_id: 1
-                  name: KG
+                  name: test
                   status: Inactive
                   created_at: "2026-11-09T10:20:00.000000Z"
 
@@ -8336,10 +8428,10 @@ paths:
                   status:
                     - The selected status is invalid.
 
-  /brands:
+  /product-brands:
     get:
       tags:
-        - Brands
+        - Product Brands
       summary: List brands
       description: |
         Paginated list of brands (API version of the web list `admin/inventory-setup-brand-list`).
@@ -8347,7 +8439,7 @@ paths:
         user's company). Soft-deleted brands are not listed. The brands are in `data.items` and
         the pagination info in `data.pagination`.
 
-        Required permission: `module:product-manage.menu:brand.permission:view`
+        Required permission: `module:product-manage.menu:product-brand.permission:view`
       operationId: listBrands
 
       security:
@@ -8416,12 +8508,12 @@ paths:
                   items:
                     - id: 1
                       company_id: 1
-                      name: Brand1
+                      name: test
                       status: Approved
                       created_at: "2025-01-18T10:02:06.000000Z"
                     - id: 2
                       company_id: 1
-                      name: Brand2
+                      name: test 2
                       status: Approved
                       created_at: "2025-01-18T10:02:06.000000Z"
                   pagination:
@@ -8438,21 +8530,20 @@ paths:
 
     post:
       tags:
-        - Brands
+        - Product Brands
       summary: Create brand
       description: |
         Creates a brand (API version of the web form `admin/inventory-setup-brand-create`). The
-        validation rules are the same as the web form, read from the brand form settings, with
-        two changes:
+        validation rules are written in the API (not read from the brand form settings):
 
+        - `name` is required, 2–100 characters (100 is the size of the database column).
         - `name` must be unique among brands that are not soft-deleted (not case-sensitive), of
           any company. The web form also counts soft-deleted brands.
-        - `name` may be at most 100 characters (the size of the database column).
 
         `status` is always saved as `Approved` and `company_id` is set to the logged-in user's
         company, even if other values are sent.
 
-        Required permission: `module:product-manage.menu:brand.permission:create`
+        Required permission: `module:product-manage.menu:product-brand.permission:create`
       operationId: createBrand
 
       security:
@@ -8492,7 +8583,7 @@ paths:
                 data:
                   id: 6
                   company_id: 1
-                  name: Api Brand
+                  name: test
                   status: Approved
                   created_at: "2026-11-09T10:57:20.000000Z"
 
@@ -8508,10 +8599,10 @@ paths:
         "422":
           $ref: "#/components/responses/BrandValidationError"
 
-  /brands/{id}:
+  /product-brands/{id}:
     put:
       tags:
-        - Brands
+        - Product Brands
       summary: Update brand
       description: |
         Updates a brand (API version of the web edit form `admin/inventory-setup-brand-edit/{id}`).
@@ -8520,11 +8611,13 @@ paths:
 
         - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`);
           otherwise the brand keeps its current status.
-        - `name` must be unique among brands that are not soft-deleted (not case-sensitive);
-          the brand's own name may be kept.
+        - `name` has the same rules as `POST /product-brands` (2–100 characters, unique among
+          brands that are not soft-deleted, not case-sensitive); the brand's own name may be kept.
         - `company_id` is set to the logged-in user's company.
+        - The name and the status are saved in one database transaction: if saving fails,
+          nothing is changed.
 
-        Required permission: `module:product-manage.menu:brand.permission:edit`
+        Required permission: `module:product-manage.menu:product-brand.permission:edit`
       operationId: updateBrand
 
       security:
@@ -8552,7 +8645,7 @@ paths:
               nameOnly:
                 summary: Rename only
                 value:
-                  name: Api Brand 2
+                  name: test 2
               statusOnly:
                 summary: Change only the status
                 value:
@@ -8577,7 +8670,7 @@ paths:
                 data:
                   id: 6
                   company_id: 1
-                  name: Api Brand 2
+                  name: test 2
                   status: Pending
                   created_at: "2026-11-09T10:57:20.000000Z"
 
@@ -8598,7 +8691,7 @@ paths:
 
     delete:
       tags:
-        - Brands
+        - Product Brands
       summary: Delete brand
       description: |
         Soft-deletes a brand (`deleted_at` is set; the row stays in the database). A deleted
@@ -8610,7 +8703,7 @@ paths:
         only hides the delete button for brands used by products; the API blocks the delete on
         the server.
 
-        Required permission: `module:product-manage.menu:brand.permission:delete`
+        Required permission: `module:product-manage.menu:product-brand.permission:delete`
       operationId: deleteBrand
 
       security:
@@ -8668,15 +8761,15 @@ paths:
         "419":
           $ref: "#/components/responses/CsrfMismatch"
 
-  /brands/{id}/status:
+  /product-brands/{id}/status:
     patch:
       tags:
-        - Brands
+        - Product Brands
       summary: Change brand status
       description: |
         Sets the brand's status to `Approved` or `Inactive`.
 
-        Required permission: `module:product-manage.menu:brand.permission:change-status`
+        Required permission: `module:product-manage.menu:product-brand.permission:change-status`
       operationId: updateBrandStatus
 
       security:
@@ -8719,7 +8812,7 @@ paths:
                 data:
                   id: 6
                   company_id: 1
-                  name: Api Brand
+                  name: test
                   status: Inactive
                   created_at: "2026-11-09T10:57:20.000000Z"
 
@@ -8831,7 +8924,7 @@ paths:
                   items:
                     - id: 3
                       company_id: 1
-                      name: Dyeing
+                      name: test
                       parent_id: 1
                       parent_name: Textile
                       priority: 3
@@ -8839,7 +8932,7 @@ paths:
                       created_at: "2025-01-18T10:02:07.000000Z"
                     - id: 1
                       company_id: 1
-                      name: Textile
+                      name: test 2
                       parent_id: null
                       parent_name: null
                       priority: 1
@@ -8904,12 +8997,12 @@ paths:
               topLevel:
                 summary: Top-level category
                 value:
-                  name: Api Category
+                  name: test 3
                   priority: 5
               child:
                 summary: Child of category 1
                 value:
-                  name: Api Child Category
+                  name: test 4
                   parent_id: 1
 
       responses:
@@ -8931,7 +9024,7 @@ paths:
                 data:
                   id: 11
                   company_id: 1
-                  name: Api Category
+                  name: test 3
                   parent_id: null
                   parent_name: null
                   priority: 5
@@ -9299,12 +9392,12 @@ paths:
                   items:
                     - id: 2
                       company_id: 1
-                      name: Raw Material
+                      name: test
                       status: Approved
                       created_at: "2026-11-09T10:20:00.000000Z"
                     - id: 1
                       company_id: 1
-                      name: Finished Good
+                      name: test 2
                       status: Inactive
                       created_at: "2026-11-09T10:15:00.000000Z"
                   pagination:
@@ -9378,7 +9471,7 @@ paths:
                 data:
                   id: 3
                   company_id: 1
-                  name: Semi Finished Good
+                  name: test 3
                   status: Approved
                   created_at: "2026-11-09T10:30:00.000000Z"
 
@@ -9455,7 +9548,7 @@ paths:
                 data:
                   id: 1
                   company_id: 1
-                  name: Semi Finished Good
+                  name: test
                   status: Inactive
                   created_at: "2026-11-09T10:15:00.000000Z"
 
@@ -9596,7 +9689,7 @@ paths:
                 data:
                   id: 2
                   company_id: 1
-                  name: Raw Material
+                  name: test
                   status: Inactive
                   created_at: "2026-11-09T10:20:00.000000Z"
 
@@ -10349,7 +10442,7 @@ paths:
                   items:
                     - id: 4
                       company_id: 1
-                      name: Mobile Banking
+                      name: test
                       account_id: 57
                       default_account_id: 58
                       note: BKash or Nagged
@@ -10358,7 +10451,7 @@ paths:
                       created_at: "2025-01-19T09:37:54.000000Z"
                     - id: 3
                       company_id: 0
-                      name: Bank
+                      name: test 2
                       account_id: 6
                       default_account_id: null
                       note: Cash at Bank
@@ -10421,7 +10514,7 @@ paths:
                 note:
                   $ref: "#/components/schemas/PayHeadConfigNote"
             example:
-              name: Mobile Banking
+              name: test
               account_id: 57
               default_account_id: 58
               note: BKash or Nagad
@@ -10445,7 +10538,7 @@ paths:
                 data:
                   id: 8
                   company_id: 1
-                  name: Nagad
+                  name: test 3
                   account_id: 57
                   default_account_id: 58
                   note: test
@@ -10550,7 +10643,7 @@ paths:
                 data:
                   id: 4
                   company_id: 1
-                  name: Mobile Banking
+                  name: test
                   account_id: 57
                   default_account_id: 58
                   note: BKash or Nagad
@@ -10718,7 +10811,7 @@ paths:
                 data:
                   id: 7
                   company_id: 1
-                  name: Employee Reserve
+                  name: test
                   account_id: 182
                   default_account_id: null
                   note: Employee Reserve
@@ -10833,14 +10926,14 @@ paths:
                   items:
                     - id: 3
                       company_id: 1
-                      name: Discount Received
+                      name: test
                       debit_id: 18
                       credit_id: 205
                       status: Approved
                       created_at: "2025-01-23T07:59:01.000000Z"
                     - id: 1
                       company_id: 1
-                      name: Discount Charge
+                      name: test 2
                       debit_id: 11
                       credit_id: 39
                       status: Approved
@@ -10902,7 +10995,7 @@ paths:
                 credit_id:
                   $ref: "#/components/schemas/DebitNoteReasonAccountId"
             example:
-              name: Discount Charge
+              name: test 2
               debit_id: 11
               credit_id: 39
 
@@ -10925,7 +11018,7 @@ paths:
                 data:
                   id: 10
                   company_id: 1
-                  name: Price Adjustment
+                  name: test 3
                   debit_id: 11
                   credit_id: 39
                   status: Approved
@@ -10997,7 +11090,7 @@ paths:
               nameOnly:
                 summary: Rename only
                 value:
-                  name: Discount Charge (Customer)
+                  name: test
               creditAccount:
                 summary: Change the credit account and status
                 value:
@@ -11023,7 +11116,7 @@ paths:
                 data:
                   id: 10
                   company_id: 1
-                  name: Price Adjustment
+                  name: test 2
                   debit_id: 11
                   credit_id: 205
                   status: Pending
@@ -11169,7 +11262,7 @@ paths:
                 data:
                   id: 2
                   company_id: 1
-                  name: Goods Damage Compensation
+                  name: test
                   debit_id: 18
                   credit_id: 204
                   status: Inactive
@@ -11282,14 +11375,14 @@ paths:
                   items:
                     - id: 3
                       company_id: 1
-                      name: Goods Damage
+                      name: test
                       debit_id: 202
                       credit_id: 11
                       status: Approved
                       created_at: "2025-01-23T07:53:49.000000Z"
                     - id: 1
                       company_id: 1
-                      name: Discount
+                      name: test 2
                       debit_id: 39
                       credit_id: 11
                       status: Approved
@@ -11351,7 +11444,7 @@ paths:
                 credit_id:
                   $ref: "#/components/schemas/CreditNoteReasonAccountId"
             example:
-              name: Discount
+              name: test 2
               debit_id: 39
               credit_id: 11
 
@@ -11374,7 +11467,7 @@ paths:
                 data:
                   id: 10
                   company_id: 1
-                  name: Price Adjustment
+                  name: test 3
                   debit_id: 11
                   credit_id: 39
                   status: Approved
@@ -11446,7 +11539,7 @@ paths:
               nameOnly:
                 summary: Rename only
                 value:
-                  name: Discount (Customer)
+                  name: test
               creditAccount:
                 summary: Change the credit account and status
                 value:
@@ -11472,7 +11565,7 @@ paths:
                 data:
                   id: 10
                   company_id: 1
-                  name: Price Adjustment
+                  name: test 2
                   debit_id: 11
                   credit_id: 205
                   status: Pending
@@ -11618,7 +11711,7 @@ paths:
                 data:
                   id: 2
                   company_id: 1
-                  name: Goods Damage
+                  name: test
                   debit_id: 202
                   credit_id: 11
                   status: Inactive
@@ -11732,7 +11825,7 @@ paths:
                   items:
                     - id: 2
                       company_id: 1
-                      name: Over Adjusted
+                      name: test
                       debit_id: 9
                       credit_id: 206
                       adjustment_type: In
@@ -11740,7 +11833,7 @@ paths:
                       created_at: "2025-01-23T07:52:35.000000Z"
                     - id: 1
                       company_id: 1
-                      name: Goods Damage
+                      name: test 2
                       debit_id: 202
                       credit_id: 9
                       adjustment_type: Out
@@ -11806,7 +11899,7 @@ paths:
                 adjustment_type:
                   $ref: "#/components/schemas/InventoryAdjustmentType"
             example:
-              name: Goods Damage
+              name: test 2
               debit_id: 202
               credit_id: 9
               adjustment_type: Out
@@ -11830,7 +11923,7 @@ paths:
                 data:
                   id: 5
                   company_id: 1
-                  name: Stock Found
+                  name: test 3
                   debit_id: 9
                   credit_id: 206
                   adjustment_type: In
@@ -11907,7 +12000,7 @@ paths:
               nameOnly:
                 summary: Rename only
                 value:
-                  name: Goods Damage (Warehouse)
+                  name: test
               typeAndStatus:
                 summary: Change the adjustment type and status
                 value:
@@ -11933,7 +12026,7 @@ paths:
                 data:
                   id: 5
                   company_id: 1
-                  name: Stock Found
+                  name: test 2
                   debit_id: 9
                   credit_id: 206
                   adjustment_type: Out
@@ -12080,7 +12173,7 @@ paths:
                 data:
                   id: 3
                   company_id: 1
-                  name: Under Adjusted
+                  name: test
                   debit_id: 206
                   credit_id: 9
                   adjustment_type: Out
@@ -12194,7 +12287,7 @@ paths:
                   items:
                     - id: 1
                       company_id: 1
-                      name: Cost Center 1
+                      name: test
                       status: Approved
                       created_at: "2026-01-01T00:45:50.000000Z"
                   pagination:
@@ -12262,7 +12355,7 @@ paths:
                 data:
                   id: 3
                   company_id: 1
-                  name: Finishing Unit
+                  name: test 2
                   status: Approved
                   created_at: "2026-11-10T10:38:36.000000Z"
 
@@ -12324,7 +12417,7 @@ paths:
               nameOnly:
                 summary: Rename only (status is kept)
                 value:
-                  name: Finishing Unit 2
+                  name: test
               statusOnly:
                 summary: Change only the status (name is kept)
                 value:
@@ -12349,7 +12442,7 @@ paths:
                 data:
                   id: 3
                   company_id: 1
-                  name: Finishing Unit 2
+                  name: test
                   status: Pending
                   created_at: "2026-11-10T10:38:36.000000Z"
 
@@ -12495,7 +12588,7 @@ paths:
                 data:
                   id: 1
                   company_id: 1
-                  name: Cost Center 1
+                  name: test
                   status: Inactive
                   created_at: "2026-01-01T00:45:50.000000Z"
 
@@ -12607,7 +12700,7 @@ paths:
                   items:
                     - id: 1
                       company_id: 1
-                      name: Water
+                      name: test
                       price: "0.000000"
                       description: null
                       status: Approved
@@ -12665,7 +12758,7 @@ paths:
                 description:
                   $ref: "#/components/schemas/NonInventoryDescription"
             example:
-              name: Gas
+              name: test 2
               price: 12.5
               description: LPG
 
@@ -12688,7 +12781,7 @@ paths:
                 data:
                   id: 3
                   company_id: 1
-                  name: Gas
+                  name: test 2
                   price: "12.500000"
                   description: LPG
                   status: Approved
@@ -12786,7 +12879,7 @@ paths:
                 data:
                   id: 3
                   company_id: 1
-                  name: Gas
+                  name: test
                   price: "15.000000"
                   description: LPG
                   status: Inactive
@@ -12932,7 +13025,7 @@ paths:
                 data:
                   id: 1
                   company_id: 1
-                  name: Water
+                  name: test
                   price: "0.000000"
                   description: null
                   status: Inactive
@@ -13053,7 +13146,7 @@ paths:
                   items:
                     - id: 2
                       account_code: ACG0000011
-                      name: Current Assets
+                      name: test
                       account_type_id: 1
                       account_type_name: Assets
                       parent_id: 1
@@ -13109,7 +13202,7 @@ paths:
             schema:
               $ref: "#/components/schemas/AccountGroupRequest"
             example:
-              name: Short Term Investment
+              name: test 2
               account_type_id: 1
 
       responses:
@@ -13131,7 +13224,7 @@ paths:
                 data:
                   id: 210
                   account_code: ACG0000013
-                  name: Short Term Investment
+                  name: test 2
                   account_type_id: 1
                   account_type_name: Assets
                   parent_id: 1
@@ -13196,7 +13289,7 @@ paths:
             schema:
               $ref: "#/components/schemas/AccountGroupRequest"
             example:
-              name: Fixed Assets
+              name: test
               account_type_id: 1
 
       responses:
@@ -13218,7 +13311,7 @@ paths:
                 data:
                   id: 13
                   account_code: AC0000011
-                  name: Fixed Assets
+                  name: test
                   account_type_id: 1
                   account_type_name: Assets
                   parent_id: 1
@@ -13371,7 +13464,7 @@ paths:
                 data:
                   id: 13
                   account_code: ACG0000012
-                  name: Fixed Assets
+                  name: test
                   account_type_id: 1
                   account_type_name: Assets
                   parent_id: 1
@@ -14110,7 +14203,7 @@ paths:
                     - id: 1
                       company_id: 1
                       code: null
-                      name: Silicone Softener WM-80
+                      name: test
                       category_id: 7
                       category_name: Silicone
                       brand_id: 1
@@ -14182,7 +14275,7 @@ paths:
                     - name
                     - unit_id
             example:
-              name: Silicone Softener WM-90
+              name: test 2
               code: PID0001
               unit_id: 1
               category_id: 7
@@ -14215,7 +14308,7 @@ paths:
                   id: 223
                   company_id: 1
                   code: PID0001
-                  name: Silicone Softener WM-90
+                  name: test 2
                   category_id: 7
                   category_name: Silicone
                   brand_id: 1
@@ -14455,7 +14548,7 @@ paths:
                   id: 1
                   company_id: 1
                   code: null
-                  name: Silicone Softener WM-80
+                  name: test
                   category_id: 7
                   category_name: Silicone
                   brand_id: 1
@@ -14634,7 +14727,7 @@ paths:
                   id: 1
                   company_id: 1
                   code: null
-                  name: Silicone Softener WM-80
+                  name: test
                   category_id: 7
                   category_name: Silicone
                   brand_id: 1
@@ -15670,7 +15763,7 @@ paths:
                       batch_no: 888
                       batch:
                         id: 888
-                        name: B-0001
+                        name: test
                       branch_id: 1
                       store_id: 1
                       pack_size: "1.000000"
@@ -16129,7 +16222,7 @@ paths:
                   items:
                     - id: 1
                       company_id: 1
-                      name: FinTrack Test Company
+                      name: test
                       email: info@example.com
                       phone: "01700000001"
                       website: https://example.com
@@ -16342,7 +16435,7 @@ paths:
                 data:
                   id: 1
                   company_id: 1
-                  name: FinTrack Test Company
+                  name: test
                   email: info@example.com
                   phone: "01700000001"
                   website: https://example.com
@@ -16435,7 +16528,7 @@ paths:
                 data:
                   id: 1
                   company_id: 1
-                  name: FinTrack Test Company
+                  name: test
                   email: info@example.com
                   phone: "01700000001"
                   website: https://example.com
@@ -16561,7 +16654,7 @@ paths:
                       branch_id: 1
                       branch:
                         id: 1
-                        name: Head Office
+                        name: test
                       status: Approved
                       created_at: "2026-11-14T10:20:00.000000Z"
                   pagination:
@@ -16628,7 +16721,7 @@ paths:
                   branch_id: 1
                   branch:
                     id: 1
-                    name: Head Office
+                    name: test
                   status: Approved
                   created_at: "2026-11-14T10:30:00.000000Z"
 
@@ -16707,7 +16800,7 @@ paths:
                   branch_id: 1
                   branch:
                     id: 1
-                    name: Head Office
+                    name: test
                   status: Inactive
                   created_at: "2026-11-14T10:20:00.000000Z"
 
@@ -16836,7 +16929,7 @@ paths:
                   branch_id: 1
                   branch:
                     id: 1
-                    name: Head Office
+                    name: test
                   status: Inactive
                   created_at: "2026-11-14T10:20:00.000000Z"
 
@@ -16940,14 +17033,14 @@ paths:
                   items:
                     - id: 2
                       company_id: 1
-                      name: US Dollar
+                      name: test
                       currency_symbol: $
                       exchange_rate: 122.5
                       status: Approved
                       created_at: "2026-11-14T10:20:00.000000Z"
                     - id: 1
                       company_id: 1
-                      name: Bangladeshi Taka
+                      name: test 2
                       currency_symbol: ৳
                       exchange_rate: 1
                       status: Approved
@@ -17013,7 +17106,7 @@ paths:
                 data:
                   id: 3
                   company_id: 1
-                  name: Euro
+                  name: test 3
                   currency_symbol: €
                   exchange_rate: 133.25
                   status: Approved
@@ -17090,7 +17183,7 @@ paths:
                 data:
                   id: 2
                   company_id: 1
-                  name: US Dollar
+                  name: test
                   currency_symbol: $
                   exchange_rate: 121.75
                   status: Approved
@@ -17232,7 +17325,7 @@ paths:
                 data:
                   id: 2
                   company_id: 1
-                  name: US Dollar
+                  name: test
                   currency_symbol: $
                   exchange_rate: 122.5
                   status: Inactive
@@ -17347,7 +17440,7 @@ paths:
                       branch_id: 1
                       branch:
                         id: 1
-                        name: Head Office
+                        name: test
                       brand: Toyota Hiace
                       year: "2022"
                       registration_no: DHAKA-METRO-CHA-11-2233
@@ -17417,7 +17510,7 @@ paths:
                   branch_id: 1
                   branch:
                     id: 1
-                    name: Head Office
+                    name: test
                   brand: Toyota Hiace
                   year: "2022"
                   registration_no: DHAKA-METRO-CHA-11-2233
@@ -17499,7 +17592,7 @@ paths:
                   branch_id: 1
                   branch:
                     id: 1
-                    name: Head Office
+                    name: test
                   brand: Toyota Hiace
                   year: "2023"
                   registration_no: DHAKA-METRO-CHA-11-2233
@@ -17630,7 +17723,7 @@ paths:
                   branch_id: 1
                   branch:
                     id: 1
-                    name: Head Office
+                    name: test
                   brand: Toyota Hiace
                   year: "2022"
                   registration_no: DHAKA-METRO-CHA-11-2233
@@ -18636,11 +18729,11 @@ paths:
                       branch_id: 1
                       branch:
                         id: 1
-                        name: Dhaka
+                        name: test
                       department_id: 22
                       department:
                         id: 22
-                        name: Production
+                        name: test 2
                       total_qty: "1.000000"
                       note: null
                       requisition_status: Approved
@@ -18746,7 +18839,7 @@ paths:
                   updated_at: "2026-11-16T05:02:10.000000Z"
                   created_by:
                     id: 2
-                    name: Admin
+                    name: test 3
                   updated_by: null
                   approved_by: null
                   requisition_details:
@@ -18761,7 +18854,7 @@ paths:
                       product:
                         id: 2
                         code: null
-                        name: Softener 4D
+                        name: test 4
                         category_id: 5
                         status: Approved
                         brand_id: 1
@@ -18847,11 +18940,11 @@ paths:
                   updated_at: "2026-11-15T09:21:40.000000Z"
                   created_by:
                     id: 2
-                    name: Admin
+                    name: test
                   updated_by: null
                   approved_by:
                     id: 2
-                    name: Admin
+                    name: test
                   requisition_details:
                     - id: 3
                       requisition_id: 2
@@ -18864,7 +18957,7 @@ paths:
                       product:
                         id: 2
                         code: null
-                        name: Softener 4D
+                        name: test 2
                         category_id: 5
                         status: Approved
                         brand_id: 1
@@ -19245,11 +19338,11 @@ paths:
                       branch_id: 1
                       branch:
                         id: 1
-                        name: Dhaka
+                        name: test
                       supplier_id: 1
                       supplier:
                         id: 1
-                        name: Global Chemicals (China) CO., LTD.
+                        name: test 2
                       requisition_id: "2"
                       subtotal: "1,250.00"
                       discount: "0.000000"
@@ -19403,7 +19496,7 @@ paths:
                   updated_at: "2026-11-16T05:10:22.000000Z"
                   created_by:
                     id: 2
-                    name: Admin
+                    name: test 3
                   updated_by: null
                   approved_by: null
                   order_details:
@@ -19420,7 +19513,7 @@ paths:
                       product:
                         id: 2
                         code: null
-                        name: Softener 4D
+                        name: test 4
                         category_id: 5
                         status: Approved
                         brand_id: 1
@@ -19578,7 +19671,7 @@ paths:
                   updated_at: "2026-11-16T05:10:22.000000Z"
                   created_by:
                     id: 2
-                    name: Admin
+                    name: test
                   updated_by: null
                   approved_by: null
                   order_details:
@@ -19595,7 +19688,7 @@ paths:
                       product:
                         id: 2
                         code: null
-                        name: Softener 4D
+                        name: test 2
                         category_id: 5
                         status: Approved
                         brand_id: 1
@@ -19603,7 +19696,7 @@ paths:
                       amount: "250.00"
                   supplier:
                     id: 1
-                    name: Global Chemicals (China) CO., LTD.
+                    name: test 3
                     address: Shanghai
                     phone: "212321321"
                     email: null
@@ -20023,10 +20116,10 @@ paths:
                       date: "2026-11-02"
                       supplier:
                         id: 4
-                        name: Arik Corporation
+                        name: test
                       branch:
                         id: 1
-                        name: Dhaka
+                        name: test 2
                       voucher_reference: null
                       payment_type: Credit
                       bank: null
@@ -20190,11 +20283,11 @@ paths:
                   purchases_status: Approved
                   created_by:
                     id: 2
-                    name: Admin
+                    name: test 3
                   updated_by: null
                   approved_by:
                     id: 2
-                    name: Admin
+                    name: test 3
                   purchases_details:
                     - id: 806
                       purchases_id: 446
@@ -20211,7 +20304,7 @@ paths:
                       product:
                         id: 1
                         code: null
-                        name: Silicone Softener WM-80
+                        name: test 4
                         category_id: 1
                         status: Approved
                         brand_id: 1
@@ -20230,7 +20323,7 @@ paths:
                         account:
                           id: 9
                           account_code: AC00000113
-                          name: a7
+                          name: test 5
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -20403,11 +20496,11 @@ paths:
                     purchases_status: Approved
                     created_by:
                       id: 3
-                      name: Arna Roy
+                      name: test
                     updated_by: null
                     approved_by:
                       id: 3
-                      name: Arna Roy
+                      name: test
                     created_at: "2026-11-03T10:32:10.000000Z"
                     updated_at: "2026-11-03T10:32:41.000000Z"
                     date_formatted: "2026-11-02"
@@ -20437,7 +20530,7 @@ paths:
                         product:
                           id: 77
                           code: null
-                          name: Apriton Bond
+                          name: test 2
                           category_id: 1
                           status: Approved
                           brand_id: 4
@@ -20462,10 +20555,10 @@ paths:
                           account:
                             id: 9
                             account_code: AC00000113
-                            name: a7
+                            name: test 3
                     supplier:
                       id: 4
-                      name: Arik Corporation
+                      name: test 4
                       address: null
                       phone: null
                       email: null
@@ -20475,7 +20568,7 @@ paths:
                   company_info:
                     id: 1
                     company_id: 1
-                    name: Demo Accounts ERP
+                    name: test 5
                     phone: "+8801778835183"
                     website: https://www.demo.com
                     invoice_logo: public/uploads/invoice/8511792563861.png
@@ -20897,10 +20990,10 @@ paths:
                       date: "2026-11-02"
                       branch:
                         id: 1
-                        name: Dhaka
+                        name: test
                       store:
                         id: 1
-                        name: Karamtola
+                        name: test 2
                       purchases:
                         id: 438
                         voucher_no: PUID00000438
@@ -21038,16 +21131,16 @@ paths:
                       company_id: 1
                       product:
                         id: 1
-                        name: Silicone Softener WM-80
+                        name: test 3
                       batch:
                         id: 887
-                        name: B-2026-11
+                        name: test 4
                   branch:
                     id: 1
-                    name: Dhaka
+                    name: test
                   store:
                     id: 1
-                    name: Karamtola
+                    name: test 2
                   purchases:
                     id: 445
                     voucher_no: PUID00000442
@@ -21211,27 +21304,27 @@ paths:
                         approved_quantity_formatted: "2,700.0000"
                         product:
                           id: 77
-                          name: Apriton Bond
+                          name: test
                         batch:
                           id: 885
-                          name: "260156"
+                          name: test 2
                     branch:
                       id: 1
-                      name: Dhaka
+                      name: test 3
                     store:
                       id: 1
-                      name: Karamtola
+                      name: test 4
                     purchases:
                       id: 438
                       voucher_no: PUID00000438
                       date: "2026-11-02"
                       supplier:
                         id: 4
-                        name: Arik Corporation
+                        name: test 5
                   active_columns: [product_id, batch_no, pack_size, pack_no, quantity, remaining_quantity, approved_quantity]
                   company_info:
                     id: 1
-                    name: Demo Accounts ERP
+                    name: test 6
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -21560,14 +21653,14 @@ paths:
                       date: "2026-11-17"
                       supplier:
                         id: 1
-                        name: Global Chemicals (China) CO., LTD.
+                        name: test
                       payment_type: Cash
                       bank: null
                       cheque_number: null
                       cheque_date: null
                       branch:
                         id: 1
-                        name: Dhaka
+                        name: test 2
                       credit: "1.0000"
                       status: Approved
                       can_edit: true
@@ -21718,10 +21811,10 @@ paths:
                   pending_cheque: null
                   supplier:
                     id: 1
-                    name: Global Chemicals (China) CO., LTD.
+                    name: test
                   branch:
                     id: 1
-                    name: Dhaka
+                    name: test 2
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -21936,15 +22029,15 @@ paths:
                     pending_cheque: null
                     supplier:
                       id: 1
-                      name: Global Chemicals (China) CO., LTD.
+                      name: test
                       phone: "212321321"
                     branch:
                       id: 1
-                      name: Dhaka
+                      name: test 2
                   company_info:
                     id: 1
                     company_id: 1
-                    name: Demo Accounts ERP
+                    name: test 3
                     phone: "+8801778835183"
                     email: acdemo@gmail.com
 
@@ -22312,13 +22405,13 @@ paths:
                       date: "2026-11-17"
                       branch:
                         id: 1
-                        name: Dhaka
+                        name: test
                       store:
                         id: 2
-                        name: Tongi
+                        name: test 2
                       reason:
                         id: 1
-                        name: Goods Damage
+                        name: test 3
                       adjustment_type: Out
                       subtotal: "43.7500"
                       total_qty: "0.0000"
@@ -22473,7 +22566,7 @@ paths:
                   updated_by: null
                   created_by:
                     id: 2
-                    name: Admin
+                    name: test 4
                   deleted_by: null
                   deleted_at: null
                   created_at: "2026-11-17T06:20:10.000000Z"
@@ -22494,14 +22587,14 @@ paths:
                       product:
                         id: 159
                         code: null
-                        name: Comfortsil FLD C845 (AM-6)
+                        name: test 5
                         category_id: 7
                         status: Approved
                         brand_id: 1
                         company_id: 1
                       batch:
                         id: 49
-                        name: 2426EQ291B
+                        name: test 6
                   general: null
 
         "401":
@@ -22690,7 +22783,7 @@ paths:
                     updated_by: null
                     created_by:
                       id: 2
-                      name: Admin
+                      name: test
                     deleted_by: null
                     deleted_at: null
                     created_at: "2026-11-17T03:44:32.000000Z"
@@ -22711,20 +22804,20 @@ paths:
                         product:
                           id: 2
                           code: null
-                          name: Softener 4D
+                          name: test 2
                           category_id: 5
                           status: Approved
                           brand_id: 1
                           company_id: 1
                         batch:
                           id: 773
-                          name: "260505"
+                          name: test 3
                     general: null
                   active_columns: [product_id, batch_no, pack_size, pack_no, quantity, unit_price, total_price]
                   company_info:
                     id: 1
                     company_id: 1
-                    name: Demo Accounts ERP
+                    name: test 4
                     phone: "+8801778835183"
                     website: https://www.demo.com
                     invoice_logo: public/uploads/invoice/8511792563861.png
@@ -23148,7 +23241,7 @@ paths:
                         puprice: "1.900000"
                         product:
                           id: 2
-                          name: Softener 4D
+                          name: test
                         batch: null
                 notFound:
                   summary: Nothing found
@@ -23979,7 +24072,7 @@ components:
               example: Chattogram
         name:
           type: [string, "null"]
-          example: Agrabad Store
+          example: test
         email:
           type: [string, "null"]
           format: email
@@ -24024,7 +24117,7 @@ components:
           minLength: 2
           maxLength: 100
           description: Unique within the branch (not case-sensitive).
-          example: Agrabad Store
+          example: test
         phone:
           type: string
           description: |
@@ -24061,7 +24154,7 @@ components:
           example: 1
         name:
           type: [string, "null"]
-          example: Dhaka
+          example: test
         bn_name:
           type: [string, "null"]
           description: Name in Bangla.
@@ -24128,7 +24221,7 @@ components:
               example: Chattagram
         name:
           type: [string, "null"]
-          example: Comilla
+          example: test
         bn_name:
           type: [string, "null"]
           description: Name in Bangla.
@@ -24173,7 +24266,7 @@ components:
           minLength: 2
           maxLength: 100
           description: Unique across all districts, whatever the division (not case-sensitive; soft-deleted ones not counted).
-          example: Api District
+          example: test
         bn_name:
           type: [string, "null"]
           maxLength: 100
@@ -24253,7 +24346,7 @@ components:
           description: |
             Unique within the district (not case-sensitive; soft-deleted upazilas not counted).
             Other districts may use the same name.
-          example: Sample Upazila
+          example: test
         bn_name:
           type: [string, "null"]
           maxLength: 100
@@ -24330,7 +24423,7 @@ components:
           description: |
             Unique within the upazila (not case-sensitive; soft-deleted unions not counted).
             Other upazilas may use the same name.
-          example: Sample Union
+          example: test
         bn_name:
           type: [string, "null"]
           maxLength: 100
@@ -24418,7 +24511,7 @@ components:
           type: string
           minLength: 2
           maxLength: 100
-          example: Sample Employee
+          example: test
         phone:
           type: string
           maxLength: 20
@@ -24502,7 +24595,7 @@ components:
           example: 1
         name:
           type: [string, "null"]
-          example: Wholesale
+          example: test
         status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel]
@@ -24518,7 +24611,7 @@ components:
       maxLength: 100
       description: |
         Same rules as the web form: required, 2–100 characters. Not checked for uniqueness.
-      example: Wholesale Partner
+      example: test
 
     CustomerMedia:
       type: object
@@ -24756,7 +24849,7 @@ components:
           example: 1
         name:
           type: [string, "null"]
-          example: Importer
+          example: test
         status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel]
@@ -24865,7 +24958,7 @@ components:
           type: string
           minLength: 2
           maxLength: 100
-          example: Sample Supplier
+          example: test
         supplier_type:
           type: integer
           description: Supplier group of the logged-in user's company (not soft-deleted).
@@ -24942,7 +25035,7 @@ components:
           example: 1
         name:
           type: [string, "null"]
-          example: KG
+          example: test
         status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel]
@@ -24973,7 +25066,7 @@ components:
           example: 1
         name:
           type: [string, "null"]
-          example: Brand1
+          example: test
         status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel]
@@ -24988,10 +25081,10 @@ components:
       minLength: 2
       maxLength: 100
       description: |
-        Rules come from the brand form settings (same as the web form), plus a 100-character
-        limit (the size of the database column). Must be unique among brands that are not
-        soft-deleted, of any company (not case-sensitive).
-      example: Api Brand
+        Required, 2–100 characters (100 is the size of the database column). The rules are
+        written in the API, not read from the brand form settings. Must be unique among brands
+        that are not soft-deleted, of any company (not case-sensitive).
+      example: test
 
     ProductCategory:
       type: object
@@ -25004,7 +25097,7 @@ components:
           example: 1
         name:
           type: [string, "null"]
-          example: Dyeing
+          example: test
         parent_id:
           type: [integer, "null"]
           description: ID of the parent category; `null` for a top-level category.
@@ -25061,7 +25154,7 @@ components:
           example: 1
         name:
           type: [string, "null"]
-          example: Raw Material
+          example: test
         status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel]
@@ -25079,7 +25172,7 @@ components:
         Rules come from the product type form settings (same as the web form), plus a 100-character
         limit (the size of the database column). Must be unique within the logged-in user's
         company (not case-sensitive, soft-deleted product types not counted).
-      example: Semi Finished Good
+      example: test
 
     BankAccount:
       type: object
@@ -25155,7 +25248,7 @@ components:
         name:
           type: [string, "null"]
           description: Saved as text in the transactions that use this payment type.
-          example: Mobile Banking
+          example: test
         account_id:
           type: [integer, "null"]
           description: Chart of accounts ID (ledger parent). `null` for Credit.
@@ -25188,7 +25281,7 @@ components:
       description: |
         2–55 characters (the size of the database column). Must be unique among payment types
         that are not soft-deleted (not case-sensitive).
-      example: Mobile Banking
+      example: test
 
     PayHeadConfigAccountId:
       type: integer
@@ -25220,7 +25313,7 @@ components:
           example: 1
         name:
           type: [string, "null"]
-          example: Discount Charge
+          example: test
         debit_id:
           type: [integer, "null"]
           description: Chart of accounts ID of the posted ledger that is debited.
@@ -25245,7 +25338,7 @@ components:
       description: |
         2–55 characters (the size of the database column). Must be unique among reasons that are
         not soft-deleted (not case-sensitive).
-      example: Discount Charge
+      example: test
 
     DebitNoteReasonAccountId:
       type: integer
@@ -25265,7 +25358,7 @@ components:
           example: 1
         name:
           type: [string, "null"]
-          example: Discount
+          example: test
         debit_id:
           type: [integer, "null"]
           description: Chart of accounts ID of the posted ledger that is debited.
@@ -25290,7 +25383,7 @@ components:
       description: |
         2–55 characters (the size of the database column). Must be unique among reasons that are
         not soft-deleted (not case-sensitive).
-      example: Discount
+      example: test
 
     CreditNoteReasonAccountId:
       type: integer
@@ -25310,7 +25403,7 @@ components:
           example: 1
         name:
           type: [string, "null"]
-          example: Goods Damage
+          example: test
         debit_id:
           type: [integer, "null"]
           description: Chart of accounts ID of the posted ledger that is debited.
@@ -25340,7 +25433,7 @@ components:
       description: |
         2–55 characters (the size of the database column). Must be unique among reasons that are
         not soft-deleted (not case-sensitive).
-      example: Goods Damage
+      example: test
 
     InventoryAdjustmentReasonAccountId:
       type: integer
@@ -25366,7 +25459,7 @@ components:
           example: 1
         name:
           type: [string, "null"]
-          example: Cost Center 1
+          example: test
         status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel]
@@ -25383,7 +25476,7 @@ components:
       description: |
         2–100 characters (the size of the database column). Must be unique among cost centers that
         are not soft-deleted, of any company (not case-sensitive).
-      example: Finishing Unit
+      example: test
 
     NonInventory:
       type: object
@@ -25396,7 +25489,7 @@ components:
           example: 1
         name:
           type: [string, "null"]
-          example: Water
+          example: test
         price:
           type: [string, "null"]
           description: Decimal string with 6 places (`decimal(20,6)` column), or `null`.
@@ -25420,7 +25513,7 @@ components:
       description: |
         2–100 characters (the size of the database column). Must be unique among non-inventories
         that are not soft-deleted, of any company (not case-sensitive).
-      example: Gas
+      example: test
 
     NonInventoryPrice:
       type: [number, "null"]
@@ -25443,7 +25536,7 @@ components:
           example: ACG0000012
         name:
           type: [string, "null"]
-          example: Fixed Assets
+          example: test
         account_type_id:
           type: [integer, "null"]
           example: 1
@@ -25491,7 +25584,7 @@ components:
           minLength: 2
           maxLength: 255
           description: 2–255 characters. Does not have to be unique.
-          example: Fixed Assets
+          example: test
         account_type_id:
           type: integer
           description: |
@@ -25595,7 +25688,7 @@ components:
           example: null
         name:
           type: [string, "null"]
-          example: Silicone Softener WM-80
+          example: test
         category_id:
           type: [integer, "null"]
           example: 7
@@ -25694,7 +25787,7 @@ components:
           description: |
             2–100 characters. Must be unique among products that are not soft-deleted (all
             companies).
-          example: Silicone Softener WM-90
+          example: test
         code:
           type: [string, "null"]
           maxLength: 20
@@ -26554,7 +26647,7 @@ components:
           example: 1
         name:
           type: [string, "null"]
-          example: FinTrack Test Company
+          example: test
         email:
           type: [string, "null"]
           format: email
@@ -26616,7 +26709,7 @@ components:
         name:
           type: string
           maxLength: 100
-          example: FinTrack Test Company
+          example: test
         email:
           type: string
           format: email
@@ -26723,7 +26816,7 @@ components:
           example: 1
         name:
           type: [string, "null"]
-          example: US Dollar
+          example: test
         currency_symbol:
           type: [string, "null"]
           example: $
@@ -26755,7 +26848,7 @@ components:
           minLength: 2
           maxLength: 100
           description: Unique within the logged-in user's company (soft-deleted currencies not counted).
-          example: US Dollar
+          example: test
         currency_symbol:
           type: string
           maxLength: 10
