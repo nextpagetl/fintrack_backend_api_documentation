@@ -894,6 +894,7 @@ paths:
         | `system-configuration` | `user-role` | `GET /roles` | `id` (SL), `name` (Name), `status` (Status) |
         | `supplier-manage` | `supplier-group` | `GET /supplier-groups` | `id` (SL), `name` (Name), `status` (Status) |
         | `product-manage` | `product-category` | `GET /product-categories` | `id` (SL), `name` (Name), `parent_name` (Parent Category), `priority` (Priority), `status` (Status) |
+        | `product-manage` | `unit` | `GET /units` | `id` (SL), `name` (Name), `status` (Status) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -977,8 +978,8 @@ paths:
           description: |
             File download (`Content-Disposition: attachment`). File name:
             `<file_name>-<YYYY-MM-DD>.<xlsx|csv|pdf>`, e.g. `customer-groups-2026-11-26.xlsx`,
-            `user-roles-2026-11-26.xlsx`, `supplier-groups-2026-11-29.xlsx` or
-            `product-categories-2026-11-29.xlsx`.
+            `user-roles-2026-11-26.xlsx`, `supplier-groups-2026-11-29.xlsx`,
+            `product-categories-2026-11-29.xlsx` or `units-2026-11-29.xlsx`.
             The first row has the column headings.
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
@@ -1061,6 +1062,7 @@ paths:
         | `customer-manage` | `customer` | [customer.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/salesSetup/customer/customer.xlsx) |
         | `customer-manage` | `customer-group` | [customerGroup.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/salesSetup/customerGroup/customerGroup.xlsx) |
         | `supplier-manage` | `supplier-group` | [supplierGroup.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/supplierGroup/supplierGroup.xlsx) |
+        | `product-manage` | `unit` | [unit.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/unit/unit.xlsx) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -1117,6 +1119,21 @@ paths:
           repeated in the file. Spaces at the start / end are removed.
         - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending`, `Cancel` (case-sensitive).
 
+        ### menu `unit`
+
+        | name | status |
+        |---|---|
+        | test | Approved |
+        | test 2 | Inactive |
+        | test 3 | Pending |
+
+        - **First row is the header** and must be exactly `name`, `status` (lowercase, this order, no
+          other columns). No data after column B.
+        - `name`: required, 2–100 characters (same rules as `POST /units`), unique among the
+          company's units (case-insensitive, so `kg` is taken when `KG` exists; soft-deleted units are
+          not counted) and not repeated in the file (case-insensitive). Spaces at the start / end are removed.
+        - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending`, `Cancel` (case-sensitive).
+
         Required permission: `module:<module>.menu:<menu>.permission:create`
         (e.g. `module:customer-manage.menu:customer.permission:create`).
       operationId: importData
@@ -1145,7 +1162,7 @@ paths:
                 menu:
                   type: string
                   maxLength: 255
-                  description: "`customer`, `customer-group` or `supplier-group`."
+                  description: "`customer`, `customer-group`, `supplier-group` or `unit`."
                   example: customer
                 importFile:
                   type: string
@@ -1193,6 +1210,14 @@ paths:
                     message: 2 supplier groups imported successfully.
                     data:
                       imported: 2
+                unit:
+                  summary: menu unit
+                  value:
+                    code: 201
+                    success: true
+                    message: 3 units imported successfully.
+                    data:
+                      imported: 3
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -1270,7 +1295,7 @@ paths:
                       importFile:
                         - "Invalid file format. First row must be: name, customer_group, contact_person, phone, email, address, branch, customer_media, sales_representative, division, district, thana, union, tax_identification_number, credit_limit, status (see the demo file)."
                 invalidFormatCustomerGroup:
-                  summary: "customer-group / supplier-group: first row is not exactly \"name, status\""
+                  summary: "customer-group / supplier-group / unit: first row is not exactly \"name, status\""
                   value:
                     code: 422
                     success: false
@@ -1353,6 +1378,25 @@ paths:
                         - The status field is required.
                       row_9:
                         - Invalid file format. Only name and status columns are allowed.
+                rowErrorsUnit:
+                  summary: "unit: wrong rows (name taken case-insensitively, status empty / invalid, name too short, duplicated in the file, extra column data)"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The name has already been taken. The status field is required. The status must be one of: Approved, Inactive, Pending, Cancel. The name must be at least 2 characters. The name is duplicated in the file (row 6). Invalid file format. Only the demo file columns are allowed. "
+                    errors:
+                      row_2:
+                        - The name has already been taken.
+                      row_3:
+                        - The status field is required.
+                      row_4:
+                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                      row_5:
+                        - The name must be at least 2 characters.
+                      row_7:
+                        - The name is duplicated in the file (row 6).
+                      row_8:
+                        - Invalid file format. Only the demo file columns are allowed.
 
         "500":
           description: The file passed validation but saving failed; nothing is saved.
@@ -7995,9 +8039,9 @@ paths:
         - Units
       summary: Create unit
       description: |
-        Creates a unit for the logged-in user's company. The validation rules are the same
-        as the web form (`admin/inventory-setup-unit-create`), read from the unit form settings, plus a unique
-        name check.
+        Creates a unit for the logged-in user's company (API version of the web form
+        `admin/inventory-setup-unit-create`). The validation rules are written in the API (they do not
+        come from the unit form settings): `name` required, a string, 2–100 characters, unique.
 
         - `status` is always saved as `Approved`, even if another value is sent.
         - `name` must be unique within the logged-in user's company (not case-sensitive).
@@ -8043,7 +8087,7 @@ paths:
                 data:
                   id: 3
                   company_id: 1
-                  name: PCS
+                  name: test
                   status: Approved
                   created_at: "2026-11-09T10:30:00.000000Z"
 
@@ -8066,8 +8110,9 @@ paths:
       summary: Update unit
       description: |
         Updates a unit's name and status (API version of the web edit form
-        `admin/inventory-setup-unit-edit/{id}`). The validation rules are the same as the web form,
-        plus a unique name check and a required status.
+        `admin/inventory-setup-unit-edit/{id}`). The validation rules are written in the API (they do
+        not come from the unit form settings): `name` required, a string, 2–100 characters, unique;
+        `status` required.
 
         - `name` must be unique within the logged-in user's company (not case-sensitive); the
           unit's own name may be kept.
@@ -8120,7 +8165,7 @@ paths:
                 data:
                   id: 1
                   company_id: 1
-                  name: PCS
+                  name: test
                   status: Inactive
                   created_at: "2026-11-09T10:15:00.000000Z"
 
@@ -24912,10 +24957,10 @@ components:
       minLength: 2
       maxLength: 100
       description: |
-        Rules come from the unit form settings (same as the web form), plus a 100-character
-        limit (the size of the database column). Must be unique within the logged-in user's
-        company (not case-sensitive, soft-deleted units not counted).
-      example: PCS
+        Required, a string, 2–100 characters (100 is the size of the database column). The rules
+        are written in the API, not read from the unit form settings. Must be unique within the
+        logged-in user's company (not case-sensitive, soft-deleted units not counted).
+      example: test
 
     Brand:
       type: object
@@ -29959,6 +30004,15 @@ components:
                 errors:
                   name:
                     - The name field is required.
+            shortName:
+              summary: Name shorter than 2 characters
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The name must be at least 2 characters. "
+                errors:
+                  name:
+                    - The name must be at least 2 characters.
             duplicateName:
               summary: Name already used by another unit of the company
               value:
