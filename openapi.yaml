@@ -8816,9 +8816,10 @@ paths:
       summary: Create product category
       description: |
         Creates a product category (API version of the web form
-        `admin/inventory-setup-category-create`). The validation rules are the same as the web
-        form, read from the category form settings, with these changes:
+        `admin/inventory-setup-category-create`). The validation rules are written in the API
+        (the same rules as the web form); they do not depend on the category form settings.
 
+        - `name` is required: a string of 2 to 100 characters.
         - `name` must be unique among categories that are not soft-deleted (not case-sensitive),
           of any company. The web form does not check this.
         - `parent_id`, when sent, must be the ID of a category that is not soft-deleted. Leave
@@ -8919,7 +8920,9 @@ paths:
           case-sensitive); the category's own name may be kept.
         - `parent_id` cannot be the category itself or any of its child categories (at any
           depth). Send `null` to make it a top-level category.
-        - `company_id` is set to the logged-in user's company.
+        - `company_id` is set to the logged-in user's company and `updated_by` to the logged-in user.
+        - Saving and the status are done together (one transaction): if any part fails, nothing
+          is saved.
 
         Required permission: `module:product-manage.menu:product-category.permission:edit`
       operationId: updateProductCategory
@@ -8953,7 +8956,7 @@ paths:
               nameOnly:
                 summary: Rename only
                 value:
-                  name: Api Category 2
+                  name: test
               moveToTopLevel:
                 summary: Remove the parent
                 value:
@@ -8983,7 +8986,7 @@ paths:
                 data:
                   id: 11
                   company_id: 1
-                  name: Api Category
+                  name: test
                   parent_id: null
                   parent_name: null
                   priority: 9
@@ -24978,10 +24981,11 @@ components:
       minLength: 2
       maxLength: 100
       description: |
-        Rules come from the category form settings (same as the web form): required, 2–100
-        characters. Must be unique among categories that are not soft-deleted, of any company
+        Required string of 2 to 100 characters (the same rules as the web form; 100 is the size of
+        the database column). The rules are written in the API, not read from the form settings.
+        Must be unique among categories that are not soft-deleted, of any company
         (not case-sensitive).
-      example: Api Category
+      example: test
 
     ProductCategoryParentId:
       type: [integer, "null"]
@@ -30054,6 +30058,15 @@ components:
                 errors:
                   name:
                     - The name has already been taken.
+            nameNotString:
+              summary: Name is not a string (e.g. an array)
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The name must be a string. "
+                errors:
+                  name:
+                    - The name must be a string.
             invalidParent:
               summary: parent_id is not an existing category
               value:
