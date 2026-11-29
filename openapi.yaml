@@ -893,6 +893,7 @@ paths:
         | `customer-manage` | `customer-group` | `GET /customer-groups` | `id` (SL), `name` (Name), `status` (Status) |
         | `system-configuration` | `user-role` | `GET /roles` | `id` (SL), `name` (Name), `status` (Status) |
         | `supplier-manage` | `supplier-group` | `GET /supplier-groups` | `id` (SL), `name` (Name), `status` (Status) |
+        | `product-manage` | `product-category` | `GET /product-categories` | `id` (SL), `name` (Name), `parent_name` (Parent Category), `priority` (Priority), `status` (Status) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -976,7 +977,8 @@ paths:
           description: |
             File download (`Content-Disposition: attachment`). File name:
             `<file_name>-<YYYY-MM-DD>.<xlsx|csv|pdf>`, e.g. `customer-groups-2026-11-26.xlsx`,
-            `user-roles-2026-11-26.xlsx` or `supplier-groups-2026-11-29.xlsx`.
+            `user-roles-2026-11-26.xlsx`, `supplier-groups-2026-11-29.xlsx` or
+            `product-categories-2026-11-29.xlsx`.
             The first row has the column headings.
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
@@ -9013,15 +9015,16 @@ paths:
         - Product Categories
       summary: Delete product category
       description: |
-        Soft-deletes a product category (`deleted_at` is set; the row stays in the database). A
-        deleted category is no longer listed, returns `404` on every other endpoint, and its
-        name can be used again through the API.
+        Soft-deletes a product category (`deleted_at` is set and `deleted_by` is set to the
+        logged-in user, together in one transaction; the row stays in the database). A deleted
+        category is no longer listed, returns `404` on every other endpoint, and its name can be
+        used again through the API.
 
         The category cannot be deleted (`409`) when it is still used (`errors.used_in` lists
         where):
 
         - `products` — a product has this category (soft-deleted products are not counted)
-        - `stock_summaries` — a stock summary row has this category
+        - `stock_summaries` — a stock summary row has this category (soft-deleted rows are not counted)
         - `booking_details` — a booking detail has this category (soft-deleted rows are not counted)
         - `child_categories` — another category has this one as its parent
 
@@ -9092,7 +9095,8 @@ paths:
         - Product Categories
       summary: Change product category status
       description: |
-        Sets the product category's status to `Approved` or `Inactive`.
+        Sets the product category's status to `Approved` or `Inactive`. `updated_by` is set to the
+        logged-in user, together with the status in one transaction.
 
         Required permission: `module:product-manage.menu:product-category.permission:change-status`
       operationId: updateProductCategoryStatus
@@ -9137,7 +9141,7 @@ paths:
                 data:
                   id: 11
                   company_id: 1
-                  name: Api Category
+                  name: test
                   parent_id: null
                   parent_name: null
                   priority: 5
