@@ -896,6 +896,7 @@ paths:
         | `product-manage` | `product-category` | `GET /product-categories` | `id` (SL), `name` (Name), `parent_name` (Parent Category), `priority` (Priority), `status` (Status) |
         | `product-manage` | `product-unit` | `GET /units` | `id` (SL), `name` (Name), `status` (Status) |
         | `product-manage` | `product-brand` | `GET /product-brands` | `id` (SL), `name` (Name), `status` (Status) |
+        | `product-manage` | `product-type` | `GET /product-types` | `id` (SL), `name` (Name), `status` (Status) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -980,8 +981,8 @@ paths:
             File download (`Content-Disposition: attachment`). File name:
             `<file_name>-<YYYY-MM-DD>.<xlsx|csv|pdf>`, e.g. `customer-groups-2026-11-26.xlsx`,
             `user-roles-2026-11-26.xlsx`, `supplier-groups-2026-11-29.xlsx`,
-            `product-categories-2026-11-29.xlsx`, `units-2026-11-29.xlsx` or
-            `product-brands-2026-11-29.xlsx`.
+            `product-categories-2026-11-29.xlsx`, `units-2026-11-29.xlsx`,
+            `product-brands-2026-11-29.xlsx` or `product-types-2026-11-29.xlsx`.
             The first row has the column headings.
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
@@ -1067,6 +1068,7 @@ paths:
         | `product-manage` | `product-category` | [productCategory.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/category/productCategory.xlsx) |
         | `product-manage` | `product-unit` | [productUnit.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/unit/productUnit.xlsx) |
         | `product-manage` | `product-brand` | [productBrand.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/brand/productBrand.xlsx) |
+        | `product-manage` | `product-type` | [productType.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/productType/productType.xlsx) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -1171,6 +1173,21 @@ paths:
           file (case-insensitive). Spaces at the start / end are removed.
         - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending`, `Cancel` (case-sensitive).
 
+        ### menu `product-type`
+
+        | name | status |
+        |---|---|
+        | test | Approved |
+        | test 2 | Inactive |
+        | test 3 | Pending |
+
+        - **First row is the header** and must be exactly `name`, `status` (lowercase, this order, no
+          other columns). No data after column B.
+        - `name`: required, 2–100 characters (same rules as `POST /product-types`), unique among the
+          company's product types (case-insensitive; soft-deleted product types are not counted) and
+          not repeated in the file (case-insensitive). Spaces at the start / end are removed.
+        - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending`, `Cancel` (case-sensitive).
+
         Required permission: `module:<module>.menu:<menu>.permission:create`
         (e.g. `module:customer-manage.menu:customer.permission:create`).
       operationId: importData
@@ -1199,7 +1216,7 @@ paths:
                 menu:
                   type: string
                   maxLength: 255
-                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit` or `product-brand`."
+                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand` or `product-type`."
                   example: customer
                 importFile:
                   type: string
@@ -1269,6 +1286,14 @@ paths:
                     code: 201
                     success: true
                     message: 3 brands imported successfully.
+                    data:
+                      imported: 3
+                productType:
+                  summary: menu product-type
+                  value:
+                    code: 201
+                    success: true
+                    message: 3 product types imported successfully.
                     data:
                       imported: 3
 
@@ -1348,7 +1373,7 @@ paths:
                       importFile:
                         - "Invalid file format. First row must be: name, customer_group, contact_person, phone, email, address, branch, customer_media, sales_representative, division, district, thana, union, tax_identification_number, credit_limit, status (see the demo file)."
                 invalidFormatCustomerGroup:
-                  summary: "customer-group / supplier-group / product-unit / product-brand: first row is not exactly \"name, status\""
+                  summary: "customer-group / supplier-group / product-unit / product-brand / product-type: first row is not exactly \"name, status\""
                   value:
                     code: 422
                     success: false
@@ -1489,6 +1514,21 @@ paths:
                         - "The status must be one of: Approved, Inactive, Pending, Cancel."
                       row_6:
                         - The name must be at least 2 characters.
+                rowErrorsProductType:
+                  summary: "product-type: wrong rows (name too short, status invalid, duplicated in the file, name taken case-insensitively)"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The name must be at least 2 characters. The status must be one of: Approved, Inactive, Pending, Cancel. The name is duplicated in the file (row 3). The name has already been taken. "
+                    errors:
+                      row_2:
+                        - The name must be at least 2 characters.
+                      row_3:
+                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                      row_4:
+                        - The name is duplicated in the file (row 3).
+                      row_5:
+                        - The name has already been taken.
 
         "500":
           description: The file passed validation but saving failed; nothing is saved.
@@ -9417,9 +9457,10 @@ paths:
         - Product Types
       summary: Create product type
       description: |
-        Creates a product type for the logged-in user's company. The validation rules are the same
-        as the web form (`admin/inventory-setup-product-type-create`), read from the product type form settings, plus a unique
-        name check.
+        Creates a product type for the logged-in user's company (API version of the web form
+        `admin/inventory-setup-product-type-create`). The validation rules are written in the API (they
+        do not come from the product type form settings): `name` required, a string, 2–100 characters,
+        unique; `status` required.
 
         - `status` is required and taken from the body (`Approved`, `Inactive`, `Pending` or `Cancel`).
           The web form also requires it.
@@ -9494,8 +9535,9 @@ paths:
       summary: Update product type
       description: |
         Updates a product type's name and status (API version of the web edit form
-        `admin/inventory-setup-product-type-edit/{id}`). The validation rules are the same as the web form,
-        plus a unique name check and a required status.
+        `admin/inventory-setup-product-type-edit/{id}`). The validation rules are written in the API (they
+        do not come from the product type form settings): `name` required, a string, 2–100 characters,
+        unique; `status` required.
 
         - `name` must be unique within the logged-in user's company (not case-sensitive); the
           product type's own name may be kept.
@@ -9572,9 +9614,9 @@ paths:
         - Product Types
       summary: Delete product type
       description: |
-        Soft-deletes a product type (`deleted_at` is set; the row stays in the database). A deleted
-        product type is no longer listed, returns `404` on every other endpoint, and its name can be
-        used again.
+        Soft-deletes a product type (`deleted_at` is set and `deleted_by` is set to the logged-in
+        user; the row stays in the database). A deleted product type is no longer listed, returns
+        `404` on every other endpoint, and its name can be used again.
 
         The product type cannot be deleted (`409`) when it is used by any of the products
         (`products.product_type_id`; soft-deleted products are not counted). The web list uses the same check
@@ -9644,7 +9686,8 @@ paths:
         - Product Types
       summary: Change product type status
       description: |
-        Sets the product type's status to `Approved` or `Inactive`.
+        Sets the product type's status to `Approved` or `Inactive`. `updated_by` is set to the
+        logged-in user.
 
         Required permission: `module:product-manage.menu:product-type.permission:change-status`
       operationId: updateProductTypeStatus
@@ -25169,9 +25212,9 @@ components:
       minLength: 2
       maxLength: 100
       description: |
-        Rules come from the product type form settings (same as the web form), plus a 100-character
-        limit (the size of the database column). Must be unique within the logged-in user's
-        company (not case-sensitive, soft-deleted product types not counted).
+        Required, a string, 2–100 characters (100 is the size of the database column). The rules
+        are written in the API, not read from the product type form settings. Must be unique within
+        the logged-in user's company (not case-sensitive, soft-deleted product types not counted).
       example: test
 
     BankAccount:
@@ -30274,6 +30317,24 @@ components:
                 errors:
                   name:
                     - The name field is required.
+            nameNotString:
+              summary: Name is not a string (e.g. an array)
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The name must be a string. "
+                errors:
+                  name:
+                    - The name must be a string.
+            shortName:
+              summary: Name shorter than 2 characters
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The name must be at least 2 characters. "
+                errors:
+                  name:
+                    - The name must be at least 2 characters.
             duplicateName:
               summary: Name already used by another product type of the company
               value:
