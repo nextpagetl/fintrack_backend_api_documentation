@@ -99,7 +99,7 @@ tags:
   - name: Export
     description: Excel, CSV or PDF download of a menu's list
   - name: Import
-    description: Excel import of a menu's data (customer, customer group)
+    description: Excel import of a menu's data (customer, customer group, department, bank account, ...)
   - name: Dashboard
     description: Company dashboard data
   - name: Roles
@@ -898,6 +898,10 @@ paths:
         | `product-manage` | `product-brand` | `GET /product-brands` | `id` (SL), `name` (Name), `status` (Status) |
         | `product-manage` | `product-type` | `GET /product-types` | `id` (SL), `name` (Name), `status` (Status) |
         | `system-configuration` | `branch` | `GET /branches` | `id` (SL), `name` (Name), `email` (Email), `phone` (Phone), `address` (Address), `is_default` (Default), `status` (Status) |
+        | `system-configuration` | `department` | `GET /departments` | `id` (SL), `name` (Name), `status` (Status) |
+        | `system-configuration` | `currency` | `GET /currencies` | `id` (SL), `name` (Name), `currency_symbol` (Symbol), `exchange_rate` (Exchange Rate), `status` (Status) |
+        | `accounts-setup` | `bank` | `GET /bank-accounts` | `id` (SL), `bank_name` (Bank Name), `account_name` (Account Name), `account_number` (Account Number), `branch` (Branch), `status` (Status) |
+        | `accounts-setup` | `account-type` | `GET /account-types` | `id` (SL), `name` (Name), `status` (Status) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -983,8 +987,9 @@ paths:
             `<file_name>-<YYYY-MM-DD>.<xlsx|csv|pdf>`, e.g. `customer-groups-2026-11-26.xlsx`,
             `user-roles-2026-11-26.xlsx`, `supplier-groups-2026-11-29.xlsx`,
             `product-categories-2026-11-29.xlsx`, `units-2026-11-29.xlsx`,
-            `product-brands-2026-11-29.xlsx`, `product-types-2026-11-29.xlsx` or
-            `branches-2026-11-30.xlsx`.
+            `product-brands-2026-11-29.xlsx`, `product-types-2026-11-29.xlsx`,
+            `branches-2026-11-30.xlsx`, `departments-2026-11-30.xlsx`, `currencies-2026-11-30.xlsx`,
+            `bank-accounts-2026-11-30.xlsx` or `account-types-2026-11-30.xlsx`.
             The first row has the column headings.
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
@@ -1071,6 +1076,8 @@ paths:
         | `product-manage` | `product-unit` | [productUnit.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/unit/productUnit.xlsx) |
         | `product-manage` | `product-brand` | [productBrand.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/brand/productBrand.xlsx) |
         | `product-manage` | `product-type` | [productType.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/productType/productType.xlsx) |
+        | `system-configuration` | `department` | [department.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/settings/department/department.xlsx) |
+        | `accounts-setup` | `bank` | [bank.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/accountSetup/bank/bank.xlsx) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -1190,6 +1197,40 @@ paths:
           not repeated in the file (case-insensitive). Spaces at the start / end are removed.
         - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending`, `Cancel` (case-sensitive).
 
+        ### menu `department`
+
+        | name | status |
+        |---|---|
+        | test | Approved |
+        | test 2 | Inactive |
+        | test 3 | |
+
+        - **First row is the header** and must be exactly `name`, `status` (lowercase, this order, no
+          other columns). No data after column B.
+        - `name`: required, 2–55 characters (same rules as `POST /departments`), unique among the
+          company's departments (case-insensitive; soft-deleted departments are not counted) and not
+          repeated in the file (case-insensitive). Spaces at the start / end are removed.
+        - `status`: optional; **empty means `Approved`**, otherwise exactly one of `Approved`,
+          `Inactive`, `Pending`, `Cancel` (case-sensitive).
+
+        ### menu `bank`
+
+        | bank_name | status |
+        |---|---|
+        | test | Approved |
+        | test 2 | Inactive |
+        | test 3 | |
+
+        - **First row is the header** and must be exactly `bank_name`, `status` (lowercase, this order,
+          no other columns). No data after column B.
+        - `bank_name`: required, 2–100 characters (same rules as `POST /bank-accounts`), unique among
+          the company's bank accounts (case-insensitive; soft-deleted bank accounts are not counted)
+          and not repeated in the file (case-insensitive). Spaces at the start / end are removed.
+        - `status`: optional; **empty means `Approved`**, otherwise exactly one of `Approved`,
+          `Inactive`, `Pending`, `Cancel` (case-sensitive).
+        - `account_name`, `account_number` and `branch` are not in the file; they stay empty (set
+          them later with `PUT /bank-accounts/{id}`).
+
         Required permission: `module:<module>.menu:<menu>.permission:create`
         (e.g. `module:customer-manage.menu:customer.permission:create`).
       operationId: importData
@@ -1218,7 +1259,7 @@ paths:
                 menu:
                   type: string
                   maxLength: 255
-                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand` or `product-type`."
+                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `department` or `bank`."
                   example: customer
                 importFile:
                   type: string
@@ -1298,6 +1339,22 @@ paths:
                     message: 3 product types imported successfully.
                     data:
                       imported: 3
+                department:
+                  summary: menu department
+                  value:
+                    code: 201
+                    success: true
+                    message: 3 departments imported successfully.
+                    data:
+                      imported: 3
+                bank:
+                  summary: menu bank
+                  value:
+                    code: 201
+                    success: true
+                    message: 3 bank accounts imported successfully.
+                    data:
+                      imported: 3
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -1375,7 +1432,7 @@ paths:
                       importFile:
                         - "Invalid file format. First row must be: name, customer_group, contact_person, phone, email, address, branch, customer_media, sales_representative, division, district, thana, union, tax_identification_number, credit_limit, status (see the demo file)."
                 invalidFormatCustomerGroup:
-                  summary: "customer-group / supplier-group / product-unit / product-brand / product-type: first row is not exactly \"name, status\""
+                  summary: "customer-group / supplier-group / product-unit / product-brand / product-type / department: first row is not exactly \"name, status\""
                   value:
                     code: 422
                     success: false
@@ -1392,6 +1449,15 @@ paths:
                     errors:
                       importFile:
                         - "Invalid file format. First row must be: name, parent, priority, status (see the demo file)."
+                invalidFormatBank:
+                  summary: "bank: first row is not exactly \"bank_name, status\""
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Invalid file format. First row must be: bank_name, status (see the demo file). "
+                    errors:
+                      importFile:
+                        - "Invalid file format. First row must be: bank_name, status (see the demo file)."
                 noRows:
                   summary: Header only, no data rows
                   value:
@@ -1531,6 +1597,42 @@ paths:
                         - The name is duplicated in the file (row 3).
                       row_5:
                         - The name has already been taken.
+                rowErrorsDepartment:
+                  summary: "department: wrong rows (name too short / too long, status invalid, duplicated in the file, name taken, extra column data)"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The name must be at least 2 characters. The name must not be greater than 55 characters. The status must be one of: Approved, Inactive, Pending, Cancel. The name is duplicated in the file (row 2). The name has already been taken. Invalid file format. Only the demo file columns are allowed. "
+                    errors:
+                      row_3:
+                        - The name must be at least 2 characters.
+                      row_4:
+                        - The name must not be greater than 55 characters.
+                      row_5:
+                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                      row_6:
+                        - The name is duplicated in the file (row 2).
+                      row_7:
+                        - The name has already been taken.
+                      row_8:
+                        - Invalid file format. Only the demo file columns are allowed.
+                rowErrorsBank:
+                  summary: "bank: wrong rows (bank name missing / too short, status invalid, duplicated in the file, bank name taken)"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The bank name field is required. The bank name must be at least 2 characters. The status must be one of: Approved, Inactive, Pending, Cancel. The bank name is duplicated in the file (row 2). The bank name has already been taken. "
+                    errors:
+                      row_3:
+                        - The bank name field is required.
+                      row_4:
+                        - The bank name must be at least 2 characters.
+                      row_5:
+                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                      row_6:
+                        - The bank name is duplicated in the file (row 2).
+                      row_7:
+                        - The bank name has already been taken.
 
         "500":
           description: The file passed validation but saving failed; nothing is saved.
@@ -1538,11 +1640,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 500
-                success: false
-                message: "SQLSTATE[HY000]: General error"
-                errors: []
+              examples:
+                saveFailed:
+                  summary: Saving failed (other menus)
+                  value:
+                    code: 500
+                    success: false
+                    message: "SQLSTATE[HY000]: General error"
+                    errors: []
+                saveFailedDepartmentBank:
+                  summary: "department / bank: saving failed (the real error is not sent)"
+                  value:
+                    code: 500
+                    success: false
+                    message: Import failed. Nothing was saved. Please try again.
+                    errors: []
 
   /dashboard:
     get:
@@ -5436,10 +5548,11 @@ paths:
         - Departments
       summary: Create department
       description: |
-        Creates a department for the logged-in user's company. The validation rules are the same
-        as the web form (`admin/settings-department-create`), read from the department form
-        settings, plus a unique name check.
+        Creates a department for the logged-in user's company (API version of the web form
+        `admin/settings-department-create`). The validation rules are written in the API (they are
+        not read from the web form settings).
 
+        - `name`: required, 2–55 characters (the database column holds 55).
         - `status` is always saved as `Approved`, even if another value is sent.
         - `name` must be unique within the logged-in user's company (not case-sensitive).
           Soft-deleted departments and other companies' departments are not counted.
@@ -5508,8 +5621,8 @@ paths:
       summary: Update department
       description: |
         Updates a department's name and status (API version of the web edit form
-        `admin/settings-department-edit/{id}`). The validation rules are the same as the web form,
-        plus a unique name check and a required status.
+        `admin/settings-department-edit/{id}`). The validation rules are written in the API (same
+        as `POST /departments`), plus a required status.
 
         - `name` must be unique within the logged-in user's company (not case-sensitive); the
           department's own name may be kept.
@@ -9959,11 +10072,12 @@ paths:
         - Bank Accounts
       summary: Create bank account
       description: |
-        Creates a bank account for the logged-in user's company. The `bank_name` rules are the same
-        as the web form (`admin/account-setup-bank-account-create`), read from the bank form settings,
-        plus a unique name check. `account_name`, `account_number` and `branch` are not in the web form
-        but are saved by the same code, so the API accepts them.
+        Creates a bank account for the logged-in user's company (API version of the web form
+        `admin/account-setup-bank-account-create`). The validation rules are written in the API (they
+        are not read from the web form settings). `account_name`, `account_number` and `branch` are
+        not in the web form but are saved by the same code, so the API accepts them.
 
+        - `bank_name`: required, 2–100 characters.
         - `status` is always saved as `Approved`, even if another value is sent.
         - `bank_name` must be unique within the logged-in user's company (not case-sensitive).
           Soft-deleted bank accounts and other companies' bank accounts are not counted.
@@ -17191,9 +17305,10 @@ paths:
         - Currencies
       summary: Create currency
       description: |
-        Creates a currency for the logged-in user's company. The validation rules are the same
-        as the web form (`admin/settings-currency-create`), read from the currency form settings,
-        plus a unique name check and a positive exchange rate.
+        Creates a currency for the logged-in user's company (API version of the web form
+        `admin/settings-currency-create`). The validation rules are written in the API (they are
+        not read from the web form settings): `name` (2–100), `currency_symbol` (max 10) and
+        `exchange_rate` (greater than 0) are required.
 
         - `status` is always saved as `Approved`, even if another value is sent.
         - `name` must be unique within the logged-in user's company (not case-sensitive).
@@ -17265,6 +17380,8 @@ paths:
 
         - `name` must be unique within the logged-in user's company; the currency's own name may be kept.
         - `status` is taken from the body (`Approved`, `Inactive`, `Pending` or `Cancel`).
+          The currency used in the general setup (`general_setups.currencie_id`) must stay
+          `Approved` (`422`); choose another currency in the general setup first.
         - `company_id` is set to the logged-in user's company.
 
         Required permission: `module:system-configuration.menu:currency.permission:edit`
@@ -17409,7 +17526,9 @@ paths:
         - Currencies
       summary: Change currency status
       description: |
-        Sets the currency's status to `Approved` or `Inactive`.
+        Sets the currency's status to `Approved` or `Inactive`. The currency used in the general
+        setup (`general_setups.currencie_id`) cannot be set to `Inactive` (`422`); choose another
+        currency in the general setup first.
 
         Required permission: `module:system-configuration.menu:currency.permission:change-status`
       operationId: updateCurrencyStatus
@@ -17473,7 +17592,30 @@ paths:
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          $ref: "#/components/responses/StatusValidationError"
+          description: Status is missing or not `Approved` / `Inactive`, or the currency is used in the general setup.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                invalidStatus:
+                  summary: Status missing or not Approved / Inactive
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected status is invalid. "
+                    errors:
+                      status:
+                        - The selected status is invalid.
+                usedInGeneralSetup:
+                  summary: Currency used in the general setup set to Inactive
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The currency used in the general setup cannot be Inactive. Choose another currency in the general setup first. "
+                    errors:
+                      status:
+                        - The currency used in the general setup cannot be Inactive. Choose another currency in the general setup first.
 
   /vehicles:
     get:
@@ -24707,14 +24849,11 @@ components:
     DepartmentName:
       type: string
       minLength: 2
-      maxLength: 100
+      maxLength: 55
       description: |
-        Rules come from the department form settings (same as the web form). Must be unique within
-        the logged-in user's company (not case-sensitive, soft-deleted departments not counted).
-
-        The database column holds only **55** characters: a longer name (56–100) passes validation
-        but is saved cut to 55 characters.
-      example: Test Store
+        Required, 2–55 characters (the database column holds 55). Must be unique within the
+        logged-in user's company (not case-sensitive, soft-deleted departments not counted).
+      example: test
 
     CustomerGroup:
       type: object
@@ -25343,7 +25482,7 @@ components:
       minLength: 2
       maxLength: 100
       description: |
-        Rules come from the bank form settings (same as the web form). Must be unique within the
+        Required, 2–100 characters (the database column holds 100). Must be unique within the
         logged-in user's company (not case-sensitive, soft-deleted bank accounts not counted).
       example: Test Bank Limited
 
@@ -26969,8 +27108,8 @@ components:
     CurrencyRequest:
       type: object
       description: |
-        Body for create and update. Rules come from the currency form settings (same as the web
-        form), with these checks on top.
+        Body for create and update. The rules are written in the API (not read from the web form
+        settings).
       required:
         - name
         - currency_symbol
@@ -29830,6 +29969,15 @@ components:
                 errors:
                   name:
                     - The name has already been taken.
+            tooLong:
+              summary: Name longer than 55 characters
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The name must not be greater than 55 characters. "
+                errors:
+                  name:
+                    - The name must not be greater than 55 characters.
             invalidStatus:
               summary: Update only — status missing or not Approved / Inactive / Pending
               value:
@@ -31594,6 +31742,15 @@ components:
                 errors:
                   status:
                     - The selected status is invalid.
+            usedInGeneralSetup:
+              summary: Update only — currency used in the general setup is not kept Approved
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The currency used in the general setup cannot be Pending. Choose another currency in the general setup first. "
+                errors:
+                  status:
+                    - The currency used in the general setup cannot be Pending. Choose another currency in the general setup first.
 
     VehicleNotFound:
       description: No vehicle with this ID in the logged-in user's company, or a non-numeric or soft-deleted ID.
