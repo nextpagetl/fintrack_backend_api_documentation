@@ -897,6 +897,7 @@ paths:
         | `product-manage` | `product-unit` | `GET /units` | `id` (SL), `name` (Name), `status` (Status) |
         | `product-manage` | `product-brand` | `GET /product-brands` | `id` (SL), `name` (Name), `status` (Status) |
         | `product-manage` | `product-type` | `GET /product-types` | `id` (SL), `name` (Name), `status` (Status) |
+        | `system-configuration` | `branch` | `GET /branches` | `id` (SL), `name` (Name), `email` (Email), `phone` (Phone), `address` (Address), `is_default` (Default), `status` (Status) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -982,7 +983,8 @@ paths:
             `<file_name>-<YYYY-MM-DD>.<xlsx|csv|pdf>`, e.g. `customer-groups-2026-11-26.xlsx`,
             `user-roles-2026-11-26.xlsx`, `supplier-groups-2026-11-29.xlsx`,
             `product-categories-2026-11-29.xlsx`, `units-2026-11-29.xlsx`,
-            `product-brands-2026-11-29.xlsx` or `product-types-2026-11-29.xlsx`.
+            `product-brands-2026-11-29.xlsx`, `product-types-2026-11-29.xlsx` or
+            `branches-2026-11-30.xlsx`.
             The first row has the column headings.
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
@@ -2034,15 +2036,52 @@ paths:
         - Branches
       summary: List branches
       description: |
-        All branches of the logged-in user's company (super admin: every company). Soft-deleted
-        branches are not listed. The list is **not** paginated and has no search or sort
-        parameters. No sort order is set (the database usually returns them by ID).
+        Paginated list of branches (API version of the web list `admin/settings-branch-list`).
+        The super admin sees the branches of every company; other users see only their own
+        company's branches. Soft-deleted branches are not listed. The branches are in `data.items`
+        and the pagination info in `data.pagination`.
 
         Required permission: `module:system-configuration.menu:branch.permission:view`
       operationId: listBranches
 
       security:
         - sessionCookie: []
+
+      parameters:
+        - name: search
+          in: query
+          description: Partial match on ID, name, email, phone, address, is_default or status.
+          schema:
+            type: string
+          example: test
+        - name: per_page
+          in: query
+          description: Items per page (1–100). Any other value falls back to `10`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: sort_by
+          in: query
+          description: Any other value falls back to `id`.
+          schema:
+            type: string
+            enum: [id, name, email, phone, is_default, status, created_at]
+            default: id
+        - name: sort_dir
+          in: query
+          description: Any value other than `asc` sorts descending.
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
 
       responses:
         "200":
@@ -2055,32 +2094,43 @@ paths:
                   - type: object
                     properties:
                       data:
-                        type: array
-                        items:
-                          $ref: "#/components/schemas/Branch"
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/Branch"
+                          pagination:
+                            $ref: "#/components/schemas/PaginationMeta"
               example:
                 code: 200
                 success: true
                 message: List Data
                 data:
-                  - id: 1
-                    company_id: 1
-                    name: Test Branch Main
-                    email: main.branch@example.com
-                    phone: "01700000101"
-                    address: Test Road 1, Dhaka
-                    is_default: "Yes"
-                    status: Approved
-                    created_at: "2026-11-05T10:15:00.000000Z"
-                  - id: 2
-                    company_id: 1
-                    name: Test Branch Two
-                    email: second.branch@example.com
-                    phone: "01700000102"
-                    address: Test Road 2, Chattogram
-                    is_default: "NO"
-                    status: Approved
-                    created_at: "2026-11-05T10:20:00.000000Z"
+                  items:
+                    - id: 2
+                      company_id: 1
+                      name: test 2
+                      email: second.branch@example.com
+                      phone: "01700000102"
+                      address: Test Road 2, Chattogram
+                      is_default: "NO"
+                      status: Approved
+                      created_at: "2026-11-05T10:20:00.000000Z"
+                    - id: 1
+                      company_id: 1
+                      name: test
+                      email: main.branch@example.com
+                      phone: "01700000101"
+                      address: Test Road 1, Dhaka
+                      is_default: "Yes"
+                      status: Approved
+                      created_at: "2026-11-05T10:15:00.000000Z"
+                  pagination:
+                    current_page: 1
+                    per_page: 10
+                    total: 2
+                    last_page: 1
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -2093,16 +2143,19 @@ paths:
         - Branches
       summary: Create branch
       description: |
-        Creates a branch for the logged-in user's company. The validation rules are the same
-        as the web form (`admin/settings-branch-create`), read from the branch form settings.
+        Creates a branch for the logged-in user's company (API version of the web form
+        `admin/settings-branch-create`). The validation rules are written in the API (not read
+        from the branch form settings), see `BranchRequest`.
 
         - `status` is `Approved` when not sent; `Approved` or `Inactive` can be sent.
         - `name` must be unique (not case-sensitive; spaces and `-` count as the same, so `Dhaka`,
           `dhaka` and `Dha ka` clash with `Dha-ka`). Names in other scripts (e.g. Bangla) must match exactly.
         - `phone` and `email` must be unique across **all** branches (every company, including
           soft-deleted branches).
-        - Setting `is_default` to `Yes` does **not** change the old default branch to `NO`;
-          update the old one yourself so the company keeps exactly one default branch.
+        - `is_default` is required (`Yes` or `NO`). `Yes` makes the new branch the only default
+          branch: the old default branch of the company is set to `NO`.
+        - An `Inactive` branch cannot be the default branch: `is_default=Yes` with
+          `status=Inactive` returns `422`.
         - A Spatie permission for the branch is created with it:
           `module:branch-access.menu:{slug}.permission:view` (see "Branch access permissions").
 
@@ -2141,7 +2194,7 @@ paths:
                 data:
                   id: 3
                   company_id: 1
-                  name: Test Branch Three
+                  name: test
                   email: third.branch@example.com
                   phone: "01700000103"
                   address: Test Road 3, Sylhet
@@ -2168,8 +2221,8 @@ paths:
       summary: Update branch
       description: |
         Updates a branch (API version of the web edit form `admin/settings-branch-edit/{id}`).
-        The validation rules are the same as the web form; the branch's own `phone` and `email`
-        may be kept.
+        The validation rules are written in the API, the same as create (see `BranchRequest`);
+        the branch's own `phone` and `email` may be kept.
 
         **Send the full branch data.** Every field is set from the body, so a missing `email` or
         `address` is saved as `null`.
@@ -2178,7 +2231,12 @@ paths:
           current status is kept (an `Inactive` branch stays `Inactive`).
         - `name` must be unique, as on create (the branch's own name is not counted).
         - `company_id` is set to the logged-in user's company.
-        - Setting `is_default` to `Yes` does **not** change the old default branch to `NO`.
+        - `is_default` is required (`Yes` or `NO`). `Yes` makes this branch the only default
+          branch: the old default branch of the company is set to `NO`.
+        - The default branch cannot be set to `NO` (`422`). To change the default branch, set
+          `is_default=Yes` on the new one.
+        - An `Inactive` branch cannot be the default branch: `is_default=Yes` returns `422` when
+          `status` is `Inactive`, or when `status` is not sent and the branch is `Inactive`.
         - If the name changes, the branch's permission is renamed too. The role assignments are kept,
           because the permission row keeps its id (see "Branch access permissions").
 
@@ -2218,7 +2276,7 @@ paths:
                 data:
                   id: 1
                   company_id: 1
-                  name: Test Branch Main Updated
+                  name: test
                   email: main.branch@example.com
                   phone: "01700000101"
                   address: Test Road 10, Dhaka
@@ -2250,13 +2308,28 @@ paths:
 
         The branch cannot be deleted (`409`) when:
         - it is the default branch (`is_default = Yes`), or
-        - it is used by any store, stock summary, customer or supplier (`errors.used_in` lists which), or
+        - it is used by a row (not soft-deleted) in a setup, stock, purchase, sales, service,
+          account or transfer table (`errors.used_in` lists the table names), or
         - a role has the branch's permission (`errors.used_in` contains `roles` and `errors.roles`
           lists the role names). Remove the branch from those roles first.
 
-        When the branch is deleted, its permission is removed too.
+        Tables checked:
+        - Setup: `stores`, `customers`, `suppliers`, `employees`, `user_manages`, `vehicles`,
+          `fiscal_years`, `chart_of_accounts`
+        - Stock: `stocks`, `stock_summaries`, `product_summaries`, `inventory_openings`,
+          `inventory_adjustments`, `wips`
+        - Purchase: `purchase_requisitions`, `purchases_orders`, `purchases_mrrs`, `purchases`,
+          `purchases_payments`, `purchases_returns`
+        - Sales: `sales`, `pos`, `inovices`, `sales_quatations`, `delivery_challans`, `sale_payments`,
+          `sale_returns`, `sale_return_wihout_refs`, `sales_loans`, `sales_loan_returns`,
+          `sale_commission_payments`, `credit_notes`, `debit_notes`
+        - Service: `service_invoices`, `service_quatations`, `service_payments`
+        - Account: `general_ledgers`, `generals`, `all_vouchers`, `journal_vouchers`,
+          `payment_vouchers`, `receive_vouchers`, `contra_vouchers`, `opening_balances`,
+          `temporary_pending_checks`
+        - Transfer: `transfer_details`, and `transpfers` (as `from_branch_id` or `to_branch_id`)
 
-        Other tables (sales, purchases, ledger, …) are not checked.
+        When the branch is deleted, its permission is removed too.
 
         Required permission: `module:system-configuration.menu:branch.permission:delete`
       operationId: deleteBranch
@@ -2321,7 +2394,7 @@ paths:
                     success: false
                     message: Branch is in use and cannot be deleted.
                     errors:
-                      used_in: [stores, stock_summaries, customers]
+                      used_in: [stores, customers, stock_summaries, sales]
                 roleInUse:
                   summary: Branch assigned to a role
                   value:
@@ -2341,8 +2414,9 @@ paths:
         - Branches
       summary: Change branch status
       description: |
-        Sets the branch's status to `Approved` or `Inactive`. The default branch can also be set
-        to `Inactive`; transactions without a branch are still saved to the default branch.
+        Sets the branch's status to `Approved` or `Inactive`. The default branch cannot be set to
+        `Inactive` (`422`); make another branch the default first (`PUT /branches/{id}` with
+        `is_default=Yes`).
 
         Required permission: `module:system-configuration.menu:branch.permission:change-status`
       operationId: updateBranchStatus
@@ -2387,7 +2461,7 @@ paths:
                 data:
                   id: 2
                   company_id: 1
-                  name: Test Branch Two
+                  name: test 2
                   email: second.branch@example.com
                   phone: "01700000102"
                   address: Test Road 2, Chattogram
@@ -2408,18 +2482,30 @@ paths:
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          description: Status is missing or not `Approved` / `Inactive`.
+          description: Status is missing or not `Approved` / `Inactive`, or the default branch is set to `Inactive`.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ValidationErrorEnvelope"
-              example:
-                code: 422
-                success: false
-                message: "Validation Failed. The selected status is invalid. "
-                errors:
-                  status:
-                    - The selected status is invalid.
+              examples:
+                invalidStatus:
+                  summary: Status is not Approved / Inactive
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected status is invalid. "
+                    errors:
+                      status:
+                        - The selected status is invalid.
+                defaultInactive:
+                  summary: Default branch set to Inactive
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The default branch cannot be Inactive. Make another branch default first. "
+                    errors:
+                      status:
+                        - The default branch cannot be Inactive. Make another branch default first.
 
   /stores:
     get:
@@ -24020,7 +24106,7 @@ components:
           example: 1
         name:
           type: [string, "null"]
-          example: Test Branch Two
+          example: test
         email:
           type: [string, "null"]
           format: email
@@ -24048,13 +24134,15 @@ components:
     BranchRequest:
       type: object
       description: |
-        Body for create and update. Rules come from the branch form settings (same as the web form),
-        plus the rules below.
+        Body for create and update. The rules are written in the API (not read from the branch
+        form settings).
         `status` is optional: `Approved` or `Inactive`. On create, `Approved` is used when not sent;
         on update, the current status is kept when not sent.
+        An `Inactive` branch cannot be the default branch (`is_default=Yes`).
       required:
         - name
         - phone
+        - is_default
       properties:
         name:
           type: string
@@ -24063,7 +24151,7 @@ components:
           description: |
             Must be unique (not case-sensitive; spaces and `-` are ignored when comparing English names,
             so `Dhaka`, `dhaka` and `Dha ka` clash with `Dha-ka`).
-          example: Test Branch Three
+          example: test
         phone:
           type: string
           description: |
@@ -24080,9 +24168,11 @@ components:
           maxLength: 200
           example: Test Road 3, Sylhet
         is_default:
-          type: [string, "null"]
-          enum: ["Yes", "NO", null]
-          description: "Missing or `null` is saved as `null` (not a default branch)."
+          type: string
+          enum: ["Yes", "NO"]
+          description: |
+            Required. `Yes` makes this branch the only default branch (the old default branch is
+            set to `NO`). On update, the default branch cannot be set to `NO`.
           example: "NO"
         status:
           type: string
@@ -29329,6 +29419,33 @@ components:
                 errors:
                   is_default:
                     - The selected is default is invalid.
+            missingDefault:
+              summary: is_default not sent
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The is default field is required. "
+                errors:
+                  is_default:
+                    - The is default field is required.
+            defaultSetToNo:
+              summary: "Update: the default branch is set to NO"
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The default branch cannot be set to NO. Make another branch default instead. "
+                errors:
+                  is_default:
+                    - The default branch cannot be set to NO. Make another branch default instead.
+            inactiveDefault:
+              summary: is_default Yes on an Inactive branch
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. An Inactive branch cannot be the default branch. "
+                errors:
+                  is_default:
+                    - An Inactive branch cannot be the default branch.
 
     StoreNotFound:
       description: No store with this ID, or a non-numeric or soft-deleted ID.
