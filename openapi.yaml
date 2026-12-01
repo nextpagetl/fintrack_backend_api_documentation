@@ -905,6 +905,7 @@ paths:
         | `accounts-setup` | `account-group` | `GET /account-groups` | `id` (SL), `account_code` (Account Code), `name` (Name), `account_type_name` (Account Type), `status` (Status) |
         | `accounts-setup` | `pay-head-config` | `GET /pay-head-configs` | `id` (SL), `name` (Name), `note` (Note), `is_default` (Default), `status` (Status) |
         | `accounts-setup` | `debit-note-reason` | `GET /debit-note-reasons` | `id` (SL), `name` (Name), `status` (Status) |
+        | `accounts-setup` | `credit-note-reason` | `GET /credit-note-reasons` | `id` (SL), `name` (Name), `status` (Status) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -993,8 +994,8 @@ paths:
             `product-brands-2026-11-29.xlsx`, `product-types-2026-11-29.xlsx`,
             `branches-2026-11-30.xlsx`, `departments-2026-11-30.xlsx`, `currencies-2026-11-30.xlsx`,
             `bank-accounts-2026-11-30.xlsx`, `account-types-2026-11-30.xlsx`,
-            `account-groups-2026-12-01.xlsx`, `pay-head-configs-2026-12-01.xlsx` or
-            `debit-note-reasons-2026-12-01.xlsx`.
+            `account-groups-2026-12-01.xlsx`, `pay-head-configs-2026-12-01.xlsx`,
+            `debit-note-reasons-2026-12-01.xlsx` or `credit-note-reasons-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
@@ -11756,7 +11757,9 @@ paths:
         - Credit notes store the reason **ID**, so a used reason can be renamed. Changing its
           accounts affects only credit notes created afterwards; journals already posted are not
           changed.
-        - `company_id` is set to the logged-in user's company (same as the web form).
+        - `company_id` is **not changed** by update; it stays as it was set on create.
+        - `updated_by` is set to the logged-in user; `created_by` (who created the reason) is not
+          changed.
 
         Required permission: `module:accounts-setup.menu:credit-note-reason.permission:edit`
       operationId: updateCreditNoteReason
