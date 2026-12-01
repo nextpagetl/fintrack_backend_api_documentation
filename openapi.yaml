@@ -898,6 +898,7 @@ paths:
         | `product-manage` | `product-brand` | `GET /product-brands` | `id` (SL), `name` (Name), `status` (Status) |
         | `product-manage` | `product-type` | `GET /product-types` | `id` (SL), `name` (Name), `status` (Status) |
         | `system-configuration` | `branch` | `GET /branches` | `id` (SL), `name` (Name), `email` (Email), `phone` (Phone), `address` (Address), `is_default` (Default), `status` (Status) |
+        | `system-configuration` | `fiscal-year` | `GET /fiscal-years` | `id` (SL), `date` (Date), `fiscal_year` (Fiscal Year), `branch` (Branch), `status` (Status) |
         | `system-configuration` | `store` | `GET /stores` | `id` (SL), `name` (Name), `branch` (Branch), `email` (Email), `phone` (Phone), `address` (Address), `is_default` (Default), `status` (Status) |
         | `system-configuration` | `department` | `GET /departments` | `id` (SL), `name` (Name), `status` (Status) |
         | `system-configuration` | `currency` | `GET /currencies` | `id` (SL), `name` (Name), `currency_symbol` (Symbol), `exchange_rate` (Exchange Rate), `status` (Status) |
@@ -970,13 +971,13 @@ paths:
             type: string
         - name: status
           in: query
-          description: Passed to the menu's list when the list has a `status` filter (e.g. `GET /roles`).
+          description: Passed to the menu's list when the list has a `status` filter (e.g. `GET /roles`, `GET /fiscal-years`).
           schema:
             type: string
           example: Active
         - name: branch_id
           in: query
-          description: Passed to the menu's list when the list has a `branch_id` filter (e.g. `GET /stores`).
+          description: Passed to the menu's list when the list has a `branch_id` filter (e.g. `GET /stores`, `GET /fiscal-years`).
           schema:
             type: integer
           example: 1
@@ -1007,7 +1008,8 @@ paths:
             `account-groups-2026-12-01.xlsx`, `pay-head-configs-2026-12-01.xlsx`,
             `debit-note-reasons-2026-12-01.xlsx`, `credit-note-reasons-2026-12-01.xlsx`,
             `inventory-adjustment-reasons-2026-12-01.xlsx`, `cost-centers-2026-12-01.xlsx`,
-            `non-inventories-2026-12-01.xlsx` or `stores-2026-12-01.xlsx`.
+            `non-inventories-2026-12-01.xlsx`, `stores-2026-12-01.xlsx` or
+            `fiscal-years-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
@@ -17115,12 +17117,15 @@ paths:
         - Fiscal Years
       summary: Create fiscal year
       description: |
-        Creates a fiscal year for the logged-in user's company. The validation rules are the same
-        as the web form (`admin/settings-fiscal_year-create`), read from the fiscal year form
-        settings, plus date formats and a branch check.
+        Creates a fiscal year for the logged-in user's company. The validation rules are written in
+        the API (the same rules as the web form `admin/settings-fiscal_year-create`, plus):
 
+        - `date` and `fiscal_year` are required, in `Y-m-d` format.
+        - `branch_id` is required and must be an `Approved` branch of the logged-in user's company
+          that is not soft-deleted (otherwise `422`: "The selected branch is not active.").
+        - The same `date` + `fiscal_year` cannot exist twice for a branch (soft-deleted fiscal
+          years are not counted): `422` "This fiscal year already exists for this branch."
         - `status` is always saved as `Approved`, even if another value is sent.
-        - `branch_id` must be a branch of the logged-in user's company that is not soft-deleted.
 
         Required permission: `module:system-configuration.menu:fiscal-year.permission:create`
       operationId: createFiscalYear
@@ -17188,7 +17193,11 @@ paths:
         Send the full fiscal year data: every field is saved from the body. The validation rules
         are the same as the create endpoint, plus a required status.
 
-        - `status` is taken from the body (`Approved`, `Inactive`, `Pending` or `Cancel`).
+        - `branch_id` is required (a missing one is `422`, it is never cleared). It must be an
+          `Approved` branch; the fiscal year's current branch is also accepted, even if that branch
+          became Inactive later.
+        - The duplicate check (`date` + `fiscal_year` + branch) ignores this fiscal year.
+        - `status` is taken from the body (`Approved` or `Inactive`).
         - `company_id` is set to the logged-in user's company.
 
         Required permission: `module:system-configuration.menu:fiscal-year.permission:edit`
@@ -17214,7 +17223,7 @@ paths:
                   properties:
                     status:
                       type: string
-                      enum: [Approved, Inactive, Pending, Cancel]
+                      enum: [Approved, Inactive]
                       example: Inactive
 
       responses:
@@ -17268,6 +17277,8 @@ paths:
         Soft-deletes a fiscal year (`deleted_at` is set; the row stays in the database). A deleted
         fiscal year is no longer listed and returns `404` on every other endpoint. Fiscal years are
         not used by other records, so there is no in-use check.
+
+        `deleted_by` is set to the logged-in user in the same transaction as the soft delete.
 
         Required permission: `module:system-configuration.menu:fiscal-year.permission:delete`
       operationId: deleteFiscalYear
@@ -27242,12 +27253,14 @@ components:
           example: "2027-06-30"
         branch_id:
           type: [integer, "null"]
+          description: The API always sets a branch; old rows may still be `null`.
           example: 1
         branch:
           $ref: "#/components/schemas/NamedRef"
         status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel]
+          description: The API sets only `Approved` or `Inactive`; `Pending` / `Cancel` may exist in old rows.
           example: Approved
         created_at:
           type: [string, "null"]
@@ -27257,11 +27270,12 @@ components:
     FiscalYearRequest:
       type: object
       description: |
-        Body for create and update. Rules come from the fiscal year form settings (same as the web
-        form), with these checks on top.
+        Body for create and update. Rules are written in the API (same as the web form), with the
+        checks listed on `POST /fiscal-years` on top.
       required:
         - date
         - fiscal_year
+        - branch_id
       properties:
         date:
           type: string
@@ -27274,8 +27288,10 @@ components:
           description: "`Y-m-d`."
           example: "2027-06-30"
         branch_id:
-          type: [integer, "null"]
-          description: A branch of the logged-in user's company that is not soft-deleted.
+          type: integer
+          description: |
+            An `Approved` branch of the logged-in user's company that is not soft-deleted
+            (on update the fiscal year's current branch is also accepted).
           example: 1
 
     Currency:
@@ -31919,21 +31935,39 @@ components:
               value:
                 code: 422
                 success: false
-                message: "Validation Failed. The fiscal year field must match the format Y-m-d. "
+                message: "Validation Failed. The fiscal year does not match the format Y-m-d. "
                 errors:
                   fiscal_year:
-                    - The fiscal year field must match the format Y-m-d.
-            invalidBranch:
-              summary: Branch not found in the company
+                    - The fiscal year does not match the format Y-m-d.
+            missingBranch:
+              summary: Branch missing
               value:
                 code: 422
                 success: false
-                message: "Validation Failed. The selected branch id is invalid. "
+                message: "Validation Failed. The branch id field is required. "
                 errors:
                   branch_id:
-                    - The selected branch id is invalid.
+                    - The branch id field is required.
+            invalidBranch:
+              summary: Branch not found in the company or not Approved
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected branch is not active. "
+                errors:
+                  branch_id:
+                    - The selected branch is not active.
+            duplicate:
+              summary: The same date + fiscal year already exists for this branch
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. This fiscal year already exists for this branch. "
+                errors:
+                  date:
+                    - This fiscal year already exists for this branch.
             invalidStatus:
-              summary: Update only — status missing or not Approved / Inactive / Pending / Cancel
+              summary: Update only — status missing or not Approved / Inactive
               value:
                 code: 422
                 success: false
