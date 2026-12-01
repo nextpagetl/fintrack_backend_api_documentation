@@ -99,7 +99,7 @@ tags:
   - name: Export
     description: Excel, CSV or PDF download of a menu's list
   - name: Import
-    description: Excel import of a menu's data (customer, customer group, department, bank account, cost center, ...)
+    description: Excel import of a menu's data (customer, customer group, department, bank account, cost center, non-inventory, ...)
   - name: Dashboard
     description: Company dashboard data
   - name: Roles
@@ -908,6 +908,7 @@ paths:
         | `accounts-setup` | `credit-note-reason` | `GET /credit-note-reasons` | `id` (SL), `name` (Name), `status` (Status) |
         | `accounts-setup` | `inventory-adjustment-reason` | `GET /inventory-adjustment-reasons` | `id` (SL), `name` (Name), `adjustment_type` (Adjustment Type), `status` (Status) |
         | `manufacturing-setup` | `cost-center` | `GET /cost-centers` | `id` (SL), `name` (Name), `status` (Status) |
+        | `manufacturing-setup` | `non-inventory` | `GET /non-inventories` | `id` (SL), `name` (Name), `price` (Price), `description` (Description), `status` (Status) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -998,7 +999,8 @@ paths:
             `bank-accounts-2026-11-30.xlsx`, `account-types-2026-11-30.xlsx`,
             `account-groups-2026-12-01.xlsx`, `pay-head-configs-2026-12-01.xlsx`,
             `debit-note-reasons-2026-12-01.xlsx`, `credit-note-reasons-2026-12-01.xlsx`,
-            `inventory-adjustment-reasons-2026-12-01.xlsx` or `cost-centers-2026-12-01.xlsx`.
+            `inventory-adjustment-reasons-2026-12-01.xlsx`, `cost-centers-2026-12-01.xlsx` or
+            `non-inventories-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
@@ -1088,6 +1090,7 @@ paths:
         | `system-configuration` | `department` | [department.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/settings/department/department.xlsx) |
         | `accounts-setup` | `bank` | [bank.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/accountSetup/bank/bank.xlsx) |
         | `manufacturing-setup` | `cost-center` | [costCenter.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/manufacturingSetup/costCenter/costCenter.xlsx) |
+        | `manufacturing-setup` | `non-inventory` | [nonInventory.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/manufacturingSetup/nonInventory/nonInventory.xlsx) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -1259,6 +1262,24 @@ paths:
         - The web import's demo file (`cost_center.csv`, only a `name` column) is not accepted; use
           `costCenter.xlsx`.
 
+        ### menu `non-inventory`
+
+        | name | price | description | status |
+        |---|---|---|---|
+        | test | 100 | test | Approved |
+        | test 2 | 50.5 | | Inactive |
+        | test 3 | | | |
+
+        - **First row is the header** and must be exactly `name`, `price`, `description`, `status`
+          (lowercase, this order, no other columns). No data after column D.
+        - `name`: required, 2–100 characters (same rules as `POST /non-inventories`), unique among
+          non-inventories that are not soft-deleted (case-insensitive; not filtered by company) and
+          not repeated in the file (case-insensitive). Spaces at the start / end are removed.
+        - `price`: optional (empty = no price); a number, 0 or more.
+        - `description`: optional.
+        - `status`: optional; **empty means `Approved`**, otherwise exactly one of `Approved`,
+          `Inactive`, `Pending`, `Cancel` (case-sensitive).
+
         Required permission: `module:<module>.menu:<menu>.permission:create`
         (e.g. `module:customer-manage.menu:customer.permission:create`).
       operationId: importData
@@ -1287,7 +1308,7 @@ paths:
                 menu:
                   type: string
                   maxLength: 255
-                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `department`, `bank` or `cost-center`."
+                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `department`, `bank`, `cost-center` or `non-inventory`."
                   example: customer
                 importFile:
                   type: string
@@ -1389,6 +1410,14 @@ paths:
                     code: 201
                     success: true
                     message: 3 cost centers imported successfully.
+                    data:
+                      imported: 3
+                nonInventory:
+                  summary: menu non-inventory
+                  value:
+                    code: 201
+                    success: true
+                    message: 3 non inventories imported successfully.
                     data:
                       imported: 3
 
@@ -1686,6 +1715,36 @@ paths:
                         - The name is duplicated in the file (row 2).
                       row_7:
                         - Invalid file format. Only the demo file columns are allowed.
+                invalidFormatNonInventory:
+                  summary: "non-inventory: first row is not exactly \"name, price, description, status\""
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Invalid file format. First row must be: name, price, description, status (see the demo file). "
+                    errors:
+                      importFile:
+                        - "Invalid file format. First row must be: name, price, description, status (see the demo file)."
+                rowErrorsNonInventory:
+                  summary: "non-inventory: wrong rows (name too short, price not a number / negative, name taken, status invalid, duplicated in the file, extra column data)"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The name must be at least 2 characters. The price must be a number. The price must be at least 0. The name has already been taken. The status must be one of: Approved, Inactive, Pending, Cancel. The name is duplicated in the file (row 3). Invalid file format. Only the demo file columns are allowed. "
+                    errors:
+                      row_2:
+                        - The name must be at least 2 characters.
+                      row_3:
+                        - The price must be a number.
+                      row_4:
+                        - The price must be at least 0.
+                      row_5:
+                        - The name has already been taken.
+                      row_6:
+                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                      row_7:
+                        - The name is duplicated in the file (row 3).
+                      row_8:
+                        - Invalid file format. Only the demo file columns are allowed.
 
         "500":
           description: The file passed validation but saving failed; nothing is saved.
@@ -1702,7 +1761,7 @@ paths:
                     message: "SQLSTATE[HY000]: General error"
                     errors: []
                 saveFailedDepartmentBank:
-                  summary: "department / bank / cost-center: saving failed (the real error is not sent)"
+                  summary: "department / bank / cost-center / non-inventory: saving failed (the real error is not sent)"
                   value:
                     code: 500
                     success: false
@@ -13117,9 +13176,9 @@ paths:
           be kept. Send `null` to clear `price` or `description`.
         - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`);
           otherwise the current status is kept. (The web form always saves `Approved`.)
-        - `company_id` is set to the logged-in user's company (same as the web form). Because
-          non-inventories are not filtered by company, updating another company's item moves it
-          to the logged-in user's company.
+        - `company_id` is **not changed** by update; it stays as it was set on create.
+        - All fields (with the status) are saved together in one transaction: if saving fails,
+          nothing changes.
 
         Required permission: `module:manufacturing-setup.menu:non-inventory.permission:edit`
       operationId: updateNonInventory
