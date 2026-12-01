@@ -898,6 +898,7 @@ paths:
         | `product-manage` | `product-brand` | `GET /product-brands` | `id` (SL), `name` (Name), `status` (Status) |
         | `product-manage` | `product-type` | `GET /product-types` | `id` (SL), `name` (Name), `status` (Status) |
         | `system-configuration` | `branch` | `GET /branches` | `id` (SL), `name` (Name), `email` (Email), `phone` (Phone), `address` (Address), `is_default` (Default), `status` (Status) |
+        | `system-configuration` | `store` | `GET /stores` | `id` (SL), `name` (Name), `branch` (Branch), `email` (Email), `phone` (Phone), `address` (Address), `is_default` (Default), `status` (Status) |
         | `system-configuration` | `department` | `GET /departments` | `id` (SL), `name` (Name), `status` (Status) |
         | `system-configuration` | `currency` | `GET /currencies` | `id` (SL), `name` (Name), `currency_symbol` (Symbol), `exchange_rate` (Exchange Rate), `status` (Status) |
         | `accounts-setup` | `bank` | `GET /bank-accounts` | `id` (SL), `bank_name` (Bank Name), `account_name` (Account Name), `account_number` (Account Number), `branch` (Branch), `status` (Status) |
@@ -973,6 +974,12 @@ paths:
           schema:
             type: string
           example: Active
+        - name: branch_id
+          in: query
+          description: Passed to the menu's list when the list has a `branch_id` filter (e.g. `GET /stores`).
+          schema:
+            type: integer
+          example: 1
         - name: sort_by
           in: query
           description: Passed to the menu's list (same values as the list's `sort_by`).
@@ -999,8 +1006,8 @@ paths:
             `bank-accounts-2026-11-30.xlsx`, `account-types-2026-11-30.xlsx`,
             `account-groups-2026-12-01.xlsx`, `pay-head-configs-2026-12-01.xlsx`,
             `debit-note-reasons-2026-12-01.xlsx`, `credit-note-reasons-2026-12-01.xlsx`,
-            `inventory-adjustment-reasons-2026-12-01.xlsx`, `cost-centers-2026-12-01.xlsx` or
-            `non-inventories-2026-12-01.xlsx`.
+            `inventory-adjustment-reasons-2026-12-01.xlsx`, `cost-centers-2026-12-01.xlsx`,
+            `non-inventories-2026-12-01.xlsx` or `stores-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
@@ -2821,7 +2828,7 @@ paths:
                       branch:
                         id: 1
                         name: test
-                      name: test 2
+                      name: test
                       email: tongi.store@example.com
                       phone: "01700000202"
                       address: Tongi Road, Gazipur
@@ -2834,7 +2841,7 @@ paths:
                       branch:
                         id: 1
                         name: test
-                      name: test 3
+                      name: test
                       email: karamtola.store@example.com
                       phone: "01700000201"
                       address: Karamtola, Dhaka
@@ -2859,13 +2866,17 @@ paths:
       summary: Create store
       description: |
         Creates a store (API version of the web form `admin/settings-store-create`). The
-        validation rules are the same as the web form, read from the store form settings, plus:
+        validation rules are written in the API (the same rules as the web form, plus):
 
-        - `branch_id` is required and must be an existing (not soft-deleted) branch.
+        - `branch_id` is required and must be an existing (not soft-deleted) branch whose
+          status is `Approved` (otherwise `422`: "The selected branch is not active.").
         - `name` must be unique within the branch (not case-sensitive). Soft-deleted stores
           are not counted; the same name may be used in another branch.
+        - `phone` and `email` must be unique across all stores; soft-deleted stores are not counted.
         - `email` may be at most 50 characters.
-        - `is_default` must be `Yes` or `NO`.
+        - `is_default` must be `Yes` or `NO`. Missing or empty is saved as `NO`.
+        - `is_default = Yes` makes this the only default store: the old default store is set to
+          `NO` in the same transaction.
 
         `status` is always saved as `Approved` and `company_id` is set to the logged-in
         user's company, even if other values are sent.
@@ -2908,8 +2919,8 @@ paths:
                   branch_id: 2
                   branch:
                     id: 2
-                    name: test 4
-                  name: test 5
+                    name: test
+                  name: test
                   email: agrabad.store@example.com
                   phone: "01711000111"
                   address: Agrabad, Chattogram
@@ -2940,13 +2951,25 @@ paths:
         every field that is not sent keeps its current value. Sending a nullable field as
         `null` (for example `"email": null`) clears it.
 
-        - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`);
-          otherwise the store keeps its current status.
+        - `status` is changed only when sent (`Approved` or `Inactive`); otherwise the store
+          keeps its current status.
+        - `branch_id` must be an `Approved` branch; the store's current branch is also accepted
+          (even if that branch became Inactive later).
         - `name` must be unique within the branch the store ends up in (the new `branch_id`
           if sent, otherwise the current branch). Moving a store to another branch without a
           new name checks the current name in the new branch.
-        - Unique checks on `phone`, `email` and `name` ignore this store.
+        - Unique checks on `phone`, `email` and `name` ignore this store and soft-deleted stores.
+        - `is_default = Yes` makes this the only default store (the old default store is set to
+          `NO`). `is_default` sent empty (`null` / `""`) is saved as `NO`.
+        - **Default store rules (`422`):** the default store cannot be set to `NO` (or empty) —
+          make another store default instead; the default store's status must stay `Approved`;
+          only an `Approved` store can become the default store (the current status counts when
+          `status` is not sent).
+        - **Branch change (`409`):** a store in use (stock or transactions, see `DELETE /stores/{id}`)
+          cannot move to another branch, because its stock and transaction rows keep the old branch.
+          Sending the same `branch_id` is allowed.
         - `company_id` is set to the logged-in user's company.
+        - The update, the status and the default store change are saved in one transaction.
 
         Required permission: `module:system-configuration.menu:store.permission:edit`
       operationId: updateStore
@@ -2968,16 +2991,18 @@ paths:
               properties:
                 branch_id:
                   type: integer
-                  description: Existing (not soft-deleted) branch.
+                  description: |
+                    Existing (not soft-deleted) `Approved` branch, or the store's current branch.
+                    A store in use cannot move to another branch (`409`).
                   example: 2
                 name:
                   type: string
                   minLength: 2
                   maxLength: 100
-                  example: Agrabad Store
+                  example: test
                 phone:
                   type: string
-                  description: Bangladeshi phone number; unique across all stores.
+                  description: Bangladeshi phone number; unique across all stores (soft-deleted ones not counted).
                   example: "01711000111"
                 email:
                   type: [string, "null"]
@@ -2991,10 +3016,14 @@ paths:
                 is_default:
                   type: [string, "null"]
                   enum: ["Yes", "NO", null]
+                  description: |
+                    `Yes` makes this the only default store. Empty is saved as `NO`.
+                    The default store cannot be set to `NO` or empty (`422`).
                   example: "NO"
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive]
+                  description: The default store must stay `Approved` (`422`).
                   example: Inactive
             examples:
               addressOnly:
@@ -3005,7 +3034,11 @@ paths:
                 summary: Rename and change status
                 value:
                   name: test
-                  status: Pending
+                  status: Inactive
+              makeDefault:
+                summary: Make this the default store (the old default store becomes NO)
+                value:
+                  is_default: "Yes"
               clearEmail:
                 summary: Clear the email
                 value:
@@ -3033,8 +3066,8 @@ paths:
                   branch_id: 2
                   branch:
                     id: 2
-                    name: test 2
-                  name: test 3
+                    name: test
+                  name: test
                   email: agrabad.store@example.com
                   phone: "01711000111"
                   address: Agrabad Commercial Area
@@ -3050,6 +3083,19 @@ paths:
 
         "404":
           $ref: "#/components/responses/StoreNotFound"
+
+        "409":
+          description: The store is in use and `branch_id` moves it to another branch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: Store is in use and its branch cannot be changed.
+                errors:
+                  used_in: [stock_summaries, stocks, sales]
 
         "419":
           $ref: "#/components/responses/CsrfMismatch"
@@ -3067,8 +3113,18 @@ paths:
 
         The store cannot be deleted (`409`) when:
         - it is the default store (`is_default = Yes`), or
-        - it is used by any stock summary, stock, purchase, sale, POS sale or ledger entry
-          (`errors.used_in` lists which tables).
+        - it is used by any stock or transaction (`errors.used_in` lists which tables; soft-deleted
+          rows count). Checked tables: `stock_summaries`, `stocks`, `inventory_openings`,
+          `inventory_opening_details`, `inventory_adjustments`, `inventory_adjustment_details`,
+          `purchases`, `purchases_details`, `purchases_mrrs`, `purchases_mrr_details`,
+          `purchases_returns`, `purchases_return_details`, `sales`, `sales_details`,
+          `sale_return_details`, `sale_return_wihout_refs`, `sale_return_wihout_ref_details`,
+          `sales_loans`, `sales_loan_details`, `sales_loan_returns`, `sales_loan_return_details`,
+          `delivery_challans`, `delivery_challan_details`, `inovices`, `invoice_details`,
+          `service_invoices`, `pos`, `pos_details`, `generals`, `all_vouchers`, `wips`,
+          `transfer_details` and `transpfers` (`from_store_id` / `to_store_id`).
+
+        `deleted_by` is set to the logged-in user in the same transaction as the soft delete.
 
         The web list only hides the delete button; the API blocks the delete on the server.
 
@@ -3146,7 +3202,8 @@ paths:
         - Stores
       summary: Change store status
       description: |
-        Sets the store's status to `Approved` or `Inactive`.
+        Sets the store's status to `Approved` or `Inactive`. The default store cannot be set
+        to `Inactive` (`422`); make another store default first.
 
         Required permission: `module:system-configuration.menu:store.permission:change-status`
       operationId: updateStoreStatus
@@ -3195,7 +3252,7 @@ paths:
                   branch:
                     id: 2
                     name: test
-                  name: test 2
+                  name: test
                   email: agrabad.store@example.com
                   phone: "01711000111"
                   address: Agrabad, Chattogram
@@ -3216,18 +3273,30 @@ paths:
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          description: Status is missing or not `Approved` / `Inactive`.
+          description: Status is missing or not `Approved` / `Inactive`, or the default store is set to `Inactive`.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ValidationErrorEnvelope"
-              example:
-                code: 422
-                success: false
-                message: "Validation Failed. The selected status is invalid. "
-                errors:
-                  status:
-                    - The selected status is invalid.
+              examples:
+                invalidStatus:
+                  summary: Status not Approved / Inactive
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected status is invalid. "
+                    errors:
+                      status:
+                        - The selected status is invalid.
+                defaultStoreInactive:
+                  summary: Default store set to Inactive
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The default store cannot be Inactive. Make another store default first. "
+                    errors:
+                      status:
+                        - The default store cannot be Inactive. Make another store default first.
 
   /divisions:
     get:
@@ -24490,11 +24559,14 @@ components:
         is_default:
           type: [string, "null"]
           enum: ["Yes", "NO", null]
-          description: "`Yes` = a default store, used when a transaction has no store."
+          description: |
+            `Yes` = the default store, used when a transaction has no store. The API keeps one
+            default store per company. Old rows may still be `null`.
           example: "NO"
         status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel]
+          description: The API sets only `Approved` or `Inactive`; `Pending` / `Cancel` may exist in old rows.
           example: Approved
         created_at:
           type: [string, "null"]
@@ -24504,9 +24576,9 @@ components:
     StoreRequest:
       type: object
       description: |
-        Body for create. Rules come from the store form settings (same as the web form), plus
-        the extra API rules listed on `POST /stores`. `status` is not taken from the body; the
-        store is always saved as `Approved`.
+        Body for create. Rules are written in the API (same as the web form), plus the extra
+        API rules listed on `POST /stores`. `status` is not taken from the body; the store is
+        always saved as `Approved`.
       required:
         - branch_id
         - name
@@ -24514,7 +24586,7 @@ components:
       properties:
         branch_id:
           type: integer
-          description: Existing (not soft-deleted) branch.
+          description: Existing (not soft-deleted) branch with status `Approved`.
           example: 2
         name:
           type: string
@@ -24526,14 +24598,14 @@ components:
           type: string
           description: |
             Bangladeshi phone number (for example `01711000111`, `+8801711000111`).
-            Must be unique across all stores (soft-deleted ones included) and must not be the
+            Must be unique across all stores (soft-deleted ones not counted) and must not be the
             phone number of any branch.
           example: "01711000111"
         email:
           type: [string, "null"]
           format: email
           maxLength: 50
-          description: Must be unique across all stores (soft-deleted ones included).
+          description: Must be unique across all stores (soft-deleted ones not counted).
           example: agrabad.store@example.com
         address:
           type: [string, "null"]
@@ -24543,8 +24615,8 @@ components:
           type: [string, "null"]
           enum: ["Yes", "NO", null]
           description: |
-            Missing or `null` is saved as `null` (not a default store). Setting `Yes` does not
-            change other stores' `is_default`.
+            Missing or empty is saved as `NO`. `Yes` makes this the only default store (the old
+            default store is set to `NO`).
           example: "NO"
 
     Division:
@@ -29748,14 +29820,14 @@ components:
               value:
                 code: 422
                 success: false
-                message: "Validation Failed. The phone format is invalid. The selected is default is invalid. The selected branch id is invalid. The selected status is invalid. "
+                message: "Validation Failed. The phone format is invalid. The selected is default is invalid. The selected branch is not active. The selected status is invalid. "
                 errors:
                   phone:
                     - The phone format is invalid.
                   is_default:
                     - The selected is default is invalid.
                   branch_id:
-                    - The selected branch id is invalid.
+                    - The selected branch is not active.
                   status:
                     - The selected status is invalid.
             moveToBranchWithSameName:
@@ -29767,6 +29839,42 @@ components:
                 errors:
                   branch_id:
                     - The name has already been taken in this branch.
+            branchNotActive:
+              summary: Branch is not Approved (or does not exist)
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected branch is not active. "
+                errors:
+                  branch_id:
+                    - The selected branch is not active.
+            defaultStoreToNo:
+              summary: Update only — the default store set to NO or empty
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The default store cannot be set to NO. Make another store default instead. "
+                errors:
+                  is_default:
+                    - The default store cannot be set to NO. Make another store default instead.
+            defaultStoreStatus:
+              summary: Update only — the default store set to Inactive
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The default store cannot be Inactive. Make another store default first. "
+                errors:
+                  status:
+                    - The default store cannot be Inactive. Make another store default first.
+            notApprovedToDefault:
+              summary: Update only — a store that is not Approved made default
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. Only an Approved store can be the default store. "
+                errors:
+                  is_default:
+                    - Only an Approved store can be the default store.
 
     DivisionNotFound:
       description: No division with this ID, or a non-numeric or soft-deleted ID.
