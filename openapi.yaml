@@ -902,6 +902,7 @@ paths:
         | `system-configuration` | `currency` | `GET /currencies` | `id` (SL), `name` (Name), `currency_symbol` (Symbol), `exchange_rate` (Exchange Rate), `status` (Status) |
         | `accounts-setup` | `bank` | `GET /bank-accounts` | `id` (SL), `bank_name` (Bank Name), `account_name` (Account Name), `account_number` (Account Number), `branch` (Branch), `status` (Status) |
         | `accounts-setup` | `account-type` | `GET /account-types` | `id` (SL), `name` (Name), `status` (Status) |
+        | `accounts-setup` | `account-group` | `GET /account-groups` | `id` (SL), `account_code` (Account Code), `name` (Name), `account_type_name` (Account Type), `status` (Status) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -989,7 +990,8 @@ paths:
             `product-categories-2026-11-29.xlsx`, `units-2026-11-29.xlsx`,
             `product-brands-2026-11-29.xlsx`, `product-types-2026-11-29.xlsx`,
             `branches-2026-11-30.xlsx`, `departments-2026-11-30.xlsx`, `currencies-2026-11-30.xlsx`,
-            `bank-accounts-2026-11-30.xlsx` or `account-types-2026-11-30.xlsx`.
+            `bank-accounts-2026-11-30.xlsx`, `account-types-2026-11-30.xlsx` or
+            `account-groups-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
@@ -13497,22 +13499,22 @@ paths:
       summary: Update account group
       description: |
         Updates an account group (API version of the web edit form
-        `admin/account-setup-account-group-edit/{id}`). This works **exactly like the web edit
-        form** — it is not a partial update. If validation fails, nothing is saved.
+        `admin/account-setup-account-group-edit/{id}`). It is not a partial update: send the full
+        data. If validation fails, nothing is saved.
 
         - `name` and `account_type_id` are required (same rules as create); `branch_id` is
           optional and is saved as sent (`null` when not sent).
-        - `parent_id` is set again from the account type: `1` → account `1`, `2` → `13`,
-          `3` → `19`, `4` → `24` (fixed IDs, not the general setup values). For type `5`
-          (Expense) the parent is not changed.
-        - `account_code` is generated again from the parent's code **on every update**, even
-          when only the name changes, so it can change and can be the same as another account
-          group's code. For example every Assets group updated this way gets `AC0000011`
-          (created groups get codes like `ACG0000013`).
-        - `is_posted` is always set to `0` and `status` to `Approved` (an `Inactive` account group
-          becomes `Approved` again; a posted ledger account in the list becomes a group).
-          `is_posted` and `status` in the request are ignored; use
-          `PATCH /account-groups/{id}/status` to change the status.
+        - `status` is **required** (`Approved`, `Inactive`, `Pending` or `Cancel`) and is saved
+          as sent.
+        - `parent_id` is set again from the account type, using the general setup values (same as
+          create): `1` Assets, `2` Liability, `3` Owner's Equity, `4` Income, `5` Expense root
+          account.
+        - `account_code` changes **only when the parent changes** (the account type is changed);
+          the new code is made the same way as create (next code after the last account group
+          under the new parent, e.g. `ACG0000023`). When only the name, branch or status changes,
+          the code stays the same.
+        - `is_posted` is always set to `0` (a posted ledger account in the list becomes a group);
+          `is_posted` in the request is ignored.
         - `company_id` is set to the logged-in user's company.
 
         Required permission: `module:accounts-setup.menu:account-group.permission:edit`
@@ -13530,10 +13532,20 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/AccountGroupRequest"
+              allOf:
+                - $ref: "#/components/schemas/AccountGroupRequest"
+                - type: object
+                  required:
+                    - status
+                  properties:
+                    status:
+                      type: string
+                      enum: [Approved, Inactive, Pending, Cancel]
+                      example: Inactive
             example:
               name: test
               account_type_id: 1
+              status: Inactive
 
       responses:
         "200":
@@ -13553,14 +13565,14 @@ paths:
                 message: Account group updated successfully.
                 data:
                   id: 13
-                  account_code: AC0000011
+                  account_code: ACG0000012
                   name: test
                   account_type_id: 1
                   account_type_name: Assets
                   parent_id: 1
                   parent_name: Assets
                   is_posted: 0
-                  status: Approved
+                  status: Inactive
                   branch_id: null
                   company_id: 1
                   created_at: "2025-01-18T10:02:07.000000Z"
@@ -30942,6 +30954,24 @@ components:
                 errors:
                   account_type_id:
                     - The selected account type id is invalid.
+            missingStatus:
+              summary: Update only — status missing
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The status field is required. "
+                errors:
+                  status:
+                    - The status field is required.
+            invalidStatus:
+              summary: Update only — status not Approved / Inactive / Pending / Cancel
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected status is invalid. "
+                errors:
+                  status:
+                    - The selected status is invalid.
 
     ChartOfAccountNotFound:
       description: |
