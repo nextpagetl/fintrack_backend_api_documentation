@@ -99,7 +99,7 @@ tags:
   - name: Export
     description: Excel, CSV or PDF download of a menu's list
   - name: Import
-    description: Excel import of a menu's data (customer, customer group, department, bank account, ...)
+    description: Excel import of a menu's data (customer, customer group, department, bank account, cost center, ...)
   - name: Dashboard
     description: Company dashboard data
   - name: Roles
@@ -907,6 +907,7 @@ paths:
         | `accounts-setup` | `debit-note-reason` | `GET /debit-note-reasons` | `id` (SL), `name` (Name), `status` (Status) |
         | `accounts-setup` | `credit-note-reason` | `GET /credit-note-reasons` | `id` (SL), `name` (Name), `status` (Status) |
         | `accounts-setup` | `inventory-adjustment-reason` | `GET /inventory-adjustment-reasons` | `id` (SL), `name` (Name), `adjustment_type` (Adjustment Type), `status` (Status) |
+        | `manufacturing-setup` | `cost-center` | `GET /cost-centers` | `id` (SL), `name` (Name), `status` (Status) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -996,8 +997,8 @@ paths:
             `branches-2026-11-30.xlsx`, `departments-2026-11-30.xlsx`, `currencies-2026-11-30.xlsx`,
             `bank-accounts-2026-11-30.xlsx`, `account-types-2026-11-30.xlsx`,
             `account-groups-2026-12-01.xlsx`, `pay-head-configs-2026-12-01.xlsx`,
-            `debit-note-reasons-2026-12-01.xlsx`, `credit-note-reasons-2026-12-01.xlsx` or
-            `inventory-adjustment-reasons-2026-12-01.xlsx`.
+            `debit-note-reasons-2026-12-01.xlsx`, `credit-note-reasons-2026-12-01.xlsx`,
+            `inventory-adjustment-reasons-2026-12-01.xlsx` or `cost-centers-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
@@ -1086,6 +1087,7 @@ paths:
         | `product-manage` | `product-type` | [productType.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/productType/productType.xlsx) |
         | `system-configuration` | `department` | [department.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/settings/department/department.xlsx) |
         | `accounts-setup` | `bank` | [bank.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/accountSetup/bank/bank.xlsx) |
+        | `manufacturing-setup` | `cost-center` | [costCenter.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/manufacturingSetup/costCenter/costCenter.xlsx) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -1239,6 +1241,24 @@ paths:
         - `account_name`, `account_number` and `branch` are not in the file; they stay empty (set
           them later with `PUT /bank-accounts/{id}`).
 
+        ### menu `cost-center`
+
+        | name | status |
+        |---|---|
+        | test | Approved |
+        | test 2 | Inactive |
+        | test 3 | |
+
+        - **First row is the header** and must be exactly `name`, `status` (lowercase, this order, no
+          other columns). No data after column B.
+        - `name`: required, 2–100 characters (same rules as `POST /cost-centers`), unique among cost
+          centers that are not soft-deleted (case-insensitive; cost centers are not filtered by company)
+          and not repeated in the file (case-insensitive). Spaces at the start / end are removed.
+        - `status`: optional; **empty means `Approved`**, otherwise exactly one of `Approved`,
+          `Inactive`, `Pending`, `Cancel` (case-sensitive).
+        - The web import's demo file (`cost_center.csv`, only a `name` column) is not accepted; use
+          `costCenter.xlsx`.
+
         Required permission: `module:<module>.menu:<menu>.permission:create`
         (e.g. `module:customer-manage.menu:customer.permission:create`).
       operationId: importData
@@ -1267,7 +1287,7 @@ paths:
                 menu:
                   type: string
                   maxLength: 255
-                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `department` or `bank`."
+                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `department`, `bank` or `cost-center`."
                   example: customer
                 importFile:
                   type: string
@@ -1363,6 +1383,14 @@ paths:
                     message: 3 bank accounts imported successfully.
                     data:
                       imported: 3
+                costCenter:
+                  summary: menu cost-center
+                  value:
+                    code: 201
+                    success: true
+                    message: 3 cost centers imported successfully.
+                    data:
+                      imported: 3
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -1440,7 +1468,7 @@ paths:
                       importFile:
                         - "Invalid file format. First row must be: name, customer_group, contact_person, phone, email, address, branch, customer_media, sales_representative, division, district, thana, union, tax_identification_number, credit_limit, status (see the demo file)."
                 invalidFormatCustomerGroup:
-                  summary: "customer-group / supplier-group / product-unit / product-brand / product-type / department: first row is not exactly \"name, status\""
+                  summary: "customer-group / supplier-group / product-unit / product-brand / product-type / department / cost-center: first row is not exactly \"name, status\""
                   value:
                     code: 422
                     success: false
@@ -1641,6 +1669,23 @@ paths:
                         - The bank name is duplicated in the file (row 2).
                       row_7:
                         - The bank name has already been taken.
+                rowErrorsCostCenter:
+                  summary: "cost-center: wrong rows (name too short, status invalid, name taken, duplicated in the file, extra column data)"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The name must be at least 2 characters. The status must be one of: Approved, Inactive, Pending, Cancel. The name has already been taken. The name is duplicated in the file (row 2). Invalid file format. Only the demo file columns are allowed. "
+                    errors:
+                      row_3:
+                        - The name must be at least 2 characters.
+                      row_4:
+                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                      row_5:
+                        - The name has already been taken.
+                      row_6:
+                        - The name is duplicated in the file (row 2).
+                      row_7:
+                        - Invalid file format. Only the demo file columns are allowed.
 
         "500":
           description: The file passed validation but saving failed; nothing is saved.
@@ -1657,7 +1702,7 @@ paths:
                     message: "SQLSTATE[HY000]: General error"
                     errors: []
                 saveFailedDepartmentBank:
-                  summary: "department / bank: saving failed (the real error is not sent)"
+                  summary: "department / bank / cost-center: saving failed (the real error is not sent)"
                   value:
                     code: 500
                     success: false
@@ -12643,9 +12688,9 @@ paths:
         - `name` uses the same rules as create; the cost center's own name may be kept.
         - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`).
           (The web form always saves `Approved`.)
-        - `company_id` is set to the logged-in user's company (same as the web form). Because
-          cost centers are not filtered by company, updating another company's cost center moves
-          it to the logged-in user's company.
+        - `company_id` is **not changed** by update; it stays as it was set on create.
+        - The name and the status are saved together in one transaction: if saving fails, neither
+          changes.
 
         Required permission: `module:manufacturing-setup.menu:cost-center.permission:edit`
       operationId: updateCostCenter
