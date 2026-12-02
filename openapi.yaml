@@ -897,6 +897,7 @@ paths:
         | `product-manage` | `product-unit` | `GET /units` | `id` (SL), `name` (Name), `status` (Status) |
         | `product-manage` | `product-brand` | `GET /product-brands` | `id` (SL), `name` (Name), `status` (Status) |
         | `product-manage` | `product-type` | `GET /product-types` | `id` (SL), `name` (Name), `status` (Status) |
+        | `product-manage` | `product` | `GET /products` | `id` (SL), `code` (Code), `name` (Name), `product_category_name` (Category), `product_brand_name` (Brand), `product_unit_name` (Unit), `product_type_name` (Product Type), `purchases_price` (Purchase Price), `sale_price` (Sale Price), `sd_rate` (SD Rate), `vat_rate` (VAT Rate), `low_stock` (Alert Quantity), `description` (Description), `status` (Status) |
         | `system-configuration` | `branch` | `GET /branches` | `id` (SL), `name` (Name), `email` (Email), `phone` (Phone), `address` (Address), `is_default` (Default), `status` (Status) |
         | `system-configuration` | `fiscal-year` | `GET /fiscal-years` | `id` (SL), `date` (Date), `fiscal_year` (Fiscal Year), `branch` (Branch), `status` (Status) |
         | `system-configuration` | `store` | `GET /stores` | `id` (SL), `name` (Name), `branch` (Branch), `email` (Email), `phone` (Phone), `address` (Address), `is_default` (Default), `status` (Status) |
@@ -913,6 +914,12 @@ paths:
         | `manufacturing-setup` | `non-inventory` | `GET /non-inventories` | `id` (SL), `name` (Name), `price` (Price), `description` (Description), `status` (Status) |
 
         Any other `module` + `menu` returns `422`.
+
+        **Menu `product`:** the list's filters `product_category_id`, `product_brand_id`,
+        `product_unit_id`, `product_type_id` and `status` can be sent too. A PDF of many products
+        needs more server memory (about 0.8 MB per row): with the default PHP `memory_limit` of
+        128M the PDF fails, so the server's `memory_limit` must be raised (e.g. 512M for about 600
+        rows). Excel and CSV do not have this limit.
 
         Required permission: `module:<module>.menu:<menu>.permission:view`
         (e.g. `module:customer-manage.menu:customer-group.permission:view`).
@@ -1003,6 +1010,7 @@ paths:
             `user-roles-2026-11-26.xlsx`, `supplier-groups-2026-11-29.xlsx`,
             `product-categories-2026-11-29.xlsx`, `units-2026-11-29.xlsx`,
             `product-brands-2026-11-29.xlsx`, `product-types-2026-11-29.xlsx`,
+            `products-2026-12-02.xlsx`,
             `branches-2026-11-30.xlsx`, `departments-2026-11-30.xlsx`, `currencies-2026-11-30.xlsx`,
             `bank-accounts-2026-11-30.xlsx`, `account-types-2026-11-30.xlsx`,
             `account-groups-2026-12-01.xlsx`, `pay-head-configs-2026-12-01.xlsx`,
@@ -1096,6 +1104,7 @@ paths:
         | `product-manage` | `product-unit` | [productUnit.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/unit/productUnit.xlsx) |
         | `product-manage` | `product-brand` | [productBrand.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/brand/productBrand.xlsx) |
         | `product-manage` | `product-type` | [productType.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/productType/productType.xlsx) |
+        | `product-manage` | `product` | [product.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/product/product.xlsx) |
         | `system-configuration` | `department` | [department.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/settings/department/department.xlsx) |
         | `accounts-setup` | `bank` | [bank.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/accountSetup/bank/bank.xlsx) |
         | `manufacturing-setup` | `cost-center` | [costCenter.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/manufacturingSetup/costCenter/costCenter.xlsx) |
@@ -1219,6 +1228,31 @@ paths:
           not repeated in the file (case-insensitive). Spaces at the start / end are removed.
         - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending`, `Cancel` (case-sensitive).
 
+        ### menu `product`
+
+        | name | category | brand | unit | product_type | purchases_price | sale_price | sd_rate | vat_rate | alert_quantity | description | status |
+        |---|---|---|---|---|---|---|---|---|---|---|---|
+        | test | | | KG | | 100 | 120 | 0 | 15 | 10 | | Approved |
+        | test 2 | Silicone | Brand1 | KG | Raw Material & Finished Good | | | | | | test | |
+
+        - **First row is the header** and must be exactly the 12 columns above (lowercase, this order,
+          no other columns). No data after column L.
+        - **No `code` column:** each product's code is made by the backend when the row is saved
+          (same as `POST /products`), one after another (e.g. `PRID00000228`, `PRID00000229` ...).
+        - Same rules as `POST /products`: `name` required, 2–100 characters, unique among products
+          that are not soft-deleted and not repeated in the file (case-insensitive); `unit` required;
+          `purchases_price`, `sale_price` and `alert_quantity` a number ≥ 0; `sd_rate` and
+          `vat_rate` a percentage (0–100); `description` optional. Spaces at the start / end are removed.
+        - **Names, not ids:** `category`, `brand`, `unit` and `product_type` are given by name. The
+          name must match **exactly one** record that is not soft-deleted (upper / lower case does not
+          matter). A name that is not found (`The unit "KGG" does not exist.`) or that matches more
+          than one record (`The category "test" matches more than one record.`) is an error; nothing
+          new is created. Empty `category`, `brand` or `product_type` means none.
+        - `alert_quantity` is saved as the product's `low_stock`.
+        - `status`: optional; **empty means `Approved`**, otherwise exactly one of `Approved`,
+          `Inactive`, `Pending`, `Cancel` (case-sensitive).
+        - `type_id` is `Pos Product`; images are not imported (add them later with `PUT /products/{id}`).
+
         ### menu `department`
 
         | name | status |
@@ -1317,7 +1351,7 @@ paths:
                 menu:
                   type: string
                   maxLength: 255
-                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `department`, `bank`, `cost-center` or `non-inventory`."
+                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `product`, `department`, `bank`, `cost-center` or `non-inventory`."
                   example: customer
                 importFile:
                   type: string
@@ -1397,6 +1431,14 @@ paths:
                     message: 3 product types imported successfully.
                     data:
                       imported: 3
+                product:
+                  summary: menu product
+                  value:
+                    code: 201
+                    success: true
+                    message: 2 products imported successfully.
+                    data:
+                      imported: 2
                 department:
                   summary: menu department
                   value:
@@ -1754,6 +1796,34 @@ paths:
                         - The name is duplicated in the file (row 3).
                       row_8:
                         - Invalid file format. Only the demo file columns are allowed.
+                invalidFormatProduct:
+                  summary: "product: first row is not exactly the 12 demo columns (e.g. a file with a code column)"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Invalid file format. First row must be: name, category, brand, unit, product_type, purchases_price, sale_price, sd_rate, vat_rate, alert_quantity, description, status (see the demo file). "
+                    errors:
+                      importFile:
+                        - "Invalid file format. First row must be: name, category, brand, unit, product_type, purchases_price, sale_price, sd_rate, vat_rate, alert_quantity, description, status (see the demo file)."
+                rowErrorsProduct:
+                  summary: "product: wrong rows (name not found, unit missing, rate over 100, name too short, duplicated in the file)"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The purchases price must be a number. The unit field is required. The name must be at least 2 characters. "
+                    errors:
+                      row_3:
+                        - The purchases price must be a number.
+                        - The alert quantity must be at least 0.
+                        - The vat rate must not be greater than 100.
+                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                        - The category "test x" does not exist.
+                        - The unit "KGG" does not exist.
+                      row_4:
+                        - The unit field is required.
+                        - The name is duplicated in the file (row 2).
+                      row_5:
+                        - The name must be at least 2 characters.
 
         "500":
           description: The file passed validation but saving failed; nothing is saved.
@@ -1776,6 +1846,13 @@ paths:
                     success: false
                     message: Import failed. Nothing was saved. Please try again.
                     errors: []
+                saveFailedProduct:
+                  summary: "product: saving failed (the real error is written to the server log)"
+                  value:
+                    code: 500
+                    success: false
+                    message: Products could not be imported.
+                    errors: Server Error
 
   /dashboard:
     get:
@@ -14563,17 +14640,17 @@ paths:
           schema:
             type: string
           example: Softener
-        - name: category_id
+        - name: product_category_id
           in: query
           description: Only products of this category. A non-numeric value is ignored.
           schema:
             type: integer
-        - name: brand_id
+        - name: product_brand_id
           in: query
           description: Only products of this brand. A non-numeric value is ignored.
           schema:
             type: integer
-        - name: unit_id
+        - name: product_unit_id
           in: query
           description: Only products of this unit. A non-numeric value is ignored.
           schema:
@@ -14647,12 +14724,12 @@ paths:
                       company_id: 1
                       code: null
                       name: test
-                      category_id: 7
-                      category_name: Silicone
-                      brand_id: 1
-                      brand_name: Brand1
-                      unit_id: 1
-                      unit_name: KG
+                      product_category_id: 7
+                      product_category_name: Silicone
+                      product_brand_id: 1
+                      product_brand_name: Brand1
+                      product_unit_id: 1
+                      product_unit_name: KG
                       product_type_id: 3
                       product_type_name: Raw Material & Finished Good
                       purchases_price: "1.810000"
@@ -14684,16 +14761,19 @@ paths:
       summary: Create product
       description: |
         Creates a product (API version of the web form `admin/inventory-setup-product-create`).
-        Validation rules come from the web form settings (same as the web form). If validation
-        fails, nothing is saved.
+        Validation rules are written in the API (not taken from the web form settings). If
+        validation fails, nothing is saved.
 
-        - `name` (required) and `unit_id` (required) — see `ProductRequest` for every field.
+        - `name` (required) and `product_unit_id` (required) — see `ProductRequest` for every field.
+        - `sd_rate` and `vat_rate` are percentages (0–100).
         - `status` is optional: `Approved` when not sent; when sent it must be `Approved`,
           `Inactive`, `Pending` or `Cancel` and cannot be empty.
         - `images` is optional: paths returned by `POST /products/images`. The files are moved
           from the temporary folder to the product, and `image` becomes the **last** one.
         - `type_id` is always `Pos Product` and `company_id` is the logged-in user's company.
-          A product code is **not** generated: `code` is saved as sent (`null` when not sent).
+        - **`code` is made automatically** like the web form and the import: the general setup
+          `product_prefix` + the next number (e.g. `PRID00000228`). A `code` sent in the request is
+          ignored.
         - The product and its images are saved together; if anything fails nothing is saved and
           the API returns `500`.
 
@@ -14716,13 +14796,12 @@ paths:
                 - type: object
                   required:
                     - name
-                    - unit_id
+                    - product_unit_id
             example:
-              name: test 2
-              code: PID0001
-              unit_id: 1
-              category_id: 7
-              brand_id: 1
+              name: test
+              product_unit_id: 1
+              product_category_id: 7
+              product_brand_id: 1
               product_type_id: 3
               purchases_price: 1.9
               sale_price: 2.5
@@ -14748,16 +14827,16 @@ paths:
                 success: true
                 message: Product created successfully.
                 data:
-                  id: 223
+                  id: 228
                   company_id: 1
-                  code: PID0001
-                  name: test 2
-                  category_id: 7
-                  category_name: Silicone
-                  brand_id: 1
-                  brand_name: Brand1
-                  unit_id: 1
-                  unit_name: KG
+                  code: PRID00000228
+                  name: test
+                  product_category_id: 7
+                  product_category_name: Silicone
+                  product_brand_id: 1
+                  product_brand_name: Brand1
+                  product_unit_id: 1
+                  product_unit_name: KG
                   product_type_id: 3
                   product_type_name: Raw Material & Finished Good
                   purchases_price: "1.900000"
@@ -14766,12 +14845,12 @@ paths:
                   vat_rate: null
                   low_stock: "100.000000"
                   description: null
-                  image: public/uploads/product/223/4232e041-69da-4b1c-8cc5-672cf87969bc.png
-                  image_url: https://backend-fintrack360.eduguard360.com/storage/uploads/product/223/4232e041-69da-4b1c-8cc5-672cf87969bc.png
+                  image: public/uploads/product/228/4232e041-69da-4b1c-8cc5-672cf87969bc.png
+                  image_url: https://backend-fintrack360.eduguard360.com/storage/uploads/product/228/4232e041-69da-4b1c-8cc5-672cf87969bc.png
                   images:
                     - id: 1
-                      path: public/uploads/product/223/4232e041-69da-4b1c-8cc5-672cf87969bc.png
-                      url: https://backend-fintrack360.eduguard360.com/storage/uploads/product/223/4232e041-69da-4b1c-8cc5-672cf87969bc.png
+                      path: public/uploads/product/228/4232e041-69da-4b1c-8cc5-672cf87969bc.png
+                      url: https://backend-fintrack360.eduguard360.com/storage/uploads/product/228/4232e041-69da-4b1c-8cc5-672cf87969bc.png
                   status: Approved
                   created_at: "2026-11-11T08:30:12.000000Z"
 
@@ -14914,9 +14993,12 @@ paths:
         This is a **partial update**. If validation fails, nothing is saved.
 
         - A field that is **not sent** keeps its current value.
-        - A field sent **empty** (`""` or `null`) is saved as `null`. `name` and `unit_id` are
-          required, so sending them empty returns `422`.
-        - Sent fields use the same rules as create; the product's own name and code may be kept.
+        - A field sent **empty** (`""` or `null`) is saved as `null`. `name` and `product_unit_id`
+          are required, so sending them empty returns `422`.
+        - Sent fields use the same rules as create (written in the API); the product's own name
+          may be kept.
+        - **`code` cannot be changed:** the current code is always kept; a `code` sent in the
+          request is ignored.
         - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`;
           cannot be empty); otherwise the current status is kept.
         - `images`:
@@ -14952,10 +15034,9 @@ paths:
                 value:
                   sale_price: 2.75
               clearDescription:
-                summary: Remove the description and code
+                summary: Remove the description
                 value:
                   description: ""
-                  code: ""
               statusOnly:
                 summary: Change only the status
                 value:
@@ -14992,12 +15073,12 @@ paths:
                   company_id: 1
                   code: null
                   name: test
-                  category_id: 7
-                  category_name: Silicone
-                  brand_id: 1
-                  brand_name: Brand1
-                  unit_id: 1
-                  unit_name: KG
+                  product_category_id: 7
+                  product_category_name: Silicone
+                  product_brand_id: 1
+                  product_brand_name: Brand1
+                  product_unit_id: 1
+                  product_unit_name: KG
                   product_type_id: 3
                   product_type_name: Raw Material & Finished Good
                   purchases_price: "1.810000"
@@ -15171,12 +15252,12 @@ paths:
                   company_id: 1
                   code: null
                   name: test
-                  category_id: 7
-                  category_name: Silicone
-                  brand_id: 1
-                  brand_name: Brand1
-                  unit_id: 1
-                  unit_name: KG
+                  product_category_id: 7
+                  product_category_name: Silicone
+                  product_brand_id: 1
+                  product_brand_name: Brand1
+                  product_unit_id: 1
+                  product_unit_name: KG
                   product_type_id: 3
                   product_type_name: Raw Material & Finished Good
                   purchases_price: "1.810000"
@@ -26169,26 +26250,29 @@ components:
           example: 1
         code:
           type: [string, "null"]
-          example: null
+          description: |
+            Made automatically when the product is created (general setup `product_prefix` + number,
+            e.g. `PRID00000228`) and cannot be changed. Some old products have `null`.
+          example: PRID00000228
         name:
           type: [string, "null"]
           example: test
-        category_id:
+        product_category_id:
           type: [integer, "null"]
           example: 7
-        category_name:
+        product_category_name:
           type: [string, "null"]
           example: Silicone
-        brand_id:
+        product_brand_id:
           type: [integer, "null"]
           example: 1
-        brand_name:
+        product_brand_name:
           type: [string, "null"]
           example: Brand1
-        unit_id:
+        product_unit_id:
           type: [integer, "null"]
           example: 1
-        unit_name:
+        product_unit_name:
           type: [string, "null"]
           example: KG
         product_type_id:
@@ -26207,15 +26291,15 @@ components:
           example: "2.300000"
         sd_rate:
           type: [string, "null"]
-          description: Supplementary duty rate, or `null`.
+          description: Supplementary duty rate (percentage), or `null`.
           example: null
         vat_rate:
           type: [string, "null"]
-          description: VAT rate, or `null`.
+          description: VAT rate (percentage), or `null`.
           example: null
         low_stock:
           type: [string, "null"]
-          description: Decimal string with 6 places, or `null`.
+          description: Alert quantity (shown as "Alert Quantity"). Decimal string with 6 places, or `null`.
           example: "100.000000"
         description:
           type: [string, "null"]
@@ -26261,8 +26345,10 @@ components:
     ProductRequest:
       type: object
       description: |
-        Product fields. Required / optional comes from the web form settings: `name` and `unit_id`
-        are required on create. On update every field is optional (see the endpoint).
+        Product fields. Validation rules are written in the API (not taken from the web form
+        settings): `name` and `product_unit_id` are required on create. On update every field is
+        optional (see the endpoint). There is no `code` field: the code is made automatically on
+        create and cannot be changed (a sent `code` is ignored).
       properties:
         name:
           type: string
@@ -26272,22 +26358,15 @@ components:
             2–100 characters. Must be unique among products that are not soft-deleted (all
             companies).
           example: test
-        code:
-          type: [string, "null"]
-          maxLength: 20
-          description: |
-            Up to 20 characters. Must be unique among **all** products, including soft-deleted
-            ones (database unique index). Not generated automatically.
-          example: PID0001
-        unit_id:
+        product_unit_id:
           type: integer
           description: An existing, not soft-deleted product unit.
           example: 1
-        category_id:
+        product_category_id:
           type: [integer, "null"]
           description: An existing, not soft-deleted category.
           example: 7
-        brand_id:
+        product_brand_id:
           type: [integer, "null"]
           description: An existing, not soft-deleted brand.
           example: 1
@@ -26298,23 +26377,30 @@ components:
         purchases_price:
           type: [number, "null"]
           minimum: 0
+          maximum: 99999999999999
           example: 1.9
         sale_price:
           type: [number, "null"]
           minimum: 0
+          maximum: 99999999999999
           example: 2.5
         sd_rate:
           type: [number, "null"]
           minimum: 0
-          description: Supplementary duty rate.
+          maximum: 100
+          description: Supplementary duty rate, a percentage (0–100).
           example: 0
         vat_rate:
           type: [number, "null"]
           minimum: 0
+          maximum: 100
+          description: VAT rate, a percentage (0–100).
           example: 15
         low_stock:
           type: [number, "null"]
           minimum: 0
+          maximum: 99999999999999
+          description: Alert quantity.
           example: 100
         description:
           type: [string, "null"]
@@ -31083,24 +31169,33 @@ components:
                 errors:
                   name:
                     - The name has already been taken.
-            missingUnit:
-              summary: Create, or update with unit_id sent empty — unit missing
+            shortName:
+              summary: Name shorter than 2 characters
               value:
                 code: 422
                 success: false
-                message: "Validation Failed. The unit id field is required. "
+                message: "Validation Failed. The name must be at least 2 characters. "
                 errors:
-                  unit_id:
-                    - The unit id field is required.
+                  name:
+                    - The name must be at least 2 characters.
+            missingUnit:
+              summary: Create, or update with product_unit_id sent empty — unit missing
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The product unit id field is required. "
+                errors:
+                  product_unit_id:
+                    - The product unit id field is required.
             invalidBrand:
               summary: Brand (or category / unit / product type) does not exist
               value:
                 code: 422
                 success: false
-                message: "Validation Failed. The selected brand id is invalid. "
+                message: "Validation Failed. The selected product brand id is invalid. "
                 errors:
-                  brand_id:
-                    - The selected brand id is invalid.
+                  product_brand_id:
+                    - The selected product brand id is invalid.
             priceNotNumber:
               summary: A price / rate / low stock is not a number
               value:
@@ -31110,15 +31205,15 @@ components:
                 errors:
                   sale_price:
                     - The sale price must be a number.
-            longCode:
-              summary: Code longer than 20 characters
+            rateTooHigh:
+              summary: VAT / SD rate greater than 100
               value:
                 code: 422
                 success: false
-                message: "Validation Failed. The code must not be greater than 20 characters. "
+                message: "Validation Failed. The vat rate must not be greater than 100. "
                 errors:
-                  code:
-                    - The code must not be greater than 20 characters.
+                  vat_rate:
+                    - The vat rate must not be greater than 100.
             emptyStatus:
               summary: Status sent empty
               value:
