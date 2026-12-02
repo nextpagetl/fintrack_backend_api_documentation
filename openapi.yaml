@@ -902,6 +902,7 @@ paths:
         | `system-configuration` | `fiscal-year` | `GET /fiscal-years` | `id` (SL), `date` (Date), `fiscal_year` (Fiscal Year), `branch` (Branch), `status` (Status) |
         | `system-configuration` | `store` | `GET /stores` | `id` (SL), `name` (Name), `branch` (Branch), `email` (Email), `phone` (Phone), `address` (Address), `is_default` (Default), `status` (Status) |
         | `system-configuration` | `department` | `GET /departments` | `id` (SL), `name` (Name), `status` (Status) |
+        | `system-configuration` | `employee` | `GET /employees` | `id` (SL), `name` (Name), `designation` (Designation), `branch` (Branch), `supervisor` (Supervisor), `email` (Email), `phone` (Phone), `address` (Address), `status` (Status) |
         | `system-configuration` | `currency` | `GET /currencies` | `id` (SL), `name` (Name), `currency_symbol` (Symbol), `exchange_rate` (Exchange Rate), `status` (Status) |
         | `accounts-setup` | `bank` | `GET /bank-accounts` | `id` (SL), `bank_name` (Bank Name), `account_name` (Account Name), `account_number` (Account Number), `branch` (Branch), `status` (Status) |
         | `accounts-setup` | `account-type` | `GET /account-types` | `id` (SL), `name` (Name), `status` (Status) |
@@ -920,6 +921,9 @@ paths:
         needs more server memory (about 0.8 MB per row): with the default PHP `memory_limit` of
         128M the PDF fails, so the server's `memory_limit` must be raised (e.g. 512M for about 600
         rows). Excel and CSV do not have this limit.
+
+        **Menu `employee`:** the list's filters `branch_id`, `parent_id` and `status` can be sent
+        too. `branch` and `supervisor` are exported as the branch / supervisor name.
 
         Required permission: `module:<module>.menu:<menu>.permission:view`
         (e.g. `module:customer-manage.menu:customer-group.permission:view`).
@@ -1011,7 +1015,8 @@ paths:
             `product-categories-2026-11-29.xlsx`, `units-2026-11-29.xlsx`,
             `product-brands-2026-11-29.xlsx`, `product-types-2026-11-29.xlsx`,
             `products-2026-12-02.xlsx`,
-            `branches-2026-11-30.xlsx`, `departments-2026-11-30.xlsx`, `currencies-2026-11-30.xlsx`,
+            `branches-2026-11-30.xlsx`, `departments-2026-11-30.xlsx`, `employees-2026-12-02.xlsx`,
+            `currencies-2026-11-30.xlsx`,
             `bank-accounts-2026-11-30.xlsx`, `account-types-2026-11-30.xlsx`,
             `account-groups-2026-12-01.xlsx`, `pay-head-configs-2026-12-01.xlsx`,
             `debit-note-reasons-2026-12-01.xlsx`, `credit-note-reasons-2026-12-01.xlsx`,
@@ -1106,6 +1111,7 @@ paths:
         | `product-manage` | `product-type` | [productType.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/productType/productType.xlsx) |
         | `product-manage` | `product` | [product.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/product/product.xlsx) |
         | `system-configuration` | `department` | [department.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/settings/department/department.xlsx) |
+        | `system-configuration` | `employee` | [employee.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/settings/employee/employee.xlsx) |
         | `accounts-setup` | `bank` | [bank.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/accountSetup/bank/bank.xlsx) |
         | `manufacturing-setup` | `cost-center` | [costCenter.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/manufacturingSetup/costCenter/costCenter.xlsx) |
         | `manufacturing-setup` | `non-inventory` | [nonInventory.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/manufacturingSetup/nonInventory/nonInventory.xlsx) |
@@ -1269,6 +1275,35 @@ paths:
         - `status`: optional; **empty means `Approved`**, otherwise exactly one of `Approved`,
           `Inactive`, `Pending`, `Cancel` (case-sensitive).
 
+        ### menu `employee`
+
+        | name | designation | branch | email | phone | address | supervisor | status |
+        |---|---|---|---|---|---|---|---|
+        | test | Sales Representative | test | test@example.com | 01700000003 | test | test | Approved |
+        | test 2 | | | | 01700000004 | | | |
+
+        - **First row is the header** and must be exactly the 8 columns above (lowercase, this order,
+          no other columns). No data after column H.
+        - Same rules as `POST /employees`: `name` required, 2–100 characters; `designation` max 100;
+          `email` optional, a valid email, max 55; `phone` required, a Bangladeshi number (same
+          pattern as `POST /employees`), max 20; `address` max 200. `email` and `phone` must be
+          unique among employees that are not soft-deleted and not repeated in the file
+          (case-insensitive).
+        - **Phone is saved exactly as it is in the file.** Excel removes the leading `0` of a phone
+          typed as a number (`01700000003` becomes `1700000003`); the demo file's `phone` column is
+          formatted as Text so the `0` is kept. Keep that column as Text.
+        - **Names, not ids:** `branch` and `supervisor` are given by name. The name must match
+          **exactly one** branch / employee of the company that is not soft-deleted (upper / lower
+          case and spaces at the start / end do not matter) and it must be `Approved`. A name that is
+          not found (`The branch "test x" does not exist.`), that matches more than one record
+          (`The supervisor "test" matches more than one record.`) or that is not active
+          (`The supervisor "test" is not active.`) is an error; nothing new is created. Empty means
+          none. An employee added earlier in the same file cannot be used as a supervisor.
+        - `status`: optional; **empty means `Approved`**, otherwise exactly one of `Approved`,
+          `Inactive`, `Pending`, `Cancel` (case-sensitive).
+        - The old 6-column demo file (`name` … `address`, without `supervisor` and `status`) is not
+          accepted; use `employee.xlsx`.
+
         ### menu `bank`
 
         | bank_name | status |
@@ -1351,7 +1386,7 @@ paths:
                 menu:
                   type: string
                   maxLength: 255
-                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `product`, `department`, `bank`, `cost-center` or `non-inventory`."
+                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `product`, `department`, `employee`, `bank`, `cost-center` or `non-inventory`."
                   example: customer
                 importFile:
                   type: string
@@ -1447,6 +1482,14 @@ paths:
                     message: 3 departments imported successfully.
                     data:
                       imported: 3
+                employee:
+                  summary: menu employee
+                  value:
+                    code: 201
+                    success: true
+                    message: 2 employees imported successfully.
+                    data:
+                      imported: 2
                 bank:
                   summary: menu bank
                   value:
@@ -1732,6 +1775,36 @@ paths:
                         - The name has already been taken.
                       row_8:
                         - Invalid file format. Only the demo file columns are allowed.
+                invalidFormatEmployee:
+                  summary: "employee: first row is not exactly the 8 demo columns (e.g. the old 6-column file)"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Invalid file format. First row must be: name, designation, branch, email, phone, address, supervisor, status (see the demo file). "
+                    errors:
+                      importFile:
+                        - "Invalid file format. First row must be: name, designation, branch, email, phone, address, supervisor, status (see the demo file)."
+                rowErrorsEmployee:
+                  summary: "employee: wrong rows (name missing, phone format / taken, branch not found, supervisor not active, duplicated in the file, extra column data)"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The name field is required. The phone format is invalid. The phone has already been taken. The branch \"test x\" does not exist. The supervisor \"test\" is not active. The phone is duplicated in the file (row 2). Invalid file format. Only the demo file columns are allowed. "
+                    errors:
+                      row_3:
+                        - The name field is required.
+                      row_4:
+                        - The phone format is invalid.
+                      row_5:
+                        - The phone has already been taken.
+                      row_6:
+                        - The branch "test x" does not exist.
+                      row_7:
+                        - The supervisor "test" is not active.
+                      row_8:
+                        - The phone is duplicated in the file (row 2).
+                      row_9:
+                        - Invalid file format. Only the demo file columns are allowed.
                 rowErrorsBank:
                   summary: "bank: wrong rows (bank name missing / too short, status invalid, duplicated in the file, bank name taken)"
                   value:
@@ -1840,7 +1913,7 @@ paths:
                     message: "SQLSTATE[HY000]: General error"
                     errors: []
                 saveFailedDepartmentBank:
-                  summary: "department / bank / cost-center / non-inventory: saving failed (the real error is not sent)"
+                  summary: "department / employee / bank / cost-center / non-inventory: saving failed (the real error is not sent)"
                   value:
                     code: 500
                     success: false
@@ -5339,21 +5412,23 @@ paths:
       summary: Create employee
       description: |
         Creates an employee (API version of the web form `admin/settings-employee-create`). The
-        validation rules are the same as the web form, read from the employee form settings,
-        plus:
+        validation rules are written in the API (not read from the web form settings):
 
+        - `name` (required): 2–100 characters.
         - `phone` (required): a Bangladeshi number (same pattern as the web form), at most 20
-          characters, unique among employees that are not soft-deleted. The web form's branch
-          phone check is applied too.
+          characters, unique among employees that are not soft-deleted.
         - `email` (optional): a valid email, at most 55 characters, unique among employees that
           are not soft-deleted.
-        - `branch_id` (optional): an existing, not soft-deleted branch.
-        - `parent_id` (optional): the supervisor — an existing, not soft-deleted employee of the
-          logged-in user's company.
+        - `designation` (optional): at most 100 characters. `address` (optional): at most 200
+          characters.
+        - `branch_id` (optional): an existing, not soft-deleted, `Approved` branch.
+        - `parent_id` (optional): the supervisor — an existing, not soft-deleted, `Approved`
+          employee of the logged-in user's company.
         - `status` is optional: `Approved` when not sent; when sent it must be `Approved`,
           `Inactive`, `Pending` or `Cancel` and cannot be empty.
 
-        `company_id` is set to the logged-in user's company.
+        `company_id` is set to the logged-in user's company. The employee and its status are saved
+        in one transaction: if saving fails, nothing is saved.
 
         Required permission: `module:system-configuration.menu:employee.permission:create`
       operationId: createEmployee
@@ -5445,10 +5520,14 @@ paths:
           required, so sending them empty returns `422`.
         - Sent fields use the same rules as create; the employee's own email and phone may be
           kept. The employee cannot be its own supervisor (`parent_id`).
+        - The employee's current branch and supervisor may be sent again even if they are no
+          longer `Approved`; a different branch / supervisor must be `Approved`.
         - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`;
           cannot be empty); otherwise the current status is kept.
         - `company_id` is set to the logged-in user's company (the employee is already of that
           company).
+        - The fields and the status are saved in one transaction: if saving fails, nothing is
+          changed.
 
         Required permission: `module:system-configuration.menu:employee.permission:edit`
       operationId: updateEmployee
@@ -25113,7 +25192,7 @@ components:
     EmployeeRequest:
       type: object
       description: |
-        Employee fields. Rules come from the employee form settings (same as the web form).
+        Employee fields. The rules are written in the API (see the endpoint).
         `name` and `phone` are required on create; on update every field is optional (see the
         endpoint).
       properties:
@@ -25127,7 +25206,7 @@ components:
           maxLength: 20
           description: |
             A Bangladeshi number (for example `01700000002` or `+8801700000002`). Unique among
-            employees that are not soft-deleted. The web form's branch phone check is applied too.
+            employees that are not soft-deleted.
           example: "01700000002"
         email:
           type: [string, "null"]
@@ -25145,13 +25224,16 @@ components:
           example: Test Road 2, Test City
         branch_id:
           type: [integer, "null"]
-          description: An existing, not soft-deleted branch.
+          description: |
+            An existing, not soft-deleted, `Approved` branch (on update the employee's current
+            branch is also allowed).
           example: 1
         parent_id:
           type: [integer, "null"]
           description: |
-            The supervisor: an existing, not soft-deleted employee of the logged-in user's
-            company. On update it cannot be the employee itself.
+            The supervisor: an existing, not soft-deleted, `Approved` employee of the logged-in
+            user's company (on update the current supervisor is also allowed). On update it cannot
+            be the employee itself.
           example: 2
         status:
           type: string
