@@ -14984,6 +14984,48 @@ paths:
                         - The image must not be greater than 5120 kilobytes.
 
   /products/{id}:
+    get:
+      tags:
+        - Products
+      summary: Get product
+      description: |
+        One product of the logged-in user's company, with its category, brand, unit, type
+        names and images (same fields as the product list).
+
+        Returns `404` when the product does not exist, is soft-deleted, belongs to another
+        company, or `id` is not a number.
+
+        Required permission: `module:product-manage.menu:product.permission:view`
+      operationId: getProduct
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/ProductId"
+
+      responses:
+        "200":
+          description: Product
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Product"
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/ProductNotFound"
+
     put:
       tags:
         - Products
