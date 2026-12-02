@@ -907,6 +907,7 @@ paths:
         | `accounts-setup` | `bank` | `GET /bank-accounts` | `id` (SL), `bank_name` (Bank Name), `account_name` (Account Name), `account_number` (Account Number), `branch` (Branch), `status` (Status) |
         | `accounts-setup` | `account-type` | `GET /account-types` | `id` (SL), `name` (Name), `status` (Status) |
         | `accounts-setup` | `account-group` | `GET /account-groups` | `id` (SL), `account_code` (Account Code), `name` (Name), `account_type_name` (Account Type), `status` (Status) |
+        | `accounts-setup` | `account` | `GET /chart-of-accounts` | `id` (SL), `account_code` (Account Code), `name` (Name), `account_type` (Account Type), `group` (Account Group), `parent` (Parent Account), `is_posted` (Posted), `status` (Status) |
         | `accounts-setup` | `pay-head-config` | `GET /pay-head-configs` | `id` (SL), `name` (Name), `note` (Note), `is_default` (Default), `status` (Status) |
         | `accounts-setup` | `debit-note-reason` | `GET /debit-note-reasons` | `id` (SL), `name` (Name), `status` (Status) |
         | `accounts-setup` | `credit-note-reason` | `GET /credit-note-reasons` | `id` (SL), `name` (Name), `status` (Status) |
@@ -1113,6 +1114,7 @@ paths:
         | `system-configuration` | `department` | [department.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/settings/department/department.xlsx) |
         | `system-configuration` | `employee` | [employee.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/settings/employee/employee.xlsx) |
         | `accounts-setup` | `bank` | [bank.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/accountSetup/bank/bank.xlsx) |
+        | `accounts-setup` | `account` | [chartOfAccount.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/accountSetup/chartOfAccount.xlsx) |
         | `manufacturing-setup` | `cost-center` | [costCenter.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/manufacturingSetup/costCenter/costCenter.xlsx) |
         | `manufacturing-setup` | `non-inventory` | [nonInventory.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/manufacturingSetup/nonInventory/nonInventory.xlsx) |
 
@@ -1321,6 +1323,33 @@ paths:
           `Inactive`, `Pending`, `Cancel` (case-sensitive).
         - `account_name`, `account_number` and `branch` are not in the file; they stay empty (set
           them later with `PUT /bank-accounts/{id}`).
+
+        ### menu `account` (chart of accounts)
+
+        | name | group | parent | is_posted | status |
+        |---|---|---|---|---|
+        | test | test group | | No | Approved |
+        | test 2 | test group | test parent | Yes | |
+        | test 3 | test group | | Yes | Inactive |
+
+        (`test parent` is an existing level 2 account of `test group`.)
+
+        - **First row is the header** and must be exactly `name`, `group`, `parent`, `is_posted`,
+          `status` (lowercase, this order, no other columns). No data after column E.
+        - `name`: required, 2–255 characters; not already used under the same parent (the `parent`,
+          or the `group` when no parent) and not repeated in the file under it (case-insensitive;
+          soft-deleted accounts are not counted).
+        - `group`: required, the name of exactly one account group (a direct child of a root account).
+        - `parent`: optional, the name of exactly one account **directly under that group** (a level 2
+          account, posted or not). Without it the account is created at level 2 under the group,
+          with it at level 3. An account added earlier in the same file cannot be a parent.
+        - Names (`group`, `parent`) are matched case-insensitively, spaces at the start / end ignored,
+          soft-deleted accounts not counted; a name matching more than one account is an error.
+        - `is_posted`: empty or `No` = parent account, `Yes` = ledger account (case-sensitive).
+        - `status`: optional; **empty means `Approved`**, otherwise exactly one of `Approved`,
+          `Inactive`, `Pending`, `Cancel` (case-sensitive).
+        - Saved the same way as `POST /chart-of-accounts`: account type from the parent (or group),
+          a unique `account_code`, `branch_id` empty.
 
         ### menu `cost-center`
 
@@ -14217,6 +14246,12 @@ paths:
         (same as the web list). Soft-deleted accounts are not listed. The accounts are in
         `data.items` and the pagination info in `data.pagination`.
 
+        **Parent account dropdown** (create / edit form, like the web
+        `admin/account-setup-chartOfAccount-accountLedgerGroupWise`): the accounts that can be a
+        `parent_id` are the level 2 accounts of the chosen group —
+        `GET /chart-of-accounts?parent_id={group_id}&status=Approved&per_page=100`. Ledger accounts
+        (`is_posted` 1) can be parents too; add `is_posted=0` to list only parent accounts.
+
         Required permission: `module:accounts-setup.menu:account.permission:view`
       operationId: listChartOfAccounts
 
@@ -14229,7 +14264,7 @@ paths:
           description: Partial match on ID, account code or name.
           schema:
             type: string
-          example: Test
+          example: test
         - name: account_type_id
           in: query
           description: Only accounts of this account type. A non-numeric value is ignored.
@@ -14315,16 +14350,16 @@ paths:
                   items:
                     - id: 30
                       account_code: AC00000130
-                      name: Test Ledger
+                      name: test
                       account_type:
                         id: 1
                         name: Assets
                       group:
                         id: 2
-                        name: Test Group
+                        name: test group
                       parent:
                         id: 29
-                        name: Test Parent Account
+                        name: test parent
                       level: 3
                       is_posted: 1
                       branch_id: null
@@ -14351,17 +14386,25 @@ paths:
         Creates an account (API version of the web form `admin/account-setup-chartOfAccount-create`).
         Saving works the same as the web form:
 
-        - `name` (required, 2–255 characters; does not have to be unique).
+        - `name` (required, 2–255 characters): **not already used under the same parent** (the
+          parent account, or the group when no `parent_id`); case-insensitive, spaces at the start /
+          end ignored, soft-deleted accounts not counted.
         - `group_id` (required): an account group — a direct child of a root account.
-        - `parent_id` (optional): a **parent account** (`is_posted` 0) directly under `group_id`.
-          Without it the account is created at level 2 under the group; with it, at level 3
-          under the parent.
+        - `parent_id` (optional): **any account directly under `group_id`** (a level 2 account),
+          **posted or not** — a parent account and its children can all be ledgers. Without it the
+          account is created at level 2 under the group; with it, at level 3 under the parent.
+          A level 3 account cannot be a parent (there is no level 4).
         - `is_posted` (optional): `true` / `1` / `"on"` creates a ledger account; anything else
           (or not sent) a parent account.
-        - The account type comes from the parent (or group), and `account_code` is generated from
-          the last account under the same parent.
+        - `branch_id` (optional): `null`, or a branch that exists and is not deleted.
+        - The account type comes from the parent (or group).
+        - `account_code` is generated and is **always unique** (soft-deleted accounts included): the
+          first account under a parent gets `AC` + the parent code's digits + `1`
+          (`ACG0000011` → `AC00000111`), the next ones the last code under the parent + 1; a code
+          that is already used is skipped.
         - `status` is optional: `Approved` when not sent; when sent it must be `Approved`,
           `Inactive`, `Pending` or `Cancel` and cannot be empty.
+        - The account and its `status` are saved in one transaction: nothing is saved on an error.
 
         `company_id` is set to the logged-in user's company.
 
@@ -14384,14 +14427,21 @@ paths:
               parentAccount:
                 summary: A parent account (level 2) under a group
                 value:
-                  name: Test Parent Account
+                  name: test
                   group_id: 2
               ledger:
                 summary: A ledger (level 3) under a parent account
                 value:
-                  name: Test Ledger
+                  name: test
                   group_id: 2
                   parent_id: 29
+                  is_posted: true
+              ledgerUnderLedger:
+                summary: A ledger (level 3) under a ledger (level 2) — both are ledgers
+                value:
+                  name: test
+                  group_id: 2
+                  parent_id: 31
                   is_posted: true
 
       responses:
@@ -14412,17 +14462,17 @@ paths:
                 message: Account created successfully.
                 data:
                   id: 30
-                  account_code: AC00000130
-                  name: Test Ledger
+                  account_code: AC000001291
+                  name: test
                   account_type:
                     id: 1
                     name: Assets
                   group:
                     id: 2
-                    name: Test Group
+                    name: test group
                   parent:
                     id: 29
-                    name: Test Parent Account
+                    name: test parent
                   level: 3
                   is_posted: 1
                   branch_id: null
@@ -14452,11 +14502,21 @@ paths:
         `admin/account-setup-chartOfAccount-edit/{id}`). This works **exactly like the web edit
         form** — it is not a partial update. If validation fails, nothing is saved.
 
-        - `name` and `group_id` are required; `parent_id`, `is_posted` and `branch_id` use the
-          same rules as create.
+        - `name` and `group_id` are required; `name`, `parent_id`, `is_posted` and `branch_id` use
+          the same rules as create (the account itself is not counted for the name).
         - The parent and account type are set again from `parent_id` (or `group_id`).
-        - `account_code` is generated again from the parent's code **on every update**, even when
-          only the name changes, so it can change and can be the same as another account's code.
+        - `account_code` is **kept when the parent does not change**. When the account is moved
+          to another parent (or group), it gets a new unique code under the new parent (same rule
+          as create).
+        - **An account with child accounts cannot be moved under a parent account** (`parent_id`
+          sent): it would be level 3 and its children level 4, which are not listed or found. It
+          can stay under a group (`parent_id` empty), also another group.
+        - **An account in use cannot be moved to a group of another account type** (e.g. Expense
+          → Assets): in use means the same check as delete (child accounts, ledgers, vouchers,
+          documents, settings). Moving to a group of the same type, or moving an unused account,
+          is allowed.
+        - A parent account with child accounts can be made a ledger (`is_posted` true): a parent
+          and its children can all be ledgers.
         - `is_posted` is set to 1 only when sent as `true` / `1` / `"on"`; **not sending it saves
           0** (a ledger becomes a parent account).
         - `branch_id` is saved as sent (`null` when not sent).
@@ -14486,7 +14546,7 @@ paths:
                     - name
                     - group_id
             example:
-              name: Test Ledger 2
+              name: test
               group_id: 2
               parent_id: 29
               is_posted: true
@@ -14510,16 +14570,16 @@ paths:
                 data:
                   id: 30
                   account_code: AC000001291
-                  name: Test Ledger 2
+                  name: test
                   account_type:
                     id: 1
                     name: Assets
                   group:
                     id: 2
-                    name: Test Group
+                    name: test group
                   parent:
                     id: 29
-                    name: Test Parent Account
+                    name: test parent
                   level: 3
                   is_posted: 1
                   branch_id: null
@@ -14559,8 +14619,16 @@ paths:
           `payment_vouchers`, `receive_vouchers`;
         - settings — `payment_types` (`account_id`, `payment_types.default_account_id`), `banks`,
           `general_setups.deposit_account_id`, `report_models`;
+        - general setup COA configuration — `general_setups.<column>` for `cheque_clearance_accounts`
+          (a comma separated list), `accounts_payable`, `accounts_receivable`, `work_in_progress`,
+          `cheque_in_hand`, `adjustment_account`, `inventory_stock`, `sales`, `cost_of_goods`,
+          `wip_adjusted_expense`, `bad_debts_reserve_fund`, `loan_stock`, `default_cash_in_hand`,
+          `assets`, `liability`, `owners_equity`, `sales_revenue`, `income`, `expense`,
+          `vat_and_sd_payable`, `vat_and_sd_expense`, `service_sales`;
         - other documents holding `account_id` — sale payments, purchases, sales, POS, bookings,
-          inventory adjustments, debit / credit notes, service documents, BOM / WIP cost lines.
+          inventory adjustments, debit / credit notes, service documents, BOM / WIP cost lines;
+        - non-inventory items — `bom_non_inventories.non_inventory_account_id`,
+          `wip_non_inventories.non_inventory_account_id`.
 
         The web deletes without this check; the API blocks the delete on the server.
 
@@ -14617,7 +14685,7 @@ paths:
                 success: false
                 message: Account is in use and cannot be deleted.
                 errors:
-                  used_in: [general_ledgers, opening_balances, journal_voucher_ledgers]
+                  used_in: [general_ledgers, opening_balances, journal_voucher_ledgers, general_setups.default_cash_in_hand]
 
         "419":
           $ref: "#/components/responses/CsrfMismatch"
@@ -26296,7 +26364,7 @@ components:
           example: AC00000130
         name:
           type: [string, "null"]
-          example: Test Ledger
+          example: test
         account_type:
           $ref: "#/components/schemas/NamedRef"
         group:
@@ -26311,7 +26379,9 @@ components:
         is_posted:
           type: integer
           enum: [0, 1]
-          description: "`1` = ledger account (transactions are posted to it), `0` = parent account."
+          description: |
+            `1` = ledger account (transactions are posted to it), `0` = parent account. A level 2
+            ledger can also have child accounts (a parent and its children can all be ledgers).
           example: 1
         branch_id:
           type: [integer, "null"]
@@ -26338,24 +26408,34 @@ components:
           type: string
           minLength: 2
           maxLength: 255
-          description: Does not have to be unique.
-          example: Test Ledger
+          description: |
+            Not already used under the same parent (the parent account, or the group when no
+            `parent_id`): case-insensitive, spaces at the start / end ignored, soft-deleted accounts
+            and (on update) the account itself not counted.
+          example: test
         group_id:
           type: integer
-          description: An account group — a direct child of a root account.
+          description: |
+            An account group — a direct child of a root account. On update, an account in use cannot
+            be moved to a group of another account type.
           example: 2
         parent_id:
           type: [integer, "null"]
           description: |
-            Optional. A parent account (`is_posted` 0) directly under `group_id`; on update it
-            cannot be the account itself.
+            Optional. Any account directly under `group_id` (a level 2 account), posted or not; on
+            update it cannot be the account itself, and an account with child accounts cannot be
+            given a parent.
           example: 29
         is_posted:
           type: [boolean, integer, string, "null"]
-          description: "`true` / `1` / `\"on\"` = ledger account; anything else = parent account."
+          description: |
+            `true` / `1` / `"on"` = ledger account; `0`, `"0"`, `"false"`, `"off"` or not sent =
+            parent account. Note: the JSON boolean `false` is currently rejected (`422` "The
+            selected is posted is invalid."); send `0` instead.
           example: true
         branch_id:
           type: [integer, "null"]
+          description: Optional; `null` or a branch that exists and is not deleted (`0` is not accepted).
           example: null
         status:
           type: string
@@ -31473,14 +31553,50 @@ components:
                   group_id:
                     - The selected group id is not an account group.
             invalidParent:
-              summary: parent_id is a ledger, under another group, or the account itself
+              summary: parent_id is not directly under the group (e.g. a level 3 account), or the account itself
               value:
                 code: 422
                 success: false
-                message: "Validation Failed. The selected parent id must be a parent account (not posted) directly under the selected group. "
+                message: "Validation Failed. The selected parent id must be an account directly under the selected group. "
                 errors:
                   parent_id:
-                    - The selected parent id must be a parent account (not posted) directly under the selected group.
+                    - The selected parent id must be an account directly under the selected group.
+            parentWithChildren:
+              summary: Update - an account with child accounts sent with a parent_id
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The account has child accounts, so it cannot be moved under a parent account. "
+                errors:
+                  parent_id:
+                    - The account has child accounts, so it cannot be moved under a parent account.
+            otherAccountType:
+              summary: Update - an account in use moved to a group of another account type
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The account is in use, so it cannot be moved to a group of another account type. "
+                errors:
+                  group_id:
+                    - The account is in use, so it cannot be moved to a group of another account type.
+            nameTaken:
+              summary: Name already used under the same parent
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The name has already been taken under this group. "
+                errors:
+                  name:
+                    - The name has already been taken under this group.
+            invalidBranch:
+              summary: branch_id does not exist, is deleted or is 0
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected branch id is invalid. "
+                errors:
+                  branch_id:
+                    - The selected branch id is invalid.
             shortName:
               summary: Name shorter than 2 characters
               value:
