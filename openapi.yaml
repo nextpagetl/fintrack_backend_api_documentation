@@ -915,6 +915,7 @@ paths:
         | `manufacturing-setup` | `cost-center` | `GET /cost-centers` | `id` (SL), `name` (Name), `status` (Status) |
         | `manufacturing-setup` | `non-inventory` | `GET /non-inventories` | `id` (SL), `name` (Name), `price` (Price), `description` (Description), `status` (Status) |
         | `system-configuration` | `vehicle` | `GET /vehicles` | `id` (SL), `brand` (Brand), `year` (Year), `registration_no` (Registration No), `chassis_no` (Chassis No), `branch` (Branch), `status` (Status) |
+        | `opening` | `customer-opening` | `GET /customer-openings` | `date` (Date), `voucher_no` (Voucher No), `customers` (Name), `opening_balances` (Customer Opening Balance), `total_balance` (Opening Balance) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -929,6 +930,12 @@ paths:
 
         **Menu `vehicle`:** the list's filters `branch_id` and `status` can be sent too. `branch`
         is exported as the branch name.
+
+        **Menu `customer-opening`:** one row per opening. `customers` is the opening's customer
+        names and `opening_balances` each customer's opening balance, both comma separated in the
+        same order (e.g. `test, test 2` and `1500, -200`); `total_balance` is the opening's total.
+        Only openings dated on or after the opening date are exported (same as the list). The
+        list's filters `status`, `customer_id`, `from_date` and `to_date` can be sent too.
 
         Required permission: `module:<module>.menu:<menu>.permission:view`
         (e.g. `module:customer-manage.menu:customer-group.permission:view`).
@@ -1027,7 +1034,8 @@ paths:
             `debit-note-reasons-2026-12-01.xlsx`, `credit-note-reasons-2026-12-01.xlsx`,
             `inventory-adjustment-reasons-2026-12-01.xlsx`, `cost-centers-2026-12-01.xlsx`,
             `non-inventories-2026-12-01.xlsx`, `stores-2026-12-01.xlsx`,
-            `vehicles-2026-12-03.xlsx` or `fiscal-years-2026-12-01.xlsx`.
+            `vehicles-2026-12-03.xlsx`, `customer-openings-2026-12-03.xlsx` or
+            `fiscal-years-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
@@ -1121,6 +1129,7 @@ paths:
         | `accounts-setup` | `account` | [chartOfAccount.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/accountSetup/chartOfAccount.xlsx) |
         | `manufacturing-setup` | `cost-center` | [costCenter.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/manufacturingSetup/costCenter/costCenter.xlsx) |
         | `manufacturing-setup` | `non-inventory` | [nonInventory.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/manufacturingSetup/nonInventory/nonInventory.xlsx) |
+        | `opening` | `customer-opening` | [customeropening.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/opening/customeropening/customeropening.xlsx) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -1391,6 +1400,28 @@ paths:
         - `status`: optional; **empty means `Approved`**, otherwise exactly one of `Approved`,
           `Inactive`, `Pending`, `Cancel` (case-sensitive).
 
+        ### menu `customer-opening`
+
+        | name | amount | date |
+        |---|---|---|
+        | test | 1500 | 2026-01-01 |
+        | test 2 | -200 | 2026-01-01 |
+
+        - **First row is the header** and must be exactly `name`, `amount`, `date` (lowercase, this
+          order, no other columns). No data after column C.
+        - `name`: required; the name of an **existing, active (`Approved`)** customer of the company
+          (the first customer with this name, same as the web import). A name that is not found
+          (`The customer "test" was not found.`) or an inactive customer
+          (`The customer "test" is not active.`) is an error; no customer is created. A customer
+          can be in the file only once.
+        - `amount`: required, a number. Negative is a credit.
+        - `date`: required; a text date (e.g. `2026-01-01`) or an Excel date cell.
+        - **Each row becomes one opening** with one customer: the voucher no is made automatically
+          (e.g. `COID00000258`), `status` is `Pending`.
+        - **Ledger:** the customer's `Opening Balance` ledger entry follows the customer's latest
+          opening by date (same date: the last saved), so a row dated before the customer's other
+          openings does not change the ledger.
+
         Required permission: `module:<module>.menu:<menu>.permission:create`
         (e.g. `module:customer-manage.menu:customer.permission:create`).
       operationId: importData
@@ -1419,7 +1450,7 @@ paths:
                 menu:
                   type: string
                   maxLength: 255
-                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `product`, `department`, `employee`, `bank`, `cost-center` or `non-inventory`."
+                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `product`, `department`, `employee`, `bank`, `account`, `cost-center`, `non-inventory` or `customer-opening`."
                   example: customer
                 importFile:
                   type: string
@@ -1547,6 +1578,14 @@ paths:
                     message: 3 non inventories imported successfully.
                     data:
                       imported: 3
+                customerOpening:
+                  summary: menu customer-opening
+                  value:
+                    code: 201
+                    success: true
+                    message: 2 customer openings imported successfully.
+                    data:
+                      imported: 2
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -1930,6 +1969,31 @@ paths:
                         - The name is duplicated in the file (row 2).
                       row_5:
                         - The name must be at least 2 characters.
+                headerCustomerOpening:
+                  summary: "customer-opening: first row is not exactly \"name, amount, date\""
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Invalid file format. First row must be: name, amount, date (see the demo file). "
+                    errors:
+                      importFile:
+                        - "Invalid file format. First row must be: name, amount, date (see the demo file)."
+                rowErrorsCustomerOpening:
+                  summary: "customer-opening: wrong rows (customer not found / not active, duplicated in the file, amount not a number, date invalid)"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The customer \"test x\" was not found. The amount must be a number. "
+                    errors:
+                      row_2:
+                        - The customer "test x" was not found.
+                        - The amount must be a number.
+                      row_3:
+                        - The customer "test" is not active.
+                        - The date is not a valid date.
+                      row_4:
+                        - The customer is duplicated in the file (row 2).
+                        - The date field is required.
 
         "500":
           description: The file passed validation but saving failed; nothing is saved.
@@ -1958,6 +2022,13 @@ paths:
                     code: 500
                     success: false
                     message: Products could not be imported.
+                    errors: Server Error
+                saveFailedCustomerOpening:
+                  summary: "customer-opening: saving failed (the real error is sent only when APP_DEBUG is on)"
+                  value:
+                    code: 500
+                    success: false
+                    message: Import failed. Nothing was saved. Please try again.
                     errors: Server Error
 
   /dashboard:
@@ -15603,6 +15674,8 @@ paths:
                       voucher_no: COID00000209
                       date: "2024-12-31"
                       total_balance: "78.400000"
+                      customers: test
+                      opening_balances: "78.4"
                       status: Pending
                       created_at: "2025-01-29T10:15:57.000000Z"
                       details:
@@ -15611,7 +15684,7 @@ paths:
                           customer:
                             id: 540
                             code: C-540
-                            name: Test Customer
+                            name: test
                           opening_balance: "78.400000"
                           date: "2024-12-31"
                   pagination:
@@ -15634,17 +15707,22 @@ paths:
         Creates a customer opening (API version of the web form
         `admin/opening-setup-customer-opening-create`). Saving uses the same code as the web form:
 
-        - The validation rules of the master fields come from the web form settings
-          (`openingSetup.customerOpening.store`; currently `date` is required). In addition
-          `customer_id` must be a non-empty array of integers and `opening_balance` an array of
-          numbers with the same number of items.
-        - One detail is saved per `customer_id`, with the `opening_balance` at the same index. A
-          negative balance is a credit.
-        - `total_balance` is saved from `sub_total` as sent; it is not calculated.
-        - `voucher_no` is saved as sent; it is not generated.
-        - `status` is always `Pending`.
-        - For each customer an `Opening Balance` sale payment (ledger entry) is added; the
-          customer's previous opening balance payment is replaced.
+        - **Validation** (written in the API, not taken from the web form settings):
+          - `date`: required, `Y-m-d` (e.g. `2026-11-12`).
+          - `customer_id`: required, a non-empty array. Each item an **active (`Approved`)**
+            customer of the company that is not deleted, and **only once** per opening
+            (`The customer is duplicated in this opening.`).
+          - `opening_balance`: required, an array of numbers with **one item per `customer_id`**
+            (same order). A negative balance is a credit.
+        - One detail is saved per `customer_id`, with the `opening_balance` at the same index.
+        - `voucher_no` is **made automatically** (general setup `customer_opening_prefix`, e.g.
+          `COID00000210`); a `voucher_no` sent is ignored.
+        - `total_balance` is **the sum of `opening_balance`**; a `sub_total` sent is ignored.
+        - `status` is always `Pending`. `created_by` is the logged-in user.
+        - **Ledger:** each customer has one `Opening Balance` sale payment (ledger entry). It follows
+          the customer's **latest opening by date** (same date: the last saved). So an opening dated
+          before the customer's other openings does not change the ledger.
+        - Everything is saved in one DB transaction; on an error nothing is saved.
 
         Required permission: `module:opening.menu:customer-opening.permission:create`
       operationId: createCustomerOpening
@@ -15663,8 +15741,6 @@ paths:
               $ref: "#/components/schemas/CustomerOpeningRequest"
             example:
               date: "2026-11-12"
-              voucher_no: COID00000210
-              sub_total: 1300
               customer_id: [1, 2]
               opening_balance: [1500, -200]
 
@@ -15687,9 +15763,11 @@ paths:
                 data:
                   id: 211
                   company_id: 1
-                  voucher_no: COID00000210
+                  voucher_no: COID00000211
                   date: "2026-11-12"
                   total_balance: "1300.000000"
+                  customers: test, test 2
+                  opening_balances: 1500, -200
                   status: Pending
                   created_at: "2026-11-12T07:58:32.000000Z"
                   details:
@@ -15698,7 +15776,7 @@ paths:
                       customer:
                         id: 1
                         code: C-001
-                        name: Test Customer A
+                        name: test
                       opening_balance: "1500.000000"
                       date: "2026-11-12"
                     - id: 211
@@ -15706,7 +15784,7 @@ paths:
                       customer:
                         id: 2
                         code: C-002
-                        name: Test Customer B
+                        name: test 2
                       opening_balance: "-200.000000"
                       date: "2026-11-12"
 
@@ -15762,9 +15840,11 @@ paths:
                 data:
                   id: 211
                   company_id: 1
-                  voucher_no: COID00000210
+                  voucher_no: COID00000211
                   date: "2026-11-12"
-                  total_balance: "1300.000000"
+                  total_balance: "1500.000000"
+                  customers: test
+                  opening_balances: "1500"
                   status: Pending
                   created_at: "2026-11-12T07:58:32.000000Z"
                   details:
@@ -15773,7 +15853,7 @@ paths:
                       customer:
                         id: 1
                         code: C-001
-                        name: Test Customer A
+                        name: test
                       opening_balance: "1500.000000"
                       date: "2026-11-12"
 
@@ -15793,13 +15873,19 @@ paths:
       description: |
         Updates a customer opening (API version of the web edit form
         `admin/opening-setup-customer-opening-edit/{id}`). Send the **whole** opening, as the web
-        form does: the body and validation are the same as create (form settings
-        `openingSetup.customerOpening.update`).
+        form does: the body and validation are the same as create (see `POST /customer-openings`).
+        One difference: a customer **already in this opening** can be kept even if it was made
+        inactive later (a new inactive customer cannot be added).
 
         - The details are **replaced** by the sent customers.
-        - `status` is set to `Pending` again.
-        - An `Opening Balance` sale payment is saved again for each sent customer. The payment of
-          a customer removed from the opening is not removed (same as the web).
+        - `voucher_no` is **kept** (cannot be changed; a `voucher_no` sent is ignored).
+        - `total_balance` is the sum of `opening_balance` (a `sub_total` sent is ignored).
+        - `status` is set to `Pending` again. `updated_by` is the logged-in user.
+        - **Ledger:** for each sent customer the `Opening Balance` sale payment follows the
+          customer's latest opening by date (same date: the last saved). A customer **removed** from
+          the opening gets the payment of the latest opening still left, or **no** opening payment
+          when no opening is left.
+        - Everything is saved in one DB transaction; on an error nothing is changed.
 
         Required permission: `module:opening.menu:customer-opening.permission:edit`
       operationId: updateCustomerOpening
@@ -15819,8 +15905,6 @@ paths:
               $ref: "#/components/schemas/CustomerOpeningRequest"
             example:
               date: "2026-11-13"
-              voucher_no: COID00000210
-              sub_total: 500
               customer_id: [1]
               opening_balance: [500]
 
@@ -15861,8 +15945,12 @@ paths:
       summary: Delete customer opening
       description: |
         Soft-deletes a customer opening and its details (`deleted_at` is set; the rows stay in the
-        database). Uses the same code as the web (`admin/opening-setup-customer-opening-delete/{id}`):
-        the customers' `Opening Balance` sale payments are **not** removed.
+        database). Uses the same code as the web (`admin/opening-setup-customer-opening-delete/{id}`).
+
+        - `deleted_by` of the opening and its details is the logged-in user.
+        - **Ledger:** each customer of the opening gets the `Opening Balance` sale payment of their
+          latest opening still left (by date), or **no** opening payment when no opening is left.
+        - Everything is done in one DB transaction; on an error nothing is deleted.
 
         Required permission: `module:opening.menu:customer-opening.permission:delete`
       operationId: deleteCustomerOpening
@@ -26670,8 +26758,16 @@ components:
           example: "2026-11-12"
         total_balance:
           type: [string, "null"]
-          description: Saved from `sub_total` as sent.
+          description: Sum of the details' `opening_balance`.
           example: "1300.000000"
+        customers:
+          type: string
+          description: The details' customer names, comma separated (same order as `details`).
+          example: test, test 2
+        opening_balances:
+          type: string
+          description: Each detail's opening balance, comma separated (same order as `customers`).
+          example: 1500, -200
         status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel, Partial Received]
@@ -26703,7 +26799,7 @@ components:
                     example: C-001
                   name:
                     type: string
-                    example: Test Customer A
+                    example: test
               opening_balance:
                 type: string
                 description: Negative is a credit.
@@ -26715,7 +26811,10 @@ components:
 
     CustomerOpeningRequest:
       type: object
-      description: Same fields as the web form. The arrays are matched by index.
+      description: |
+        The arrays are matched by index. `voucher_no` and `sub_total` are not taken from the
+        request: the voucher no is made automatically (kept on update) and the total is the sum of
+        `opening_balance`.
       required:
         - date
         - customer_id
@@ -26724,18 +26823,14 @@ components:
         date:
           type: string
           format: date
+          description: "`Y-m-d`."
           example: "2026-11-12"
-        voucher_no:
-          type: [string, "null"]
-          description: Saved as sent (not generated).
-          example: COID00000210
-        sub_total:
-          type: [number, "null"]
-          description: Saved as `total_balance` as sent (not calculated).
-          example: 1300
         customer_id:
           type: array
           minItems: 1
+          description: |
+            Active (`Approved`) customers of the company that are not deleted, each only once. On
+            update a customer already in the opening can be kept even if inactive.
           items:
             type: integer
           example: [1, 2]
@@ -32099,6 +32194,28 @@ components:
                 errors:
                   opening_balance:
                     - The opening balance must contain 2 items.
+            dateFormat:
+              summary: Date not Y-m-d
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The date does not match the format Y-m-d. "
+                errors:
+                  date:
+                    - The date does not match the format Y-m-d.
+            customer:
+              summary: Customer duplicated, not found or not active
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The customer is duplicated in this opening. The customer is duplicated in this opening. The selected customer was not found or is not active. "
+                errors:
+                  customer_id.0:
+                    - The customer is duplicated in this opening.
+                  customer_id.1:
+                    - The customer is duplicated in this opening.
+                  customer_id.2:
+                    - The selected customer was not found or is not active.
 
     OpeningDateValidationError:
       description: Request validation failed (web form settings); nothing is saved.
