@@ -916,6 +916,7 @@ paths:
         | `manufacturing-setup` | `non-inventory` | `GET /non-inventories` | `id` (SL), `name` (Name), `price` (Price), `description` (Description), `status` (Status) |
         | `system-configuration` | `vehicle` | `GET /vehicles` | `id` (SL), `brand` (Brand), `year` (Year), `registration_no` (Registration No), `chassis_no` (Chassis No), `branch` (Branch), `status` (Status) |
         | `opening` | `customer-opening` | `GET /customer-openings` | `date` (Date), `voucher_no` (Voucher No), `customers` (Name), `opening_balances` (Customer Opening Balance), `total_balance` (Opening Balance) |
+        | `opening` | `supplier-opening` | `GET /supplier-openings` | `id` (SL), `date` (Date), `voucher_no` (Voucher No), `name` (Name), `opening_balance` (Supplier Opening Balance), `total_balance` (Opening Balance) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -936,6 +937,13 @@ paths:
         same order (e.g. `test, test 2` and `1500, -200`); `total_balance` is the opening's total.
         Only openings dated on or after the opening date are exported (same as the list). The
         list's filters `status`, `customer_id`, `from_date` and `to_date` can be sent too.
+
+        **Menu `supplier-opening`:** the same rows as the list / web list: **one row per supplier**
+        of an opening (an opening with two suppliers is two rows). `name` is the supplier,
+        `opening_balance` that supplier's balance and `total_balance` the opening's total (the same
+        on every row of the opening). `type=range` filters by the opening ID, so all rows of an
+        opening are in the file together. Only openings dated on or after the opening date are
+        exported.
 
         Required permission: `module:<module>.menu:<menu>.permission:view`
         (e.g. `module:customer-manage.menu:customer-group.permission:view`).
@@ -1034,7 +1042,8 @@ paths:
             `debit-note-reasons-2026-12-01.xlsx`, `credit-note-reasons-2026-12-01.xlsx`,
             `inventory-adjustment-reasons-2026-12-01.xlsx`, `cost-centers-2026-12-01.xlsx`,
             `non-inventories-2026-12-01.xlsx`, `stores-2026-12-01.xlsx`,
-            `vehicles-2026-12-03.xlsx`, `customer-openings-2026-12-03.xlsx` or
+            `vehicles-2026-12-03.xlsx`, `customer-openings-2026-12-03.xlsx`,
+            `supplier-openings-2026-12-03.xlsx` or
             `fiscal-years-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
@@ -16014,10 +16023,9 @@ paths:
           `opening_balance` is that supplier's balance.
         - Only openings dated on or after the **opening date** (general setup `opening_date`).
         - There is **no company filter** (same as the web list).
-        - Soft-deleted details are not listed.
-        - `pagination.total` is the number of **openings**, not rows (same as the web list), so
-          `last_page` can be lower than the real number of pages when openings have more than
-          one supplier.
+        - Soft-deleted openings and details are not listed.
+        - `pagination.total` is the number of **rows** (with the `search` applied), so
+          `last_page` covers every row.
 
         Required permission: `module:opening.menu:supplier-opening.permission:view`
       operationId: listSupplierOpenings
@@ -16089,17 +16097,17 @@ paths:
                     - id: 1
                       voucher_no: SOID00000001
                       date: "2024-12-31"
-                      name: Test Supplier A
+                      name: test
                       opening_balance: "-1625.000000"
                     - id: 1
                       voucher_no: SOID00000001
                       date: "2024-12-31"
-                      name: Test Supplier B
+                      name: test 2
                       opening_balance: "-6052.700000"
                   pagination:
                     current_page: 1
                     per_page: 10
-                    total: 1
+                    total: 2
                     last_page: 1
 
         "401":
@@ -16116,16 +16124,22 @@ paths:
         Creates a supplier opening (API version of the web form
         `admin/opening-setup-supplier-opening-create`). Saving uses the same code as the web form:
 
-        - Validation is only the web form settings (`openingSetup.supplierOpening.store`;
-          currently `date` is required). `supplier_id` and `opening_balance` are **not** checked,
-          as on the web: when they are not sent, an opening **without suppliers** is saved.
-        - One detail is saved per `supplier_id`, with the `opening_balance` at the same index. A
-          negative balance is a credit.
-        - `total_balance` is saved from `sub_total` as sent; it is not calculated.
-        - `voucher_no` is saved as sent; it is not generated.
-        - `status` is always `Approved`.
-        - For each supplier an `Opening Balance` purchase payment (ledger entry) is added; the
-          supplier's previous opening balance payment is replaced.
+        - **Validation** (written in the API, not taken from the web form settings):
+          - `date`: required, `Y-m-d` (e.g. `2026-11-12`).
+          - `supplier_id`: required, a non-empty array. Each item an **active (`Approved`)**
+            supplier of the company that is not deleted, and **only once** per opening
+            (`The supplier is duplicated in this opening.`).
+          - `opening_balance`: required, an array of numbers with **one item per `supplier_id`**
+            (same order). A negative balance is a credit.
+        - One detail is saved per `supplier_id`, with the `opening_balance` at the same index.
+        - `voucher_no` is **made automatically** (general setup `supplier_opening_prefix`, e.g.
+          `SOID00000002`); a `voucher_no` sent is ignored.
+        - `total_balance` is **the sum of `opening_balance`**; a `sub_total` sent is ignored.
+        - `status` is always `Approved`. `created_by` is the logged-in user.
+        - **Ledger:** each supplier has one `Opening Balance` purchase payment (ledger entry). It
+          follows the supplier's **latest opening by date** (same date: the last saved). So an
+          opening dated before the supplier's other openings does not change the ledger.
+        - Everything is saved in one DB transaction; on an error nothing is saved.
 
         Required permission: `module:opening.menu:supplier-opening.permission:create`
       operationId: createSupplierOpening
@@ -16144,8 +16158,6 @@ paths:
               $ref: "#/components/schemas/SupplierOpeningRequest"
             example:
               date: "2026-11-12"
-              voucher_no: SOID00000002
-              sub_total: 1300
               supplier_id: [1, 2]
               opening_balance: [1500, -200]
 
@@ -16179,7 +16191,7 @@ paths:
                       supplier:
                         id: 1
                         code: null
-                        name: Test Supplier A
+                        name: test
                       opening_balance: "1500.000000"
                       date: "2026-11-12"
                     - id: 5
@@ -16187,7 +16199,7 @@ paths:
                       supplier:
                         id: 2
                         code: null
-                        name: Test Supplier B
+                        name: test 2
                       opening_balance: "-200.000000"
                       date: "2026-11-12"
 
@@ -16201,7 +16213,7 @@ paths:
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          $ref: "#/components/responses/OpeningDateValidationError"
+          $ref: "#/components/responses/SupplierOpeningValidationError"
 
         "500":
           $ref: "#/components/responses/OpeningSaveError"
@@ -16254,7 +16266,7 @@ paths:
                       supplier:
                         id: 1
                         code: null
-                        name: Test Supplier A
+                        name: test
                       opening_balance: "1500.000000"
                       date: "2026-11-12"
 
@@ -16274,13 +16286,19 @@ paths:
       description: |
         Updates a supplier opening (API version of the web edit form
         `admin/opening-setup-supplier-opening-edit/{id}`). Send the **whole** opening, as the web
-        form does: the body and validation are the same as create (form settings
-        `openingSetup.supplierOpening.update`).
+        form does: the body and validation are the same as create (see `POST /supplier-openings`).
+        One difference: a supplier **already in this opening** can be kept even if it was made
+        inactive later (a new inactive supplier cannot be added).
 
         - The details are **replaced** by the sent suppliers.
-        - `status` is set to `Approved`.
-        - An `Opening Balance` purchase payment is saved again for each sent supplier. The payment
-          of a supplier removed from the opening is not removed (same as the web).
+        - `voucher_no` is **kept** (cannot be changed; a `voucher_no` sent is ignored).
+        - `total_balance` is the sum of `opening_balance` (a `sub_total` sent is ignored).
+        - `status` is set to `Approved`. `updated_by` is the logged-in user.
+        - **Ledger:** for each sent supplier the `Opening Balance` purchase payment follows the
+          supplier's latest opening by date (same date: the last saved). A supplier **removed** from
+          the opening gets the payment of the latest opening still left, or **no** opening payment
+          when no opening is left.
+        - Everything is saved in one DB transaction; on an error nothing is changed.
 
         Required permission: `module:opening.menu:supplier-opening.permission:edit`
       operationId: updateSupplierOpening
@@ -16300,8 +16318,6 @@ paths:
               $ref: "#/components/schemas/SupplierOpeningRequest"
             example:
               date: "2026-11-13"
-              voucher_no: SOID00000002
-              sub_total: 500
               supplier_id: [1]
               opening_balance: [500]
 
@@ -16331,7 +16347,7 @@ paths:
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          $ref: "#/components/responses/OpeningDateValidationError"
+          $ref: "#/components/responses/SupplierOpeningValidationError"
 
         "500":
           $ref: "#/components/responses/OpeningSaveError"
@@ -16342,8 +16358,12 @@ paths:
       summary: Delete supplier opening
       description: |
         Soft-deletes a supplier opening and its details (`deleted_at` is set; the rows stay in the
-        database). Uses the same code as the web (`admin/opening-setup-supplier-opening-delete/{id}`):
-        the suppliers' `Opening Balance` purchase payments are **not** removed.
+        database). Uses the same code as the web (`admin/opening-setup-supplier-opening-delete/{id}`).
+
+        - `deleted_by` of the opening and its details is the logged-in user.
+        - **Ledger:** each supplier of the opening gets the `Opening Balance` purchase payment of
+          their latest opening still left (by date), or **no** opening payment when no opening is left.
+        - Everything is done in one DB transaction; on an error nothing is deleted.
 
         Required permission: `module:opening.menu:supplier-opening.permission:delete`
       operationId: deleteSupplierOpening
@@ -26859,7 +26879,7 @@ components:
         name:
           type: [string, "null"]
           description: Supplier name.
-          example: Test Supplier A
+          example: test
         opening_balance:
           type: [string, "null"]
           description: This supplier's opening balance.
@@ -26883,7 +26903,7 @@ components:
           example: "2026-11-12"
         total_balance:
           type: [string, "null"]
-          description: Saved from `sub_total` as sent.
+          description: Sum of the details' `opening_balance`.
           example: "1300.000000"
         status:
           type: string
@@ -26916,7 +26936,7 @@ components:
                     example: null
                   name:
                     type: string
-                    example: Test Supplier A
+                    example: test
               opening_balance:
                 type: string
                 description: Negative is a credit.
@@ -26929,25 +26949,25 @@ components:
     SupplierOpeningRequest:
       type: object
       description: |
-        Same fields as the web form. The arrays are matched by index. Only `date` is validated
-        (web form settings); the supplier arrays are not checked, as on the web.
+        The arrays are matched by index. `voucher_no` and `sub_total` are not taken from the
+        request: the voucher no is made automatically (kept on update) and the total is the sum of
+        `opening_balance`.
       required:
         - date
+        - supplier_id
+        - opening_balance
       properties:
         date:
           type: string
           format: date
+          description: "`Y-m-d`."
           example: "2026-11-12"
-        voucher_no:
-          type: [string, "null"]
-          description: Saved as sent (not generated).
-          example: SOID00000002
-        sub_total:
-          type: [number, "null"]
-          description: Saved as `total_balance` as sent (not calculated).
-          example: 1300
         supplier_id:
           type: array
+          minItems: 1
+          description: |
+            Active (`Approved`) suppliers of the company that are not deleted, each only once. On
+            update a supplier already in the opening can be kept even if inactive.
           items:
             type: integer
           example: [1, 2]
@@ -32217,19 +32237,52 @@ components:
                   customer_id.2:
                     - The selected customer was not found or is not active.
 
-    OpeningDateValidationError:
-      description: Request validation failed (web form settings); nothing is saved.
+    SupplierOpeningValidationError:
+      description: Request validation failed; nothing is saved.
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ValidationErrorEnvelope"
-          example:
-            code: 422
-            success: false
-            message: "Validation Failed. The date field is required. "
-            errors:
-              date:
-                - The date field is required.
+          examples:
+            empty:
+              summary: Nothing sent
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The date field is required. The supplier id field is required. The opening balance field is required. "
+                errors:
+                  date:
+                    - The date field is required.
+                  supplier_id:
+                    - The supplier id field is required.
+                  opening_balance:
+                    - The opening balance field is required.
+            wrongValues:
+              summary: Date not Y-m-d, not one balance per supplier, supplier duplicated / not found / not active
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The date does not match the format Y-m-d. The opening balance must contain 3 items. The supplier is duplicated in this opening. The supplier is duplicated in this opening. The selected supplier was not found or is not active. "
+                errors:
+                  date:
+                    - The date does not match the format Y-m-d.
+                  opening_balance:
+                    - The opening balance must contain 3 items.
+                  supplier_id.0:
+                    - The supplier is duplicated in this opening.
+                  supplier_id.1:
+                    - The supplier is duplicated in this opening.
+                  supplier_id.2:
+                    - The selected supplier was not found or is not active.
+            balanceNotNumber:
+              summary: Opening balance not a number
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The opening_balance.0 must be a number. "
+                errors:
+                  opening_balance.0:
+                    - The opening_balance.0 must be a number.
 
     InventoryOpeningValidationError:
       description: Request validation failed (web form settings); nothing is saved.
