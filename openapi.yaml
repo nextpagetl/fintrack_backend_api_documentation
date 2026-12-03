@@ -914,6 +914,7 @@ paths:
         | `accounts-setup` | `inventory-adjustment-reason` | `GET /inventory-adjustment-reasons` | `id` (SL), `name` (Name), `adjustment_type` (Adjustment Type), `status` (Status) |
         | `manufacturing-setup` | `cost-center` | `GET /cost-centers` | `id` (SL), `name` (Name), `status` (Status) |
         | `manufacturing-setup` | `non-inventory` | `GET /non-inventories` | `id` (SL), `name` (Name), `price` (Price), `description` (Description), `status` (Status) |
+        | `system-configuration` | `vehicle` | `GET /vehicles` | `id` (SL), `brand` (Brand), `year` (Year), `registration_no` (Registration No), `chassis_no` (Chassis No), `branch` (Branch), `status` (Status) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -925,6 +926,9 @@ paths:
 
         **Menu `employee`:** the list's filters `branch_id`, `parent_id` and `status` can be sent
         too. `branch` and `supervisor` are exported as the branch / supervisor name.
+
+        **Menu `vehicle`:** the list's filters `branch_id` and `status` can be sent too. `branch`
+        is exported as the branch name.
 
         Required permission: `module:<module>.menu:<menu>.permission:view`
         (e.g. `module:customer-manage.menu:customer-group.permission:view`).
@@ -1022,8 +1026,8 @@ paths:
             `account-groups-2026-12-01.xlsx`, `pay-head-configs-2026-12-01.xlsx`,
             `debit-note-reasons-2026-12-01.xlsx`, `credit-note-reasons-2026-12-01.xlsx`,
             `inventory-adjustment-reasons-2026-12-01.xlsx`, `cost-centers-2026-12-01.xlsx`,
-            `non-inventories-2026-12-01.xlsx`, `stores-2026-12-01.xlsx` or
-            `fiscal-years-2026-12-01.xlsx`.
+            `non-inventories-2026-12-01.xlsx`, `stores-2026-12-01.xlsx`,
+            `vehicles-2026-12-03.xlsx` or `fiscal-years-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
@@ -18214,12 +18218,14 @@ paths:
         - Vehicles
       summary: Create vehicle
       description: |
-        Creates a vehicle for the logged-in user's company. The validation rules are the same as the
-        web form (`admin/vehicle-create`), read from the vehicle form settings, plus a branch check,
-        a 4-digit year and a unique chassis number.
+        Creates a vehicle for the logged-in user's company (API version of the web form
+        `admin/vehicle-create`). The validation rules are written in the API (not read from the
+        vehicle form settings): a required Approved branch, brand, 4-digit year and registration
+        number, and a unique chassis number.
 
         - `status` is always saved as `Approved`, even if another value is sent.
-        - `branch_id` must be a branch of the logged-in user's company that is not soft-deleted.
+        - `branch_id` must be an `Approved` branch of the logged-in user's company that is not
+          soft-deleted (an `Inactive` branch returns `422`).
         - `chassis_no` must not be used by another vehicle (soft-deleted vehicles are not counted).
 
         Required permission: `module:system-configuration.menu:vehicle.permission:create`
@@ -18290,8 +18296,11 @@ paths:
         Send the full vehicle data: every field is saved from the body. The validation rules are
         the same as the create endpoint, plus a required status.
 
+        - `branch_id` must be an `Approved` branch of the company; the vehicle's current branch is
+          also allowed even if it became `Inactive` later (sending the same `branch_id` again works).
         - `chassis_no` must not be used by another vehicle; the vehicle's own value may be kept.
         - `status` is taken from the body (`Approved`, `Inactive`, `Pending` or `Cancel`).
+        - `updated_by` is set to the logged-in user.
         - `company_id` is set to the logged-in user's company.
 
         Required permission: `module:system-configuration.menu:vehicle.permission:edit`
@@ -18373,6 +18382,7 @@ paths:
         Soft-deletes a vehicle (`deleted_at` is set; the row stays in the database). A deleted
         vehicle is no longer listed, returns `404` on every other endpoint, and its chassis number
         can be used again. Vehicles are not used by other records, so there is no in-use check.
+        `deleted_by` is set to the logged-in user, together with `deleted_at` (one transaction).
 
         Required permission: `module:system-configuration.menu:vehicle.permission:delete`
       operationId: deleteVehicle
@@ -18425,7 +18435,8 @@ paths:
         - Vehicles
       summary: Change vehicle status
       description: |
-        Sets the vehicle's status to `Approved` or `Inactive`.
+        Sets the vehicle's status to `Approved` or `Inactive`. `updated_by` is set to the
+        logged-in user.
 
         Required permission: `module:system-configuration.menu:vehicle.permission:change-status`
       operationId: updateVehicleStatus
@@ -27676,8 +27687,8 @@ components:
     VehicleRequest:
       type: object
       description: |
-        Body for create and update. Rules come from the vehicle form settings (same as the web
-        form), with these checks on top.
+        Body for create and update. The rules are written in the API (not read from the vehicle
+        form settings).
       required:
         - branch_id
         - brand
@@ -27686,7 +27697,9 @@ components:
       properties:
         branch_id:
           type: integer
-          description: A branch of the logged-in user's company that is not soft-deleted.
+          description: |
+            An `Approved` branch of the logged-in user's company that is not soft-deleted. On update
+            the vehicle's current branch is also allowed, whatever its status.
           example: 1
         brand:
           type: string
@@ -32404,15 +32417,24 @@ components:
                 errors:
                   branch_id:
                     - The branch id field is required.
+            invalidBranch:
+              summary: Branch not in the company, soft-deleted or not Approved (update allows the vehicle's current branch)
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected branch id is invalid. "
+                errors:
+                  branch_id:
+                    - The selected branch id is invalid.
             invalidYear:
               summary: Year not 4 digits
               value:
                 code: 422
                 success: false
-                message: "Validation Failed. The year field must be 4 digits. "
+                message: "Validation Failed. The year must be 4 digits. "
                 errors:
                   year:
-                    - The year field must be 4 digits.
+                    - The year must be 4 digits.
             duplicateChassis:
               summary: Chassis number already used by another vehicle
               value:
