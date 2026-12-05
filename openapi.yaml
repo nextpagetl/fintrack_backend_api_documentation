@@ -20532,11 +20532,11 @@ paths:
         - **Branch limit:** only orders of the branches the user's roles have a branch access
           permission for (`module:branch-access.menu:{branch}.permission:view`). Superadmin sees
           every branch; a user with no branch permission gets an empty list.
-        - `can_edit`: the user has the edit permission and `order_status` is `Pending`
-          (web list edit button).
+        - `can_edit`: the user has the edit permission and **both** `order_status` and
+          `purchases_status` are `Pending` (the only case `PUT` accepts).
         - `can_delete`: the user has the delete permission and **both** `order_status` and
           `purchases_status` are `Pending` (the only case `DELETE` accepts).
-        - `requisition_id` is the requisition ID(s) the order was made from, comma-separated
+        - `purchase_requisition_id` is the requisition ID(s) the order was made from, comma-separated
           (`null` when made without a requisition).
         - `subtotal`, `total_qty` and `grand_total` are formatted like the web list (general setup
           `price_decimal_point` and `thousand_separate`); `discount` is not (as on the web).
@@ -20550,7 +20550,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, voucher no, date, grand total, total qty, note, either status, supplier name or branch name.
+          description: Partial match on ID, voucher no, order date, grand total, total qty, note, either status, supplier name or branch name.
           schema:
             type: string
           example: POID
@@ -20564,9 +20564,9 @@ paths:
           schema:
             type: integer
           example: 1
-        - name: requisition_id
+        - name: purchase_requisition_id
           in: query
-          description: Orders whose `requisition_id` is exactly this value.
+          description: Orders whose `purchase_requisition_id` is exactly this value.
           schema:
             type: integer
           example: 2
@@ -20583,22 +20583,24 @@ paths:
             enum: [Approved, Inactive, Pending, Cancel]
         - name: from_date
           in: query
+          description: "`order_date` on or after this date."
           schema:
             type: string
             format: date
-          example: "2026-11-01"
+          example: "2026-12-01"
         - name: to_date
           in: query
+          description: "`order_date` on or before this date."
           schema:
             type: string
             format: date
-          example: "2026-11-30"
+          example: "2026-12-31"
         - name: sort_by
           in: query
           description: Any other value falls back to `id`.
           schema:
             type: string
-            enum: [id, date, voucher_no, subtotal, discount, grand_total, total_qty, order_status, purchases_status, created_at]
+            enum: [id, order_date, voucher_no, subtotal, discount, grand_total, total_qty, order_status, purchases_status, created_at]
             default: id
         - name: sort_dir
           in: query
@@ -20646,9 +20648,9 @@ paths:
                 message: List Data
                 data:
                   items:
-                    - id: 1
-                      voucher_no: POID00000001
-                      date: "2026-11-15"
+                    - id: 12
+                      voucher_no: POID00000006
+                      order_date: "2026-12-05"
                       branch_id: 1
                       branch:
                         id: 1
@@ -20656,18 +20658,18 @@ paths:
                       supplier_id: 1
                       supplier:
                         id: 1
-                        name: test 2
-                      requisition_id: "2"
-                      subtotal: "1,250.00"
+                        name: test
+                      purchase_requisition_id: "1"
+                      subtotal: "250.0000"
                       discount: "0.000000"
-                      grand_total: "1,250.00"
-                      total_qty: "500.00"
+                      grand_total: "250.0000"
+                      total_qty: "100.0000"
                       note: null
-                      order_status: Approved
+                      order_status: Pending
                       purchases_status: Pending
-                      can_edit: false
-                      can_delete: false
-                      created_at: "2026-11-15T09:34:48.000000Z"
+                      can_edit: true
+                      can_delete: true
+                      created_at: "2026-12-05T11:45:26.000000Z"
                   pagination:
                     current_page: 1
                     per_page: 10
@@ -20690,35 +20692,34 @@ paths:
       description: |
         Creates a purchases order (API version of the web form
         `admin/inventory-transaction-purchases-orders-create`, saved by
-        `admin/inventory-transaction-purchases-orders-store`). Works like the web form:
+        `admin/inventory-transaction-purchases-orders-store`).
 
-        - Required: `date`, `voucher_no`, `supplier_id` (only checked as present, as on the web).
-          `voucher_no` is **not** generated; `date` is saved as `Y-m-d` (the web's `mysql_date()`),
-          so send `Y-m-d`.
-        - `branch_id` is optional (default branch when not sent); when sent it must be one of the
-          user's branch access branches (superadmin: any branch), otherwise `422`.
-        - Product rows (`product_id[]`, `quantity[]`, `unit_price[]`, `total_price[]`,
-          `pack_size[]`, `pack_no[]`), `sub_total` and `documents` are **not** validated, as on the
-          web. Send one value per product in the same order. A missing `pack_size` is saved as the
-          row's `quantity`, a missing `pack_no` as `1`.
+        - **Validation** (`422`, see `PurchasesOrderInput`):
+          - `order_date` required, `Y-m-d`.
+          - `supplier_id` required: an `Approved` supplier of the company (not deleted).
+          - `branch_id` optional (default branch when not sent); when sent it must be one of the
+            user's branch access branches (superadmin: any branch).
+          - `purchase_requisition_id[]` optional: `Approved` requisitions of the company (not deleted)
+            whose `purchases_order_status` is still `Pending`.
+          - At least one product row: `product_id[]` (an `Approved` product), `quantity[]` (> 0),
+            `unit_price[]` (>= 0), `pack_size[]` and `pack_no[]` optional (> 0). Every row array must
+            have one value per product, in the same order.
+        - `voucher_no` is made automatically (general setup `purchases_order_prefix` + next number);
+          a `voucher_no` sent is ignored.
+        - `total_price[]` (= `quantity × unit_price`) and `sub_total` (= sum of `total_price`) are
+          calculated by the server; values sent are ignored. `grand_total` = `subtotal`,
+          `total_qty` = sum of `quantity`. A missing `pack_size` is saved as the row's `quantity`,
+          a missing `pack_no` as `1`.
         - `note` is **not** saved (always `null`), as the web form has no note input.
-        - `total_qty` = sum of `quantity`, `grand_total` = sum of `total_price`, `subtotal` =
-          `sub_total` as sent; `order_status` and `purchases_status` start as `Pending`.
-        - `requisition_id`: requisitions the order is made from. Each must still have
-          `purchases_order_status` `Pending` (an unknown ID counts as used), otherwise `409` and
-          nothing is saved. After saving, those requisitions get `purchases_order_status` `Approved`.
-        - `documents`, either:
-          - an image **file** (send the request as `multipart/form-data`) — saved as on the web, in
-            `public/uploads/purchasesRequisition/{order_id}/` (the web code's folder name); or
-          - a **path** from `POST /purchases-orders/documents` (two-step upload) — after the order is
-            saved the file is moved to `public/uploads/purchasesOrder/{order_id}/` and set as
-            `documents`, in the same transaction. The path must be the logged-in user's upload from
-            the last 24 hours, otherwise `422`.
-
-          `documents` is written only when the order is saved, as with the web form.
-        - If saving fails (for example wrong product rows or a non-image file) nothing is saved and
-          the API returns `500`. When `quantity` or `total_price` is not sent at all the server
-          error comes without the envelope (as on the web).
+        - `order_status` and `purchases_status` start as `Pending`. The sent requisitions get
+          `purchases_order_status` `Approved`.
+        - `documents` (optional): only a **path** from `POST /purchases-orders/documents`, the
+          logged-in user's upload from the last 24 hours. A file is **not** accepted (`422`). After the
+          order is saved the file is moved to `public/uploads/purchasesOrder/{order_id}/` and set as
+          `documents`.
+        - Everything (order, product rows, requisitions, document) is saved in **one transaction**:
+          if any step fails nothing is saved (`500`).
+        - The response `data` is the same as `GET /purchases-orders/{id}`.
 
         Required permission: `module:purchases-manage.menu:purchases-orders.permission:create`
       operationId: createPurchasesOrder
@@ -20734,43 +20735,18 @@ paths:
         content:
           application/json:
             schema:
-              allOf:
-                - $ref: "#/components/schemas/PurchasesOrderInput"
-                - type: object
-                  properties:
-                    requisition_id:
-                      type: array
-                      description: Requisition IDs the order is made from (each must still have `purchases_order_status` `Pending`).
-                      items:
-                        type: integer
-                      example: [2]
+              $ref: "#/components/schemas/PurchasesOrderInput"
             example:
-              date: "2026-11-16"
-              voucher_no: POID00000001
+              order_date: "2026-12-05"
               supplier_id: 1
               branch_id: 1
-              requisition_id: [2]
-              sub_total: 250
-              product_id: [2]
+              purchase_requisition_id: [1]
+              product_id: [1]
               quantity: [100]
               unit_price: [2.5]
-              total_price: [250]
               pack_size: [25]
               pack_no: [4]
-          multipart/form-data:
-            schema:
-              allOf:
-                - $ref: "#/components/schemas/PurchasesOrderInput"
-                - type: object
-                  properties:
-                    requisition_id:
-                      type: array
-                      items:
-                        type: integer
-                    documents:
-                      type: string
-                      format: binary
-                      description: An image file.
+              documents: public/uploads/purchasesOrder/tmp/1/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
 
       responses:
         "201":
@@ -20789,49 +20765,64 @@ paths:
                 success: true
                 message: Purchases order created successfully.
                 data: &purchasesOrderExample
-                  id: 1
+                  id: 12
                   company_id: 1
-                  date: "2026-11-16"
+                  order_date: "2026-12-05"
                   supplier_id: 1
                   branch_id: 1
-                  requisition_id: "2"
-                  voucher_no: POID00000001
-                  documents: null
-                  subtotal: 250
-                  total_qty: 100
-                  discount: 0
-                  grand_total: 250
+                  purchase_requisition_id: "1"
+                  voucher_no: POID00000006
+                  documents: public/uploads/purchasesOrder/12/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
+                  subtotal: "250.000000"
+                  total_qty: "100.000000"
+                  discount: "0.000000"
+                  grand_total: "250.000000"
                   note: null
                   order_status: Pending
                   purchases_status: Pending
-                  deleted_by: null
-                  deleted_at: null
-                  created_at: "2026-11-16T05:10:22.000000Z"
-                  updated_at: "2026-11-16T05:10:22.000000Z"
-                  created_by:
-                    id: 2
-                    name: test 3
                   updated_by: null
+                  created_by:
+                    id: 1
+                    name: test
+                  deleted_by: null
                   approved_by: null
+                  deleted_at: null
+                  created_at: "2026-12-05T11:45:26.000000Z"
+                  updated_at: "2026-12-05T11:45:26.000000Z"
+                  order_date_formatted: "2026-12-05"
+                  total_amount: "250.0000"
+                  total_amount_in_word: Two Hundred And Fifty Only
+                  documents_url: http://localhost/storage/uploads/purchasesOrder/12/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
+                  can_edit: true
+                  can_approve: true
                   order_details:
-                    - id: 1
-                      order_id: 1
-                      date: "2026-11-16"
-                      pack_size: 25
-                      pack_no: 4
-                      quantity: 100
-                      unit_price: 2.5
-                      total_price: 250
+                    - id: 33
+                      order_id: 12
+                      order_date: "2026-12-05"
+                      pack_size: "25.000000"
+                      pack_no: "4.000000"
+                      quantity: "100.000000"
+                      unit_price: "2.500000"
+                      total_price: "250.000000"
                       company_id: 1
-                      product_id: 2
+                      product_id: 1
+                      amount: "250.0000"
                       product:
-                        id: 2
+                        id: 1
                         code: null
-                        name: test 4
-                        category_id: 5
+                        name: test
+                        product_category_id: 7
                         status: Approved
-                        brand_id: 1
+                        product_brand_id: 1
                         company_id: 1
+                  supplier:
+                    id: 1
+                    name: test
+                    address: null
+                    phone: "212321321"
+                    email: null
+                    tax_identification_number: null
+                    contact_person: null
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -20857,16 +20848,19 @@ paths:
         - Purchases Orders
       summary: Upload purchases order document
       description: |
-        Step 1 of the two-step document upload (like the product images). The image is saved with the
-        web's own `helper::upload()` (scaled to fit 500×500, as the web upload) in the logged-in user's
-        temporary folder `public/uploads/purchasesOrder/tmp/{user_id}/`, and its `path` is returned.
-        **Nothing is written to the database.**
+        Step 1 of the two-step document upload (like the product images). The file is saved in the
+        logged-in user's temporary folder `public/uploads/purchasesOrder/tmp/{user_id}/` as
+        `{uuid}.{ext}`, and its `path` is returned. **Nothing is written to the database.**
+
+        - Allowed: `jpg`, `jpeg`, `png`, `webp`, `pdf`, `doc`, `docx`, `xls`, `xlsx`, `csv`; max 5 MB.
+        - The file name's extension is checked. A `jpg` / `jpeg` / `png` / `webp` file must really be an
+          image; it is scaled to fit 500×500 (as the web upload). Any other file is saved as it is.
 
         Step 2: send the `path` in `documents` to `POST /purchases-orders` or `PUT /purchases-orders/{id}`.
         The file is then moved to `public/uploads/purchasesOrder/{order_id}/` when the order is saved.
         Temporary files never used are deleted after 24 hours (`uploads:clean-tmp`).
 
-        Sending the file itself in `documents` (one step, as on the web) still works.
+        Sending the file itself in `documents` is **not** accepted (`422`).
 
         Required permission: `module:purchases-manage.menu:purchases-orders.permission:create` or
         `...permission:edit`
@@ -20879,7 +20873,17 @@ paths:
         - $ref: "#/components/parameters/CsrfHeader"
 
       requestBody:
-        $ref: "#/components/requestBodies/TmpDocumentUpload"
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [document]
+              properties:
+                document:
+                  type: string
+                  format: binary
+                  description: jpg, jpeg, png, webp, pdf, doc, docx, xls, xlsx or csv; max 5 MB.
 
       responses:
         "201":
@@ -20887,14 +20891,26 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TmpDocumentUploaded"
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          path:
+                            type: string
+                            description: Send this in `documents` when saving the order (within 24 hours).
+                          url:
+                            type: string
+                            description: Full URL to view / download the file (any file type).
               example:
                 code: 201
                 success: true
                 message: Document uploaded successfully.
                 data:
-                  path: public/uploads/purchasesOrder/tmp/2/3381794824550.png
-                  url: /storage/uploads/purchasesOrder/tmp/2/3381794824550.png
+                  path: public/uploads/purchasesOrder/tmp/1/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
+                  url: http://localhost/storage/uploads/purchasesOrder/tmp/1/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -20906,7 +20922,18 @@ paths:
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          $ref: "#/components/responses/DocumentUploadValidationError"
+          description: "`document` is missing, not one of the allowed types, larger than 5 MB, or named as an image but not an image."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The document field must have one of the following extensions: jpg, jpeg, png, webp, pdf, doc, docx, xls, xlsx, csv. "
+                errors:
+                  document:
+                    - "The document field must have one of the following extensions: jpg, jpeg, png, webp, pdf, doc, docx, xls, xlsx, csv."
 
   /purchases-orders/{id}:
     get:
@@ -20924,19 +20951,19 @@ paths:
 
         - `supplier`: the supplier details of the page header (name, address, phone, email,
           tax identification number, contact person).
-        - `date_formatted` (general setup date format), `order_details[].amount` (`total_price`
+        - `order_date_formatted` (general setup date format), `order_details[].amount` (`total_price`
           formatted), `total_amount` (`grand_total` formatted) and `total_amount_in_word` (sum of the
           rows' `quantity × unit_price` in words).
-        - `documents_url`: relative URL of the uploaded document (the web Document button).
-        - `can_edit`: edit permission and `purchases_status` is `Pending` (the web Edit link).
-          Note that `PUT` has no status check.
+        - `documents_url`: full URL of the document (any file type), or `null` when there is none.
+        - `can_edit`: edit permission and **both** `order_status` and `purchases_status` are `Pending`
+          (the same check `PUT` makes).
         - `can_approve`: approve permission and `order_status` is `Pending` (the web
           "Approved ?" button).
 
         `branch_id` is an ID only.
 
-        An order of a branch outside the user's branch access returns `404` (superadmin: every
-        branch).
+        An unknown or non-numeric ID, or an order of a branch outside the user's branch access,
+        returns `404` (superadmin: every branch).
 
         Required permission: `module:purchases-manage.menu:purchases-orders.permission:view`
       operationId: getPurchasesOrder
@@ -20963,65 +20990,7 @@ paths:
                 code: 200
                 success: true
                 message: Detail data
-                data:
-                  id: 1
-                  company_id: 1
-                  date: "2026-11-16"
-                  supplier_id: 1
-                  branch_id: 1
-                  requisition_id: "2"
-                  voucher_no: POID00000001
-                  documents: null
-                  subtotal: 250
-                  total_qty: 100
-                  discount: 0
-                  grand_total: 250
-                  note: null
-                  order_status: Pending
-                  purchases_status: Pending
-                  deleted_by: null
-                  deleted_at: null
-                  created_at: "2026-11-16T05:10:22.000000Z"
-                  updated_at: "2026-11-16T05:10:22.000000Z"
-                  created_by:
-                    id: 2
-                    name: test
-                  updated_by: null
-                  approved_by: null
-                  order_details:
-                    - id: 1
-                      order_id: 1
-                      date: "2026-11-16"
-                      pack_size: 25
-                      pack_no: 4
-                      quantity: 100
-                      unit_price: 2.5
-                      total_price: 250
-                      company_id: 1
-                      product_id: 2
-                      product:
-                        id: 2
-                        code: null
-                        name: test 2
-                        category_id: 5
-                        status: Approved
-                        brand_id: 1
-                        company_id: 1
-                      amount: "250.00"
-                  supplier:
-                    id: 1
-                    name: test 3
-                    address: Shanghai
-                    phone: "212321321"
-                    email: null
-                    tax_identification_number: null
-                    contact_person: null
-                  date_formatted: "16-11-2026"
-                  total_amount: "250.00"
-                  total_amount_in_word: Two Hundred Fifty Only
-                  documents_url: ""
-                  can_edit: true
-                  can_approve: true
+                data: *purchasesOrderExample
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -21039,25 +21008,28 @@ paths:
       description: |
         Updates a purchases order (API version of
         `admin/inventory-transaction-purchases-orders-update/{id}`; the form data comes from
-        `GET /purchases-orders/{id}`). Same fields and rules as create, and works like the web:
+        `GET /purchases-orders/{id}`).
 
-        - **No status check**: any order can be updated (as on the web), including approved ones.
-        - `voucher_no` is required (send the current one to keep it).
-        - `note` is set to `null` (the web edit form has no note input).
-        - `requisition_id` is passed on as on the web: the sent requisitions get
-          `purchases_order_status` `Approved`, but the order's own `requisition_id` does **not**
-          change and requisitions left out are not set back to `Pending`.
-        - The product rows are replaced by the sent rows, `grand_total` is recalculated and
-          `purchases_status` goes back to `Pending`. As on the web, `total_qty` is **not**
-          recalculated.
-        - `documents`: a file or an upload path, as in create; not sent — kept. To send a file use
-          `POST /purchases-orders/{id}` with `_method=PUT` as `multipart/form-data` (PHP does not read
-          files on a real `PUT`).
-        - **Difference from the web:** when a new document is saved, the previous document file is
-          deleted (only a file in the order's own folders `purchasesOrder/{id}/` or
-          `purchasesRequisition/{id}/`). The web keeps the old file.
-        - If saving fails (for example wrong product rows) nothing is changed and the API returns
-          `500`.
+        - Only an order whose `order_status` **and** `purchases_status` are both `Pending`, otherwise
+          `409` (an approved or purchased order cannot be changed).
+        - Same fields and validation as create. The order's current supplier, products and
+          requisitions are accepted even if they are no longer `Approved` / `Pending`.
+        - `voucher_no` cannot be changed (a `voucher_no` sent is ignored). `note` is set to `null`.
+        - The product rows are replaced by the sent rows; `total_price[]`, `sub_total`,
+          `grand_total` and `total_qty` are recalculated from them. `purchases_status` stays `Pending`.
+        - `purchase_requisition_id[]`:
+          - sent — becomes the order's requisitions: the sent ones get `purchases_order_status`
+            `Approved`, the ones taken off go back to `Pending`. An empty list removes them all.
+          - not sent — the order's requisitions are kept.
+        - `documents` (only a path, no file — `422`):
+          - not sent, or the order's current `documents` — kept;
+          - a new path from `POST /purchases-orders/documents` — replaced;
+          - `null` or empty — removed.
+
+          When the document is replaced or removed the previous file is deleted after the update (only
+          a file in the order's own folders `purchasesOrder/{id}/` or `purchasesRequisition/{id}/`).
+        - Everything is saved in **one transaction**: if any step fails nothing is changed (`500`).
+        - The response `data` is the same as `GET /purchases-orders/{id}`.
 
         Required permission: `module:purchases-manage.menu:purchases-orders.permission:edit`
       operationId: updatePurchasesOrder
@@ -21076,29 +21048,16 @@ paths:
             schema:
               $ref: "#/components/schemas/PurchasesOrderInput"
             example:
-              date: "2026-11-16"
-              voucher_no: POID00000001
+              order_date: "2026-12-05"
               supplier_id: 1
               branch_id: 1
-              sub_total: 300
-              product_id: [2]
+              purchase_requisition_id: [1]
+              product_id: [1]
               quantity: [120]
               unit_price: [2.5]
-              total_price: [300]
-          multipart/form-data:
-            schema:
-              allOf:
-                - $ref: "#/components/schemas/PurchasesOrderInput"
-                - type: object
-                  properties:
-                    requisition_id:
-                      type: array
-                      items:
-                        type: integer
-                    documents:
-                      type: string
-                      format: binary
-                      description: An image file.
+              pack_size: [25]
+              pack_no: [4]
+              documents: null
 
       responses:
         "200":
@@ -21127,6 +21086,18 @@ paths:
         "404":
           $ref: "#/components/responses/PurchasesOrderNotFound"
 
+        "409":
+          description: "`order_status` or `purchases_status` is not `Pending`; nothing is changed."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: Only a purchases order whose order status and purchases status are both Pending can be updated.
+                errors: null
+
         "419":
           $ref: "#/components/responses/CsrfMismatch"
 
@@ -21134,7 +21105,7 @@ paths:
           $ref: "#/components/responses/PurchasesOrderValidationError"
 
         "500":
-          description: Saving failed in the existing web code; nothing is changed. `errors` is the error message.
+          description: Saving failed; nothing is changed. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
           content:
             application/json:
               schema:
@@ -21143,29 +21114,24 @@ paths:
                 code: 500
                 success: false
                 message: Purchases order could not be updated.
-                errors: "SQLSTATE[...]"
+                errors: Server Error
 
     delete:
       tags:
         - Purchases Orders
       summary: Delete purchases order
       description: |
-        Deletes a purchases order and its product rows with the same code as the web
-        (`admin/inventory-transaction-purchases-orders-delete/{id}`). Works like the web, so
-        **every response is HTTP 200** — read the body's `code`:
+        Deletes a purchases order and its product rows (soft delete, with the same code as the web
+        `admin/inventory-transaction-purchases-orders-delete/{id}`).
 
-        - `code: 204` "Data Deleted": the request went through. **No status check**: the existing
-          web code deletes the order only when its `order_status` is `Pending`, but reports
-          "Data Deleted" either way (an approved order is **not** deleted).
-        - `code: 203` "Invalid ID": the ID is not numeric.
-        - `code: 404` "Not Found": no order with this ID, or an order of a branch outside the
-          user's branch access.
-        - Empty body: deleting failed in the existing web code; nothing is deleted.
-        - As on the web, the order's requisitions are **not** set back to `Pending`.
-        - The list's `can_delete` still needs both `order_status` and `purchases_status` `Pending`.
-        - **Difference from the web:** when the order is really deleted (only a `Pending` one), its
-          document file is deleted too (only a file in the order's own folders). An order that is not
-          deleted keeps its file.
+        - Only an order whose `order_status` **and** `purchases_status` are both `Pending`, otherwise
+          `409` (the list's `can_delete`).
+        - The order's requisitions go back to `purchases_order_status` `Pending` (so a new order can be
+          made from them), except a requisition that is still on another `Pending` / `Approved`
+          order. This is done in the **same transaction** as the delete.
+        - The order's document file is deleted too (only a file in the order's own folders).
+        - An unknown or non-numeric ID, or an order of a branch outside the user's branch access,
+          returns `404`.
 
         Required permission: `module:purchases-manage.menu:purchases-orders.permission:delete`
       operationId: deletePurchasesOrder
@@ -21175,45 +21141,20 @@ paths:
 
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
-        - name: id
-          in: path
-          required: true
-          description: Purchases order ID. A non-numeric ID returns the "Invalid ID" body (HTTP 200).
-          schema:
-            type: integer
-          example: 1
+        - $ref: "#/components/parameters/PurchasesOrderId"
 
       responses:
         "200":
-          description: "All results come with HTTP 200 (as on the web): deleted (`code: 204`), invalid ID (`code: 203`), not found (`code: 404`), or an empty body when deleting failed."
+          description: Deleted (the body's `code` is `204`, as on the web).
           content:
             application/json:
               schema:
-                oneOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - $ref: "#/components/schemas/ErrorEnvelope"
-              examples:
-                deleted:
-                  summary: Deleted (or not Pending - nothing deleted)
-                  value:
-                    code: 204
-                    success: true
-                    message: Data Deleted
-                    data: Deleted Successfully
-                invalidId:
-                  summary: Non-numeric ID
-                  value:
-                    code: 203
-                    success: false
-                    message: Invalid ID
-                    errors: abc
-                notFound:
-                  summary: Not found or outside the user's branch access
-                  value:
-                    code: 404
-                    success: false
-                    message: Not Found
-                    errors: Data Not Found
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Data Deleted
+                data: Deleted Successfully
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -21221,8 +21162,35 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+        "404":
+          $ref: "#/components/responses/PurchasesOrderNotFound"
+
+        "409":
+          description: "`order_status` or `purchases_status` is not `Pending`; nothing is deleted."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: Only a purchases order whose order status and purchases status are both Pending can be deleted.
+                errors: null
+
         "419":
           $ref: "#/components/responses/CsrfMismatch"
+
+        "500":
+          description: Deleting failed; nothing is deleted. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Purchases order could not be deleted.
+                errors: Server Error
 
   /purchases-orders/{id}/order-status/{status}:
     patch:
@@ -21232,14 +21200,22 @@ paths:
       description: |
         Sets an order's `order_status` (API version of
         `admin/inventory-transaction-purchases-orders-approved/{order_id}/{status}`, the web show
-        page "Approved ?" button). No request body. Works like the web:
+        page "Approved ?" button). No request body.
 
         - `order_status` becomes `{status}` and `approved_by` the logged-in user.
-        - **No status check**: works whatever the current status is (as on the web).
-        - The response is the web's `Status Update` body (HTTP 200, `code: 204`, no record data).
+        - `{status}` must be `Approved`, `Inactive`, `Pending` or `Cancel` (`422` otherwise).
+        - `409` when the order has been purchased (`purchases_status` is not `Pending`) or its
+          `order_status` is already `{status}`.
+        - **Requisitions:** a `Pending` / `Approved` order holds its requisitions.
+          - To `Cancel` / `Inactive`: the order's requisitions go back to `purchases_order_status`
+            `Pending` (except one still on another `Pending` / `Approved` order).
+          - From `Cancel` / `Inactive` back to `Pending` / `Approved`: the requisitions get `Approved`
+            again; `409` when one of them has been used by another order meanwhile.
 
-        Differences from the web: `{status}` must be `Approved`, `Inactive`, `Pending` or `Cancel`
-        (`422` otherwise), and an order of a branch outside the user's branch access returns `404`.
+          The status and the requisitions are changed in **one transaction**.
+        - The response is the web's `Status Update` body (HTTP 200, `code: 204`, no record data).
+        - An unknown or non-numeric ID, or an order of a branch outside the user's branch access,
+          returns `404`.
 
         Required permission: `module:purchases-manage.menu:purchases-orders.permission:approve`
       operationId: changePurchasesOrderStatus
@@ -21280,6 +21256,38 @@ paths:
         "404":
           $ref: "#/components/responses/PurchasesOrderNotFound"
 
+        "409":
+          description: The order has been purchased, already has this status, or one of its requisitions is used by another order; nothing is changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                purchased:
+                  summary: Purchased order
+                  value:
+                    code: 409
+                    success: false
+                    message: The order status of a purchases order that has been purchased cannot be changed.
+                    errors: null
+                sameStatus:
+                  summary: Already this status
+                  value:
+                    code: 409
+                    success: false
+                    message: The order status is already Approved.
+                    errors: null
+                requisitionUsed:
+                  summary: A requisition is used by another order
+                  value:
+                    code: 409
+                    success: false
+                    message: A purchase requisition of this order is used by another order.
+                    errors: null
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
         "422":
           description: "`{status}` is not one of `Approved`, `Inactive`, `Pending`, `Cancel`."
           content:
@@ -21294,8 +21302,17 @@ paths:
                   status:
                     - The selected status is invalid.
 
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Changing the status failed; nothing is changed. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Order status could not be changed.
+                errors: Server Error
 
   /purchases:
     get:
@@ -28855,50 +28872,46 @@ components:
 
     PurchasesOrder:
       type: object
-      description: The web show page data (every order column plus the relations below).
+      description: The web show page data (every order column plus the relations below). Also the `data` of create and update.
       properties:
         id:
           type: integer
-          example: 1
+          example: 12
         company_id:
           type: integer
           example: 1
-        date:
+        order_date:
           type: [string, "null"]
           format: date
-          example: "2026-11-16"
+          example: "2026-12-05"
         supplier_id:
           type: [integer, "null"]
           example: 1
         branch_id:
           type: [integer, "null"]
           example: 1
-        requisition_id:
+        purchase_requisition_id:
           type: [string, "null"]
           description: Requisition ID(s) the order was made from, comma-separated.
-          example: "2"
+          example: "1"
         voucher_no:
           type: [string, "null"]
-          example: POID00000001
+          example: POID00000006
         documents:
           type: [string, "null"]
-          description: Uploaded image path.
-          example: null
+          description: Path of the uploaded document (any allowed file type), or `null`.
+          example: public/uploads/purchasesOrder/12/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
         subtotal:
-          type: [number, "null"]
-          example: 250
+          $ref: "#/components/schemas/Decimal"
         total_qty:
-          type: [number, "null"]
-          example: 100
+          $ref: "#/components/schemas/Decimal"
         discount:
-          type: [number, "null"]
-          example: 0
+          $ref: "#/components/schemas/Decimal"
         grand_total:
-          type: [number, "null"]
-          example: 250
+          $ref: "#/components/schemas/Decimal"
         note:
           type: [string, "null"]
-          example: Urgent
+          example: null
         order_status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel]
@@ -28932,58 +28945,53 @@ components:
             properties:
               id:
                 type: integer
-                example: 1
+                example: 33
               order_id:
                 type: integer
-                example: 1
-              date:
+                example: 12
+              order_date:
                 type: [string, "null"]
                 format: date
-                example: "2026-11-16"
+                example: "2026-12-05"
               pack_size:
-                type: [number, "null"]
-                example: 25
+                $ref: "#/components/schemas/Decimal"
               pack_no:
-                type: [number, "null"]
-                example: 4
+                $ref: "#/components/schemas/Decimal"
               quantity:
-                type: [number, "null"]
-                example: 100
+                $ref: "#/components/schemas/Decimal"
               unit_price:
-                type: [number, "null"]
-                example: 2.5
+                $ref: "#/components/schemas/Decimal"
               total_price:
-                type: [number, "null"]
-                example: 250
+                $ref: "#/components/schemas/Decimal"
               amount:
                 type: string
-                description: "`GET /purchases-orders/{id}` only. `total_price` formatted like the web show page."
-                example: "250.00"
+                description: "`total_price` formatted like the web show page."
+                example: "250.0000"
               company_id:
                 type: integer
                 example: 1
               product_id:
                 type: integer
-                example: 2
+                example: 1
               product:
                 type: [object, "null"]
                 properties:
                   id:
                     type: integer
-                    example: 2
+                    example: 1
                   code:
                     type: [string, "null"]
                     example: null
                   name:
                     type: string
-                    example: Softener 4D
-                  category_id:
+                    example: test
+                  product_category_id:
                     type: [integer, "null"]
-                    example: 5
+                    example: 7
                   status:
                     type: [string, "null"]
                     example: Approved
-                  brand_id:
+                  product_brand_id:
                     type: [integer, "null"]
                     example: 1
                   company_id:
@@ -28991,14 +28999,14 @@ components:
                     example: 1
         supplier:
           type: [object, "null"]
-          description: "`GET /purchases-orders/{id}` only. The supplier details the web show page header displays."
+          description: The supplier details the web show page header displays.
           properties:
             id:
               type: integer
               example: 1
             name:
               type: string
-              example: Global Chemicals (China) CO., LTD.
+              example: test
             address:
               type: [string, "null"]
             phone:
@@ -29009,98 +29017,100 @@ components:
               type: [string, "null"]
             contact_person:
               type: [string, "null"]
-        date_formatted:
+        order_date_formatted:
           type: string
-          description: "`GET /purchases-orders/{id}` only. `date` in the general setup date format (`get_php_date()`)."
-          example: "16-11-2026"
+          description: "`order_date` in the general setup date format (`get_php_date()`)."
+          example: "2026-12-05"
         total_amount:
           type: string
-          description: "`GET /purchases-orders/{id}` only. `grand_total` formatted like the web show page."
-          example: "250.00"
+          description: "`grand_total` formatted like the web show page."
+          example: "250.0000"
         total_amount_in_word:
           type: string
-          description: "`GET /purchases-orders/{id}` only. Sum of the rows' `quantity × unit_price` in words, as on the web show page."
-          example: Two Hundred Fifty Only
+          description: Sum of the rows' `quantity × unit_price` in words, as on the web show page.
+          example: Two Hundred And Fifty Only
         documents_url:
-          type: string
-          description: "`GET /purchases-orders/{id}` only. Relative URL of `documents` (`imageUrl()`, as the web Document button); empty when there is none, `assets/images/image-not-found.png` when the file is missing."
-          example: ""
+          type: [string, "null"]
+          description: Full URL of `documents` (any file type), or `null` when there is none.
+          example: http://localhost/storage/uploads/purchasesOrder/12/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
         can_edit:
           type: boolean
-          description: "`GET /purchases-orders/{id}` only. Edit permission and `purchases_status` is `Pending` (the web show page Edit link)."
+          description: Edit permission and both `order_status` and `purchases_status` are `Pending` (the same check `PUT` makes).
           example: true
         can_approve:
           type: boolean
-          description: "`GET /purchases-orders/{id}` only. Approve permission and `order_status` is `Pending` (the web \"Approved ?\" button)."
+          description: Approve permission and `order_status` is `Pending` (the web "Approved ?" button).
           example: true
 
     PurchasesOrderInput:
       type: object
       description: |
-        Create / update body (same rules as the web form). Only `date`, `voucher_no` and
-        `supplier_id` are checked (as present) and `branch_id` against the user's branch access;
-        everything else is not validated, as on the web. Send one value per product in the same order.
+        Create / update body. Send one value per product in every row array, in the same order.
+        `voucher_no`, `total_price[]` and `sub_total` are made by the server (values sent are ignored);
         `note` is never saved (always `null`). `order_status` and `purchases_status` are accepted but
         not used.
-      required: [date, voucher_no, supplier_id]
+      required: [order_date, supplier_id, product_id, quantity, unit_price]
       properties:
-        date:
+        order_date:
           type: string
           format: date
-          description: Saved as `Y-m-d`.
-          example: "2026-11-16"
-        voucher_no:
-          type: string
-          example: POID00000001
+          description: "`Y-m-d`."
+          example: "2026-12-05"
         supplier_id:
           type: integer
+          description: An `Approved` supplier of the company (not deleted). On update the order's current supplier is accepted too.
           example: 1
         branch_id:
           type: [integer, "null"]
           description: Optional; default branch when not sent. Must be one of the user's branch access branches.
           example: 1
-        sub_total:
-          type: [number, "null"]
-          description: Saved as `subtotal` as sent.
-          example: 250
-        product_id:
+        purchase_requisition_id:
           type: array
+          description: |
+            Optional. `Approved` requisitions of the company (not deleted) whose `purchases_order_status`
+            is `Pending`, no duplicates. On update the order's own requisitions are accepted too; when
+            sent on update it replaces the order's requisitions (an empty list removes them all), when
+            not sent they are kept.
           items:
             type: integer
-          example: [2]
+          example: [1]
+        product_id:
+          type: array
+          description: At least one. An `Approved` product of the company (on update also a product already on the order).
+          items:
+            type: integer
+          example: [1]
         quantity:
           type: array
-          description: "`total_qty` is their sum (create only)."
+          description: "> 0. `total_qty` is their sum."
           items:
             type: number
           example: [100]
         unit_price:
           type: array
+          description: ">= 0. `total_price` = `quantity × unit_price`; `grand_total` and `subtotal` are their sum."
           items:
             type: number
           example: [2.5]
-        total_price:
-          type: array
-          description: "`grand_total` is their sum."
-          items:
-            type: number
-          example: [250]
         pack_size:
           type: array
-          description: Missing values are saved as the row's `quantity`.
+          description: Optional, > 0. Missing values are saved as the row's `quantity`.
           items:
             type: [number, "null"]
           example: [25]
         pack_no:
           type: array
-          description: Missing values are saved as `1`.
+          description: Optional, > 0. Missing values are saved as `1`.
           items:
             type: [number, "null"]
           example: [4]
         documents:
           type: [string, "null"]
-          description: "A path from `POST /purchases-orders/documents` (two-step upload). To send the file itself, use `multipart/form-data`."
-          example: public/uploads/purchasesOrder/tmp/2/3381794824550.png
+          description: |
+            A path from `POST /purchases-orders/documents` (the logged-in user's upload from the last
+            24 hours); a file is not accepted. On update: the order's current `documents` or not sent —
+            kept; `null` / empty — removed.
+          example: public/uploads/purchasesOrder/tmp/1/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
 
     StockInfoRow:
       type: object
@@ -29161,14 +29171,14 @@ components:
       properties:
         id:
           type: integer
-          example: 1
+          example: 12
         voucher_no:
           type: [string, "null"]
-          example: POID00000001
-        date:
+          example: POID00000006
+        order_date:
           type: [string, "null"]
           format: date
-          example: "2026-11-15"
+          example: "2026-12-05"
         branch_id:
           type: [integer, "null"]
           example: 1
@@ -29179,31 +29189,31 @@ components:
           example: 1
         supplier:
           $ref: "#/components/schemas/NamedRef"
-        requisition_id:
+        purchase_requisition_id:
           type: [string, "null"]
           description: Requisition ID(s) the order was made from, comma-separated.
-          example: "2"
+          example: "1"
         subtotal:
           type: string
           description: Formatted like the web list; an empty subtotal is a formatted zero.
-          example: "1,250.00"
+          example: "250.0000"
         discount:
           $ref: "#/components/schemas/Decimal"
         grand_total:
           type: string
           description: Formatted like the web list.
-          example: "1,250.00"
+          example: "250.0000"
         total_qty:
           type: string
           description: Formatted like the web list.
-          example: "500.00"
+          example: "100.0000"
         note:
           type: [string, "null"]
           example: null
         order_status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel]
-          example: Approved
+          example: Pending
         purchases_status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel]
@@ -29211,16 +29221,16 @@ components:
           example: Pending
         can_edit:
           type: boolean
-          description: Edit permission and `order_status` is `Pending`.
-          example: false
+          description: Edit permission and both statuses are `Pending`.
+          example: true
         can_delete:
           type: boolean
           description: Delete permission and both statuses are `Pending`.
-          example: false
+          example: true
         created_at:
           type: [string, "null"]
           format: date-time
-          example: "2026-11-15T09:34:48.000000Z"
+          example: "2026-12-05T11:45:26.000000Z"
 
     PurchasesRow:
       type: object
@@ -33355,7 +33365,7 @@ components:
             errors: Data Not Found
 
     PurchasesOrderRequisitionUsed:
-      description: A sent requisition does not have `purchases_order_status` `Pending` (an order was already made from it, or the ID does not exist); nothing is saved.
+      description: A sent requisition no longer has `purchases_order_status` `Pending` (another order took it at the same moment; normally validation catches this first with `422`); nothing is saved.
       content:
         application/json:
           schema:
@@ -33367,7 +33377,12 @@ components:
             errors: null
 
     PurchasesOrderValidationError:
-      description: "`date`, `voucher_no` or `supplier_id` is missing, `branch_id` is not a branch or is outside the user's branch access, or `documents` is neither an image file nor the user's upload path from the last 24 hours."
+      description: |
+        A field is missing or wrong (see `PurchasesOrderInput`): `order_date` not `Y-m-d`, `supplier_id`
+        not an `Approved` supplier, `branch_id` outside the user's branch access, a requisition not
+        `Approved` or already used, no product rows / a product not `Approved`, `quantity` not > 0,
+        `unit_price` < 0, a row array with a different length, or `documents` not the user's upload path
+        from the last 24 hours (a file is not accepted).
       content:
         application/json:
           schema:
@@ -33375,13 +33390,17 @@ components:
           example:
             code: 422
             success: false
-            message: "Validation Failed. The supplier id field is required. "
+            message: "Validation Failed. The order date does not match the format Y-m-d. The supplier id field is required. The quantity.0 must be greater than 0. "
             errors:
+              order_date:
+                - The order date does not match the format Y-m-d.
               supplier_id:
                 - The supplier id field is required.
+              quantity.0:
+                - The quantity.0 must be greater than 0.
 
     PurchasesOrderSaveFailed:
-      description: Saving failed in the existing web code (for example wrong product rows or a non-image `documents`); nothing is saved. `errors` is the error message.
+      description: Saving failed; nothing is saved. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
       content:
         application/json:
           schema:
@@ -33390,7 +33409,7 @@ components:
             code: 500
             success: false
             message: Purchases order could not be saved.
-            errors: "SQLSTATE[...]"
+            errors: Server Error
 
     PurchasesNotFound:
       description: No purchase with this ID, a non-numeric ID, or a purchase of a branch outside the user's branch access.
