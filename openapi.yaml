@@ -1215,14 +1215,16 @@ paths:
         - **First row is the header** and must be exactly the 9 columns above (lowercase, this order,
           no other columns). It is not imported. No data after column I.
         - **No `code` column:** each supplier's code is made by the backend when the row is saved
-          (same as `POST /suppliers`, `SID` + year + month + number).
+          (same as `POST /suppliers`, `SID` + year + month + the next supplier number); every row
+          gets a new code.
         - **No location or pay term columns:** `division_id`, `district_id`, `upazila_id`, `union_id`,
           `pay_term` and `pay_term_type` are saved empty.
         - Keep the `phone` cells formatted as **Text** so Excel keeps the leading `0` (e.g. `01700000000`).
         - Same rules as `POST /suppliers`: `name` required (2–100 characters), `supplier_group` required,
           `phone` required (max 20, a Bangladeshi number, not used as a branch phone), `email` a valid
           email (max 55), unique among suppliers that are not soft-deleted and not repeated in the file
-          (case-insensitive), `address` max 200; the other columns are optional.
+          (case-insensitive), `address` max 200. `status` is required here (see below); the other
+          columns are optional.
         - **Names, not ids:** `supplier_group` and `branch` are given by name, and the name must match
           **exactly** (spelling, upper / lower case and spaces). A name that is not found is an error
           (`Supplier group 'testx' not found. Use the exact name.`); nothing new is created.
@@ -1230,8 +1232,9 @@ paths:
           - `supplier_group`: must be `Approved` and of the company.
           - `branch`: of the company; empty means the default branch.
         - All rows are saved in one transaction: if saving any row fails, nothing is saved (`500`).
-        - `status`: empty means `Approved`; otherwise exactly one of `Approved`, `Inactive`, `Pending`,
-          `Cancel` (case-sensitive).
+        - `status`: **required** — exactly one of `Approved`, `Inactive`, `Pending`, `Cancel`
+          (case-sensitive). A row with an empty status is an error (`The status field is required.`)
+          and nothing is saved.
 
         ### menu `supplier-group`
 
@@ -1904,11 +1907,11 @@ paths:
                       row_8:
                         - Invalid file format. Only name and status columns are allowed.
                 rowErrorsSupplier:
-                  summary: "supplier: wrong rows (name not found / not exact, required fields, email repeated, extra column data)"
+                  summary: "supplier: wrong rows (name not found / not exact, required fields, status empty, email repeated, extra column data)"
                   value:
                     code: 422
                     success: false
-                    message: "Validation Failed. Supplier group 'testx' not found. Use the exact name. The phone field is required. The email is already used in row 2. Invalid file format. Only the demo file columns are allowed. "
+                    message: "Validation Failed. Supplier group 'testx' not found. Use the exact name. The phone field is required. The email is already used in row 2. Invalid file format. Only the demo file columns are allowed. The status field is required. "
                     errors:
                       row_3:
                         - Supplier group 'testx' not found. Use the exact name.
@@ -1918,6 +1921,8 @@ paths:
                         - The email is already used in row 2.
                       row_6:
                         - Invalid file format. Only the demo file columns are allowed.
+                      row_7:
+                        - The status field is required.
                 rowErrorsSupplierGroup:
                   summary: "supplier-group: wrong rows (name problems, status empty / invalid, extra column data)"
                   value:
@@ -8501,14 +8506,18 @@ paths:
       summary: Create supplier
       description: |
         Creates a supplier (API version of the web form `admin/inventory-setup-supplier-create`).
-        The validation rules are the same as the web form, read from the supplier form settings,
-        plus existing related records and the column lengths — see `SupplierRequest`.
+        The validation rules are written in the API (the same required fields as the supplier
+        import), plus existing related records and the column lengths — see `SupplierRequest`.
 
-        - `name`, `supplier_group_id` (supplier group of the logged-in user's company) and `phone`
-          are required. `phone` must be a Bangladeshi number (the web form's phone rule, which
-          also checks branch phone numbers); it does not have to be unique.
-        - `email` is optional and unique among suppliers that are not soft-deleted.
-        - `code` is **generated** (`SID` + year + month + number); a sent `code` is ignored.
+        - `name`, `supplier_group_id` (an `Approved` supplier group of the logged-in user's company,
+          as in the web form dropdown) and `phone` are required. `phone` must be a Bangladeshi
+          number (the web form's phone rule, which also checks branch phone numbers); it does not
+          have to be unique.
+        - `contact_person`, `email` and `tax_identification_number` are optional. `email` is unique
+          among suppliers that are not soft-deleted.
+        - `code` is **generated** by the backend (`SID` + year + month + the next supplier number,
+          5 digits, e.g. `SID261200075`); every supplier gets a new code. A sent `code` is ignored.
+        - The supplier and its status are saved together: if saving fails, nothing is saved.
         - The location must fit together: `district_id` must be of `division_id`, `upazila_id` of
           `district_id` and `union_id` of `upazila_id`; a lower level needs the level above it.
         - `status` is optional: `Approved` when not sent; when sent it must be `Approved`,
@@ -8629,8 +8638,10 @@ paths:
         - A field that is **not sent** keeps its current value.
         - A field sent **empty** (`""` or `null`) is saved as `null`. `name`, `supplier_group_id` and
           `phone` are required, so sending them empty returns `422`.
-        - Sent fields use the same rules as create; the supplier's own email may be kept. `code`
-          can be changed here (as in the web edit form).
+        - Sent fields use the same rules as create; the supplier's own email may be kept.
+        - `code` **cannot be changed**: it is made by the backend on create, and a sent `code` is
+          ignored (the current code is kept).
+        - The changes and the status are saved together: if saving fails, nothing is changed.
         - When any location field (`division_id`, `district_id`, `upazila_id`, `union_id`) is
           sent, the resulting location — sent values, or the current ones — must fit together.
           For example, changing only `division_id` fails when the current district is not of the
@@ -8655,15 +8666,7 @@ paths:
         content:
           application/json:
             schema:
-              allOf:
-                - $ref: "#/components/schemas/SupplierRequest"
-                - type: object
-                  properties:
-                    code:
-                      type: [string, "null"]
-                      maxLength: 255
-                      description: Update only; saved as sent.
-                      example: SUP-0001
+              $ref: "#/components/schemas/SupplierRequest"
             examples:
               addressOnly:
                 summary: Change only the address
@@ -26176,10 +26179,11 @@ components:
     SupplierRequest:
       type: object
       description: |
-        Supplier fields. Rules come from the supplier form settings (same as the web form), plus
-        existing related records, the column lengths and a location chain that fits together.
-        `name`, `supplier_group_id` and `phone` are required on create; on update every field is
-        optional (see the endpoint).
+        Supplier fields. Rules are written in the API (the same required fields as the supplier
+        import), plus existing related records, the column lengths and a location chain that fits
+        together. `name`, `supplier_group_id` and `phone` are required on create; on update every
+        field is optional (see the endpoint). There is no `code` field: the code is made by the
+        backend and a sent `code` is ignored.
       properties:
         name:
           type: string
@@ -26188,7 +26192,9 @@ components:
           example: test
         supplier_group_id:
           type: integer
-          description: Supplier group of the logged-in user's company (not soft-deleted).
+          description: |
+            An `Approved` supplier group of the logged-in user's company (not soft-deleted), as in
+            the web form dropdown. Another status returns `422` (`The selected supplier group id is invalid.`).
           example: 1
         phone:
           type: string
@@ -26205,9 +26211,8 @@ components:
           example: sample.supplier@example.com
         contact_person:
           type: [string, "null"]
-          minLength: 2
           maxLength: 100
-          example: Test Contact
+          example: test
         address:
           type: [string, "null"]
           maxLength: 200
@@ -31414,6 +31419,15 @@ components:
                 errors:
                   supplier_group_id:
                     - The supplier group id field is required.
+            groupNotApproved:
+              summary: Supplier group not found, not of the company or not Approved
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected supplier group id is invalid. "
+                errors:
+                  supplier_group_id:
+                    - The selected supplier group id is invalid.
             districtNotOfDivision:
               summary: The district is not of the division
               value:
