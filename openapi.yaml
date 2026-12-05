@@ -891,8 +891,10 @@ paths:
         | module | menu | API list | Columns (heading) |
         |---|---|---|---|
         | `customer-manage` | `customer-group` | `GET /customer-groups` | `id` (SL), `name` (Name), `status` (Status) |
+        | `customer-manage` | `customer` | `GET /customers` | `id` (SL), `customer_group` (Customer Group), `code` (Code), `name` (Name), `branch` (Branch), `email` (E-mail), `address` (Address), `phone` (Phone), `tax_identification_number` (Tax Identification Number), `status` (Status) |
         | `system-configuration` | `user-role` | `GET /roles` | `id` (SL), `name` (Name), `status` (Status) |
         | `supplier-manage` | `supplier-group` | `GET /supplier-groups` | `id` (SL), `name` (Name), `status` (Status) |
+        | `supplier-manage` | `supplier` | `GET /suppliers` | `id` (SL), `supplier_group` (Supplier Group), `code` (Code), `name` (Name), `branch` (Branch), `email` (E-mail), `address` (Address), `phone` (Phone), `tax_identification_number` (Tax Identification Number), `contact_person` (Contact Person), `status` (Status) |
         | `product-manage` | `product-category` | `GET /product-categories` | `id` (SL), `name` (Name), `parent_name` (Parent Category), `priority` (Priority), `status` (Status) |
         | `product-manage` | `product-unit` | `GET /units` | `id` (SL), `name` (Name), `status` (Status) |
         | `product-manage` | `product-brand` | `GET /product-brands` | `id` (SL), `name` (Name), `status` (Status) |
@@ -926,6 +928,14 @@ paths:
         needs more server memory (about 0.8 MB per row): with the default PHP `memory_limit` of
         128M the PDF fails, so the server's `memory_limit` must be raised (e.g. 512M for about 600
         rows). Excel and CSV do not have this limit.
+
+        **Menu `customer`:** the list's filters `customer_group_id`, `branch_id`, `sr_id`,
+        `customer_media_id` and `status` can be sent too. `customer_group` and `branch` are exported
+        as the customer group / branch name.
+
+        **Menu `supplier`:** the list's filters `supplier_group_id`, `branch_id`, `division_id`,
+        `district_id`, `upazila_id`, `union_id` and `status` can be sent too. `supplier_group` and
+        `branch` are exported as the supplier group / branch name.
 
         **Menu `employee`:** the list's filters `branch_id`, `parent_id` and `status` can be sent
         too. `branch` and `supervisor` are exported as the branch / supervisor name.
@@ -1134,6 +1144,7 @@ paths:
         |---|---|---|
         | `customer-manage` | `customer` | [customer.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/salesSetup/customer/customer.xlsx) |
         | `customer-manage` | `customer-group` | [customerGroup.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/salesSetup/customerGroup/customerGroup.xlsx) |
+        | `supplier-manage` | `supplier` | [supplier.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/supplier/supplier.xlsx) |
         | `supplier-manage` | `supplier-group` | [supplierGroup.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/supplierGroup/supplierGroup.xlsx) |
         | `product-manage` | `product-category` | [productCategory.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/category/productCategory.xlsx) |
         | `product-manage` | `product-unit` | [productUnit.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/inventorySetup/unit/productUnit.xlsx) |
@@ -1154,27 +1165,31 @@ paths:
 
         ### menu `customer`
 
-        | name | customer_group | contact_person | phone | email | address | branch | customer_media | sales_representative | division | district | thana | union | tax_identification_number | credit_limit | status |
-        |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-        | Test Customer Ltd | Test Wholesale | Test Contact | 01700000000 | test.customer@example.com | Test Road 1, Dhaka | Test Branch Main | Test Media | Test Sales User | Chattagram | Comilla | Test Thana | Test Union | TIN-001 | 50000 | Approved |
+        | name | customer_group | contact_person | phone | email | address | branch | customer_media | sales_representative | tax_identification_number | credit_limit | status |
+        |---|---|---|---|---|---|---|---|---|---|---|---|
+        | test | test | test | 01700000000 | test@example.com | Test Road 1, Dhaka | test | test | test | TIN-001 | 50000 | Approved |
 
-        - **First row is the header** and must be exactly the 16 columns above (lowercase, this order,
-          no other columns). It is not imported. No data after column P.
+        - **First row is the header** and must be exactly the 12 columns above (lowercase, this order,
+          no other columns). It is not imported. No data after column L.
+        - **No location columns:** `division`, `district`, `thana` and `union` are not imported
+          (saved empty). A file with these columns (the old 16-column format) returns `422`.
+        - In the demo file the `phone` (D) and `tax_identification_number` (J) cells are formatted as
+          **Text**, so a leading `0` (e.g. `01700000000`) is kept. If these cells are changed to a
+          number format, Excel drops the leading `0` and the number is saved without it.
         - **No `code` column:** each customer's code is made by the backend when the row is saved
           (same as `POST /customers`), one after another (e.g. `CUID00001739`, `CUID00001740` ...).
           A file with a `code` column (the old 17-column format) returns `422`.
         - Same rules as `POST /customers`: `name` required (2–100 characters), `customer_group` required,
           `phone` max 20, `email` a valid email (max 55), `address` max 200, `credit_limit` a number ≥ 0;
           the other columns are optional.
-        - **Names, not ids:** `customer_group`, `branch`, `customer_media`, `sales_representative`,
-          `division`, `district`, `thana` and `union` are given by name, and the name must match
-          **exactly** (spelling, upper / lower case and spaces). A name that is not found is an error
-          (`Customer media 'test media' not found. Use the exact name.`); nothing new is created.
+        - **Names, not ids:** `customer_group`, `branch`, `customer_media` and `sales_representative`
+          are given by name, and the name must match **exactly** (spelling, upper / lower case and
+          spaces). A name that is not found is an error
+          (`Customer media 'Test' not found. Use the exact name.`); nothing new is created.
+          The found ids are saved in `customer_group_id`, `branch_id`, `customer_media_id` and `sr_id`.
           - `customer_group`, `customer_media`, `sales_representative`: must be `Approved` and of the company.
           - `branch`: empty means the default branch.
-          - Location: `district` is looked up inside the `division`, `thana` inside the `district`,
-            `union` inside the `thana`. A lower level needs the level above it
-            (`The division is required when district is given.`).
+        - All rows are saved in one transaction: if saving any row fails, nothing is saved (`500`).
         - `status`: empty means `Approved`; otherwise exactly one of `Approved`, `Inactive`, `Pending`,
           `Cancel` (case-sensitive).
 
@@ -1190,6 +1205,33 @@ paths:
         - `name`: required, 2–100 characters, unique among the customer groups (case-insensitive;
           soft-deleted groups are not counted) and not repeated in the file.
         - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending`, `Cancel` (case-sensitive).
+
+        ### menu `supplier`
+
+        | name | supplier_group | contact_person | phone | email | address | branch | tax_identification_number | status |
+        |---|---|---|---|---|---|---|---|---|
+        | test | test | test | 01700000000 | test@example.com | Test Road 1, Dhaka | test | TIN-001 | Approved |
+
+        - **First row is the header** and must be exactly the 9 columns above (lowercase, this order,
+          no other columns). It is not imported. No data after column I.
+        - **No `code` column:** each supplier's code is made by the backend when the row is saved
+          (same as `POST /suppliers`, `SID` + year + month + number).
+        - **No location or pay term columns:** `division_id`, `district_id`, `upazila_id`, `union_id`,
+          `pay_term` and `pay_term_type` are saved empty.
+        - Keep the `phone` cells formatted as **Text** so Excel keeps the leading `0` (e.g. `01700000000`).
+        - Same rules as `POST /suppliers`: `name` required (2–100 characters), `supplier_group` required,
+          `phone` required (max 20, a Bangladeshi number, not used as a branch phone), `email` a valid
+          email (max 55), unique among suppliers that are not soft-deleted and not repeated in the file
+          (case-insensitive), `address` max 200; the other columns are optional.
+        - **Names, not ids:** `supplier_group` and `branch` are given by name, and the name must match
+          **exactly** (spelling, upper / lower case and spaces). A name that is not found is an error
+          (`Supplier group 'testx' not found. Use the exact name.`); nothing new is created.
+          The found ids are saved in `supplier_group_id` and `branch_id`.
+          - `supplier_group`: must be `Approved` and of the company.
+          - `branch`: of the company; empty means the default branch.
+        - All rows are saved in one transaction: if saving any row fails, nothing is saved (`500`).
+        - `status`: empty means `Approved`; otherwise exactly one of `Approved`, `Inactive`, `Pending`,
+          `Cancel` (case-sensitive).
 
         ### menu `supplier-group`
 
@@ -1525,7 +1567,7 @@ paths:
                 menu:
                   type: string
                   maxLength: 255
-                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `product`, `department`, `employee`, `bank`, `account`, `cost-center`, `non-inventory`, `customer-opening`, `inventory-opening` or `opening-balance`."
+                  description: "`customer`, `customer-group`, `supplier`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `product`, `department`, `employee`, `bank`, `account`, `cost-center`, `non-inventory`, `customer-opening`, `inventory-opening` or `opening-balance`."
                   example: customer
                 importFile:
                   type: string
@@ -1565,6 +1607,14 @@ paths:
                     message: 5 customer groups imported successfully.
                     data:
                       imported: 5
+                supplier:
+                  summary: menu supplier
+                  value:
+                    code: 201
+                    success: true
+                    message: 2 suppliers imported successfully.
+                    data:
+                      imported: 2
                 supplierGroup:
                   summary: menu supplier-group
                   value:
@@ -1757,14 +1807,23 @@ paths:
                       importFile:
                         - The import file must not be greater than 2048 kilobytes.
                 invalidFormatCustomer:
-                  summary: "customer: first row is not exactly the 16 demo columns (e.g. old file with a code column)"
+                  summary: "customer: first row is not exactly the 12 demo columns (e.g. old file with location columns)"
                   value:
                     code: 422
                     success: false
-                    message: "Validation Failed. Invalid file format. First row must be: name, customer_group, contact_person, phone, email, address, branch, customer_media, sales_representative, division, district, thana, union, tax_identification_number, credit_limit, status (see the demo file). "
+                    message: "Validation Failed. Invalid file format. First row must be: name, customer_group, contact_person, phone, email, address, branch, customer_media, sales_representative, tax_identification_number, credit_limit, status (see the demo file). "
                     errors:
                       importFile:
-                        - "Invalid file format. First row must be: name, customer_group, contact_person, phone, email, address, branch, customer_media, sales_representative, division, district, thana, union, tax_identification_number, credit_limit, status (see the demo file)."
+                        - "Invalid file format. First row must be: name, customer_group, contact_person, phone, email, address, branch, customer_media, sales_representative, tax_identification_number, credit_limit, status (see the demo file)."
+                invalidFormatSupplier:
+                  summary: "supplier: first row is not exactly the 9 demo columns"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Invalid file format. First row must be: name, supplier_group, contact_person, phone, email, address, branch, tax_identification_number, status (see the demo file). "
+                    errors:
+                      importFile:
+                        - "Invalid file format. First row must be: name, supplier_group, contact_person, phone, email, address, branch, tax_identification_number, status (see the demo file)."
                 invalidFormatCustomerGroup:
                   summary: "customer-group / supplier-group / product-unit / product-brand / product-type / department / cost-center: first row is not exactly \"name, status\""
                   value:
@@ -1811,21 +1870,19 @@ paths:
                       importFile:
                         - Maximum 1000 rows can be imported at once.
                 rowErrorsCustomer:
-                  summary: "customer: wrong rows (name not found / not exact, location, required fields)"
+                  summary: "customer: wrong rows (name not found / not exact, required fields)"
                   value:
                     code: 422
                     success: false
-                    message: "Validation Failed. Customer media 'Test Mediax' not found. Use the exact name. Customer media 'test media' not found. Use the exact name. The division is required when district is given. The customer group field is required. Invalid file format. Only the demo file columns are allowed. "
+                    message: "Validation Failed. Customer media 'testx' not found. Use the exact name. Customer media 'Test' not found. Use the exact name. The customer group field is required. Invalid file format. Only the demo file columns are allowed. "
                     errors:
                       row_2:
-                        - Customer media 'Test Mediax' not found. Use the exact name.
+                        - Customer media 'testx' not found. Use the exact name.
                       row_3:
-                        - Customer media 'test media' not found. Use the exact name.
+                        - Customer media 'Test' not found. Use the exact name.
                       row_4:
-                        - The division is required when district is given.
-                      row_5:
                         - The customer group field is required.
-                      row_6:
+                      row_5:
                         - Invalid file format. Only the demo file columns are allowed.
                 rowErrorsCustomerGroup:
                   summary: "customer-group: wrong rows (status empty / invalid, name problems, extra column data)"
@@ -1846,6 +1903,21 @@ paths:
                         - The name is duplicated in the file (row 6).
                       row_8:
                         - Invalid file format. Only name and status columns are allowed.
+                rowErrorsSupplier:
+                  summary: "supplier: wrong rows (name not found / not exact, required fields, email repeated, extra column data)"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Supplier group 'testx' not found. Use the exact name. The phone field is required. The email is already used in row 2. Invalid file format. Only the demo file columns are allowed. "
+                    errors:
+                      row_3:
+                        - Supplier group 'testx' not found. Use the exact name.
+                      row_4:
+                        - The phone field is required.
+                      row_5:
+                        - The email is already used in row 2.
+                      row_6:
+                        - Invalid file format. Only the demo file columns are allowed.
                 rowErrorsSupplierGroup:
                   summary: "supplier-group: wrong rows (name problems, status empty / invalid, extra column data)"
                   value:
@@ -6718,7 +6790,7 @@ paths:
         `404` on every other endpoint.
 
         The customer group cannot be deleted (`409`) when it is used by any of the customers
-        (`customers.customer_type`; soft-deleted customers are not counted). The web list uses the same check
+        (`customers.customer_group_id`; soft-deleted customers are not counted). The web list uses the same check
         to hide the delete button; the API blocks the delete on the server.
 
         Required permission: `module:customer-manage.menu:customer-group.permission:delete`
@@ -6868,7 +6940,7 @@ paths:
       summary: List customer media
       description: |
         Paginated list of the logged-in user's company customer media — the sources a customer can
-        come from, saved in `customers.media_id` (the same company filter as the web list
+        come from, saved in `customers.customer_media_id` (the same company filter as the web list
         `admin/sales-setup-customer-media-list`; this also applies to the super admin).
         Soft-deleted customer media are not listed. `status` is optional: when sent, only the customer
         media with that status are listed; when not sent (or empty), all statuses are listed. The
@@ -7151,9 +7223,9 @@ paths:
         `404` on every other endpoint. Its name can be used again.
 
         The customer media cannot be deleted (`409`) when any customer uses it
-        (`customers.media_id`; soft-deleted customers are not counted). The web list checks a
+        (`customers.customer_media_id`; soft-deleted customers are not counted). The web list checks a
         different column (`customers.customer_type`) to hide the delete button; the API checks
-        `media_id` and blocks the delete on the server.
+        `customer_media_id` and blocks the delete on the server.
 
         Required permission: `module:customer-manage.menu:customer-media.permission:delete`
       operationId: deleteCustomerMedia
@@ -7304,7 +7376,7 @@ paths:
         Paginated list of customers (API version of the web list `admin/sales-setup-customer-list`).
         Only customers of the **logged-in user's company** are listed (same as the web list).
         Soft-deleted customers are not listed. Each customer includes the names of its customer
-        group, branch, media, sales representative and location. The customers are in
+        group, branch, customer media and sales representative. The customers are in
         `data.items` and the pagination info in `data.pagination`.
 
         Required permission: `module:customer-manage.menu:customer.permission:view`
@@ -7321,8 +7393,8 @@ paths:
             sales representative name.
           schema:
             type: string
-          example: Test
-        - name: customer_type
+          example: test
+        - name: customer_group_id
           in: query
           description: Only customers of this customer group. A non-numeric value is ignored.
           schema:
@@ -7337,29 +7409,9 @@ paths:
           description: Only customers of this sales representative (employee). A non-numeric value is ignored.
           schema:
             type: integer
-        - name: media_id
+        - name: customer_media_id
           in: query
           description: Only customers of this customer media. A non-numeric value is ignored.
-          schema:
-            type: integer
-        - name: division_id
-          in: query
-          description: Only customers of this division. A non-numeric value is ignored.
-          schema:
-            type: integer
-        - name: district_id
-          in: query
-          description: Only customers of this district. A non-numeric value is ignored.
-          schema:
-            type: integer
-        - name: upazila_id
-          in: query
-          description: Only customers of this upazila. A non-numeric value is ignored.
-          schema:
-            type: integer
-        - name: union_id
-          in: query
-          description: Only customers of this union. A non-numeric value is ignored.
           schema:
             type: integer
         - name: status
@@ -7427,45 +7479,29 @@ paths:
                     - id: 5
                       company_id: 1
                       code: CUID00000005
-                      name: Test Customer Ltd
-                      contact_person: Test Contact
-                      customer_type: 1
+                      name: test
+                      contact_person: test
+                      customer_group_id: 1
                       customer_group:
                         id: 1
-                        name: Test Group
+                        name: test
                       branch_id: 1
                       branch:
                         id: 1
-                        name: Test Branch
-                      media_id: 1
-                      media:
+                        name: test
+                      customer_media_id: 1
+                      customer_media:
                         id: 1
-                        name: Test Media
+                        name: test
                       sr_id: 3
                       sales_representative:
                         id: 3
-                        name: Test Employee
-                      email: test.customer@example.com
+                        name: test
+                      email: test@example.com
                       phone: "01700000011"
                       address: Test Road 1, Test City
                       credit_limit: "5000.000000"
                       tax_identification_number: null
-                      division_id: 1
-                      division:
-                        id: 1
-                        name: Test Division
-                      district_id: 1
-                      district:
-                        id: 1
-                        name: Test District
-                      upazila_id: 1
-                      upazila:
-                        id: 1
-                        name: Test Upazila
-                      union_id: 1
-                      union:
-                        id: 1
-                        name: Test Union
                       pay_term: null
                       pay_term_type: null
                       status: Approved
@@ -7503,11 +7539,11 @@ paths:
       description: |
         Creates a customer (API version of the web form `admin/sales-setup-customer-create`). The
         validation rules are written in the API (the same rules as the web form: `name` required,
-        2–100 characters; `customer_type` required; `address` at most 200 characters; the rest
+        2–100 characters; `customer_group_id` required; `address` at most 200 characters; the rest
         optional), plus existing related records and the column lengths — see `CustomerRequest`.
 
-        - `name` and `customer_type` are required.
-        - `customer_type` (customer group), `media_id` (customer media) and `sr_id` (sales
+        - `name` and `customer_group_id` are required.
+        - `customer_group_id` (customer group), `customer_media_id` (customer media) and `sr_id` (sales
           representative, an employee) must be of the logged-in user's company, not soft-deleted
           and **`Approved`**; an `Inactive` / `Pending` / `Cancel` one returns `422`.
         - `phone` is optional and **not** unique (same as the web form).
@@ -7515,8 +7551,8 @@ paths:
           `customer_prefix` + the next customer number, padded to `voucher_length` digits
           (e.g. `CUID00001739`). Do not send it; a sent `code` is ignored.
         - `branch_id` defaults to the company's default branch when not sent.
-        - The location must fit together: `district_id` must be of `division_id`, `upazila_id` of
-          `district_id` and `union_id` of `upazila_id`; a lower level needs the level above it.
+        - **Location is not used by the API:** `division_id`, `district_id`, `upazila_id` and
+          `union_id` are saved empty, even when sent (no error).
         - `status` is optional: `Approved` when not sent; when sent it must be `Approved`,
           `Inactive`, `Pending` or `Cancel` and cannot be empty.
         - Saving and the sent `status` are done together (one transaction): if any part fails,
@@ -7543,20 +7579,16 @@ paths:
                 - type: object
                   required:
                     - name
-                    - customer_type
+                    - customer_group_id
             example:
-              name: Test Customer Ltd
-              customer_type: 1
+              name: test
+              customer_group_id: 1
               phone: "01700000012"
-              email: test.customer@example.com
+              email: test@example.com
               address: Test Road 2, Test City
               credit_limit: 10000
               sr_id: 3
-              media_id: 1
-              division_id: 1
-              district_id: 1
-              upazila_id: 1
-              union_id: 1
+              customer_media_id: 1
 
       responses:
         "201":
@@ -7578,45 +7610,29 @@ paths:
                   id: 1739
                   company_id: 1
                   code: CUID00001739
-                  name: Test Customer Ltd
+                  name: test
                   contact_person: null
-                  customer_type: 1
+                  customer_group_id: 1
                   customer_group:
                     id: 1
-                    name: Test Group
+                    name: test
                   branch_id: 1
                   branch:
                     id: 1
-                    name: Test Branch
-                  media_id: 1
-                  media:
+                    name: test
+                  customer_media_id: 1
+                  customer_media:
                     id: 1
-                    name: Test Media
+                    name: test
                   sr_id: 3
                   sales_representative:
                     id: 3
-                    name: Test Employee
-                  email: sample.customer@example.com
+                    name: test
+                  email: test@example.com
                   phone: "01700000012"
                   address: Test Road 2, Test City
                   credit_limit: "10000.000000"
                   tax_identification_number: null
-                  division_id: 1
-                  division:
-                    id: 1
-                    name: Test Division
-                  district_id: 1
-                  district:
-                    id: 1
-                    name: Test District
-                  upazila_id: 1
-                  upazila:
-                    id: 1
-                    name: Test Upazila
-                  union_id: 1
-                  union:
-                    id: 1
-                    name: Test Union
                   pay_term: null
                   pay_term_type: null
                   status: Approved
@@ -7644,16 +7660,14 @@ paths:
         This is a **partial update**:
 
         - A field that is **not sent** keeps its current value.
-        - A field sent **empty** (`""` or `null`) is saved as `null`. `name` and `customer_type`
+        - A field sent **empty** (`""` or `null`) is saved as `null`. `name` and `customer_group_id`
           are required, so sending them empty returns `422`. An empty `branch_id` becomes the
           company's default branch (same as the web form).
-        - Sent fields use the same rules as create. One exception: `customer_type`, `media_id`
-          and `sr_id` may also be the customer's **current** one even if it is no longer
-          `Approved` (so it can be kept); a different one must be `Approved`.
-        - When any location field (`division_id`, `district_id`, `upazila_id`, `union_id`) is
-          sent, the resulting location — sent values, or the current ones — must fit together.
-          For example, changing only `division_id` fails when the current district is not of the
-          new division; send the new `district_id` (and lower levels) too, or empty them.
+        - Sent fields use the same rules as create. One exception: `customer_group_id`,
+          `customer_media_id` and `sr_id` may also be the customer's **current** one even if it is
+          no longer `Approved` (so it can be kept); a different one must be `Approved`.
+        - **Location is not used by the API:** the saved `division_id`, `district_id`, `upazila_id`
+          and `union_id` (e.g. set from the web form) are kept, even when sent (no error).
         - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`;
           cannot be empty); otherwise the current status is kept.
         - **`code` cannot be changed** (same as the web edit form); a sent `code` is ignored and the
@@ -7683,21 +7697,12 @@ paths:
               emailOnly:
                 summary: Change only the email
                 value:
-                  email: new.customer@example.com
-              moveLocation:
-                summary: Move to another location (whole chain)
+                  email: test@example.com
+              groupAndMedia:
+                summary: Change the customer group and customer media
                 value:
-                  division_id: 2
-                  district_id: 3
-                  upazila_id: 4
-                  union_id: 5
-              clearLocation:
-                summary: Remove the location
-                value:
-                  division_id: null
-                  district_id: null
-                  upazila_id: null
-                  union_id: null
+                  customer_group_id: 2
+                  customer_media_id: 2
               statusOnly:
                 summary: Change only the status
                 value:
@@ -7723,45 +7728,29 @@ paths:
                   id: 5
                   company_id: 1
                   code: CUID00000005
-                  name: Test Customer Ltd
-                  contact_person: Test Contact
-                  customer_type: 1
+                  name: test
+                  contact_person: test
+                  customer_group_id: 1
                   customer_group:
                     id: 1
-                    name: Test Group
+                    name: test
                   branch_id: 1
                   branch:
                     id: 1
-                    name: Test Branch
-                  media_id: 1
-                  media:
+                    name: test
+                  customer_media_id: 1
+                  customer_media:
                     id: 1
-                    name: Test Media
+                    name: test
                   sr_id: 3
                   sales_representative:
                     id: 3
-                    name: Test Employee
-                  email: new.customer@example.com
+                    name: test
+                  email: test@example.com
                   phone: "01700000011"
                   address: Test Road 1, Test City
                   credit_limit: "5000.000000"
                   tax_identification_number: null
-                  division_id: 1
-                  division:
-                    id: 1
-                    name: Test Division
-                  district_id: 1
-                  district:
-                    id: 1
-                    name: Test District
-                  upazila_id: 1
-                  upazila:
-                    id: 1
-                    name: Test Upazila
-                  union_id: 1
-                  union:
-                    id: 1
-                    name: Test Union
                   pay_term: null
                   pay_term_type: null
                   status: Approved
@@ -8199,7 +8188,7 @@ paths:
         `404` on every other endpoint, and its name can be used again.
 
         The supplier group cannot be deleted (`409`) when it is used by any of the suppliers
-        (`suppliers.supplier_type`; soft-deleted suppliers are not counted). The web list uses the same check
+        (`suppliers.supplier_group_id`; soft-deleted suppliers are not counted). The web list uses the same check
         to hide the delete button; the API blocks the delete on the server.
 
         Required permission: `module:supplier-manage.menu:supplier-group.permission:delete`
@@ -8367,7 +8356,7 @@ paths:
           schema:
             type: string
           example: Test
-        - name: supplier_type
+        - name: supplier_group_id
           in: query
           description: Only suppliers of this supplier group. A non-numeric value is ignored.
           schema:
@@ -8460,16 +8449,16 @@ paths:
                     - id: 7
                       company_id: 1
                       code: SID250100007
-                      name: Test Supplier
+                      name: test
                       contact_person: Test Contact
-                      supplier_type: 1
+                      supplier_group_id: 1
                       supplier_group:
                         id: 1
-                        name: Test Supplier Group
+                        name: test
                       branch_id: 1
                       branch:
                         id: 1
-                        name: Test Branch
+                        name: test
                       email: test.supplier@example.com
                       phone: "01700000021"
                       address: Test Road 1, Test City
@@ -8515,7 +8504,7 @@ paths:
         The validation rules are the same as the web form, read from the supplier form settings,
         plus existing related records and the column lengths — see `SupplierRequest`.
 
-        - `name`, `supplier_type` (supplier group of the logged-in user's company) and `phone`
+        - `name`, `supplier_group_id` (supplier group of the logged-in user's company) and `phone`
           are required. `phone` must be a Bangladeshi number (the web form's phone rule, which
           also checks branch phone numbers); it does not have to be unique.
         - `email` is optional and unique among suppliers that are not soft-deleted.
@@ -8546,11 +8535,11 @@ paths:
                 - type: object
                   required:
                     - name
-                    - supplier_type
+                    - supplier_group_id
                     - phone
             example:
               name: test
-              supplier_type: 1
+              supplier_group_id: 1
               phone: "01700000022"
               email: sample.supplier@example.com
               contact_person: Test Contact
@@ -8583,14 +8572,14 @@ paths:
                   code: SID261100074
                   name: test
                   contact_person: Test Contact
-                  supplier_type: 1
+                  supplier_group_id: 1
                   supplier_group:
                     id: 1
-                    name: Test Supplier Group
+                    name: test
                   branch_id: 1
                   branch:
                     id: 1
-                    name: Test Branch
+                    name: test
                   email: sample.supplier@example.com
                   phone: "01700000022"
                   address: Test Road 2, Test City
@@ -8638,7 +8627,7 @@ paths:
         This is a **partial update**:
 
         - A field that is **not sent** keeps its current value.
-        - A field sent **empty** (`""` or `null`) is saved as `null`. `name`, `supplier_type` and
+        - A field sent **empty** (`""` or `null`) is saved as `null`. `name`, `supplier_group_id` and
           `phone` are required, so sending them empty returns `422`.
         - Sent fields use the same rules as create; the supplier's own email may be kept. `code`
           can be changed here (as in the web edit form).
@@ -25944,10 +25933,10 @@ components:
           example: test
         contact_person:
           type: [string, "null"]
-          example: Test Contact
-        customer_type:
+          example: test
+        customer_group_id:
           type: [integer, "null"]
-          description: Customer group ID.
+          description: Customer group ID (`customers.customer_group_id`).
           example: 1
         customer_group:
           $ref: "#/components/schemas/NamedRef"
@@ -25956,10 +25945,11 @@ components:
           example: 1
         branch:
           $ref: "#/components/schemas/NamedRef"
-        media_id:
+        customer_media_id:
           type: [integer, "null"]
+          description: Customer media ID (`customers.customer_media_id`).
           example: 1
-        media:
+        customer_media:
           $ref: "#/components/schemas/NamedRef"
         sr_id:
           type: [integer, "null"]
@@ -25969,7 +25959,7 @@ components:
           $ref: "#/components/schemas/NamedRef"
         email:
           type: [string, "null"]
-          example: test.customer@example.com
+          example: test@example.com
         phone:
           type: [string, "null"]
           example: "01700000011"
@@ -25983,26 +25973,6 @@ components:
         tax_identification_number:
           type: [string, "null"]
           example: null
-        division_id:
-          type: [integer, "null"]
-          example: 1
-        division:
-          $ref: "#/components/schemas/NamedRef"
-        district_id:
-          type: [integer, "null"]
-          example: 1
-        district:
-          $ref: "#/components/schemas/NamedRef"
-        upazila_id:
-          type: [integer, "null"]
-          example: 1
-        upazila:
-          $ref: "#/components/schemas/NamedRef"
-        union_id:
-          type: [integer, "null"]
-          example: 1
-        union:
-          $ref: "#/components/schemas/NamedRef"
         pay_term:
           type: [string, "null"]
           example: null
@@ -26022,16 +25992,17 @@ components:
       type: object
       description: |
         Customer fields. Rules are written in the API (same as the web form), plus existing
-        related records, the column lengths and a location chain that fits together.
-        `name` and `customer_type` are required on create; on update every field is optional
-        (see the endpoint).
+        related records and the column lengths. `name` and `customer_group_id` are required on
+        create; on update every field is optional (see the endpoint). Location (`division_id`,
+        `district_id`, `upazila_id`, `union_id`) is not used by the API: create saves it empty and
+        update keeps the saved values, even when sent.
       properties:
         name:
           type: string
           minLength: 2
           maxLength: 100
           example: test
-        customer_type:
+        customer_group_id:
           type: integer
           description: |
             An `Approved` customer group of the logged-in user's company (not soft-deleted). On
@@ -26040,7 +26011,7 @@ components:
         contact_person:
           type: [string, "null"]
           maxLength: 255
-          example: Test Contact
+          example: test
         phone:
           type: [string, "null"]
           maxLength: 20
@@ -26050,7 +26021,7 @@ components:
           type: [string, "null"]
           format: email
           maxLength: 55
-          example: sample.customer@example.com
+          example: test@example.com
         address:
           type: [string, "null"]
           maxLength: 200
@@ -26075,7 +26046,7 @@ components:
           type: [integer, "null"]
           description: An existing, not soft-deleted branch. Defaults to the company's default branch.
           example: 1
-        media_id:
+        customer_media_id:
           type: [integer, "null"]
           description: |
             An `Approved` customer media of the logged-in user's company (not soft-deleted). On
@@ -26087,22 +26058,6 @@ components:
             Sales representative — an `Approved` employee of the logged-in user's company (not
             soft-deleted). On update the customer's current one is also accepted.
           example: 3
-        division_id:
-          type: [integer, "null"]
-          description: An existing, not soft-deleted division. Required when `district_id` is set.
-          example: 1
-        district_id:
-          type: [integer, "null"]
-          description: A district of `division_id`. Required when `upazila_id` is set.
-          example: 1
-        upazila_id:
-          type: [integer, "null"]
-          description: An upazila of `district_id`. Required when `union_id` is set.
-          example: 1
-        union_id:
-          type: [integer, "null"]
-          description: A union of `upazila_id`.
-          example: 1
         status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel]
@@ -26156,11 +26111,11 @@ components:
           example: SID250100007
         name:
           type: [string, "null"]
-          example: Test Supplier
+          example: test
         contact_person:
           type: [string, "null"]
           example: Test Contact
-        supplier_type:
+        supplier_group_id:
           type: [integer, "null"]
           description: Supplier group ID.
           example: 1
@@ -26223,7 +26178,7 @@ components:
       description: |
         Supplier fields. Rules come from the supplier form settings (same as the web form), plus
         existing related records, the column lengths and a location chain that fits together.
-        `name`, `supplier_type` and `phone` are required on create; on update every field is
+        `name`, `supplier_group_id` and `phone` are required on create; on update every field is
         optional (see the endpoint).
       properties:
         name:
@@ -26231,7 +26186,7 @@ components:
           minLength: 2
           maxLength: 100
           example: test
-        supplier_type:
+        supplier_group_id:
           type: integer
           description: Supplier group of the logged-in user's company (not soft-deleted).
           example: 1
@@ -31275,14 +31230,14 @@ components:
             $ref: "#/components/schemas/ValidationErrorEnvelope"
           examples:
             missingGroup:
-              summary: Create, or update with customer_type sent empty — customer group missing
+              summary: Create, or update with customer_group_id sent empty — customer group missing
               value:
                 code: 422
                 success: false
-                message: "Validation Failed. The customer type field is required. "
+                message: "Validation Failed. The customer group id field is required. "
                 errors:
-                  customer_type:
-                    - The customer type field is required.
+                  customer_group_id:
+                    - The customer group id field is required.
             missingName:
               summary: Create, or update with name sent empty — name missing
               value:
@@ -31292,24 +31247,6 @@ components:
                 errors:
                   name:
                     - The name field is required.
-            districtNotOfDivision:
-              summary: The district is not of the division
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The selected district id does not belong to the selected division. "
-                errors:
-                  district_id:
-                    - The selected district id does not belong to the selected division.
-            missingParentLevel:
-              summary: A lower location level without the level above it
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The upazila id field is required when union id is present. "
-                errors:
-                  upazila_id:
-                    - The upazila id field is required when union id is present.
             invalidSalesRepresentative:
               summary: Sales representative does not exist, is of another company or is not Approved
               value:
@@ -31324,19 +31261,19 @@ components:
               value:
                 code: 422
                 success: false
-                message: "Validation Failed. The selected customer type is invalid. "
+                message: "Validation Failed. The selected customer group id is invalid. "
                 errors:
-                  customer_type:
-                    - The selected customer type is invalid.
+                  customer_group_id:
+                    - The selected customer group id is invalid.
             mediaNotApproved:
               summary: Customer media does not exist, is of another company or is not Approved
               value:
                 code: 422
                 success: false
-                message: "Validation Failed. The selected media id is invalid. "
+                message: "Validation Failed. The selected customer media id is invalid. "
                 errors:
-                  media_id:
-                    - The selected media id is invalid.
+                  customer_media_id:
+                    - The selected customer media id is invalid.
             invalidStatus:
               summary: Status empty or not Approved / Inactive / Pending / Cancel
               value:
@@ -31469,14 +31406,14 @@ components:
                   email:
                     - The email has already been taken.
             missingGroup:
-              summary: Create, or update with supplier_type sent empty — supplier group missing
+              summary: Create, or update with supplier_group_id sent empty — supplier group missing
               value:
                 code: 422
                 success: false
-                message: "Validation Failed. The supplier type field is required. "
+                message: "Validation Failed. The supplier group id field is required. "
                 errors:
-                  supplier_type:
-                    - The supplier type field is required.
+                  supplier_group_id:
+                    - The supplier group id field is required.
             districtNotOfDivision:
               summary: The district is not of the division
               value:
