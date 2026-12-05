@@ -920,6 +920,7 @@ paths:
         | `opening` | `customer-opening` | `GET /customer-openings` | `date` (Date), `voucher_no` (Voucher No), `customers` (Name), `opening_balances` (Customer Opening Balance), `total_balance` (Opening Balance) |
         | `opening` | `supplier-opening` | `GET /supplier-openings` | `id` (SL), `date` (Date), `voucher_no` (Voucher No), `name` (Name), `opening_balance` (Supplier Opening Balance), `total_balance` (Opening Balance) |
         | `opening` | `inventory-opening` | `GET /inventory-openings` | `id` (SL), `date` (Order Date), `voucher_no` (Voucher No), `name` (Name), `batch_no` (Batch No), `branch` (Branch), `store` (Store), `grand_total` (Quantity) |
+        | `purchases-manage` | `purchases-requisition` | `GET /purchases-requisitions` | `id` (SL), `purchases_order_status` (Status), `requisition_status` (Requisition Status), `requisition_date` (Requisition Date), `voucher_no` (Voucher No.), `department` (Department), `branch` (Branch), `total_qty` (Total Quantity), `note` (Note) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -962,6 +963,14 @@ paths:
         `grand_total` (heading `Quantity`) that product's quantity. `type=range` filters by the
         opening ID, so all rows of an opening are in the file together. Only openings dated on or
         after the opening date are exported.
+
+        **Menu `purchases-requisition`:** one row per requisition, the same rows as the list (the
+        user's company, dated on or after the opening date, the user's branch access branches).
+        The list's filters `branch_id`, `department_id`, `requisition_status`,
+        `purchases_order_status`, `from_date` and `to_date` can be sent too. `department` and
+        `branch` are exported as the names; `total_qty` is formatted like the list (e.g.
+        `1,221.0000`); `note` is exported as saved (HTML from the web form's note box, e.g.
+        `<p>test</p>`).
 
         Required permission: `module:<module>.menu:<menu>.permission:view`
         (e.g. `module:customer-manage.menu:customer-group.permission:view`).
@@ -1061,8 +1070,8 @@ paths:
             `inventory-adjustment-reasons-2026-12-01.xlsx`, `cost-centers-2026-12-01.xlsx`,
             `non-inventories-2026-12-01.xlsx`, `stores-2026-12-01.xlsx`,
             `vehicles-2026-12-03.xlsx`, `customer-openings-2026-12-03.xlsx`,
-            `supplier-openings-2026-12-03.xlsx`, `inventory-openings-2026-12-05.xlsx` or
-            `fiscal-years-2026-12-01.xlsx`.
+            `supplier-openings-2026-12-03.xlsx`, `inventory-openings-2026-12-05.xlsx`,
+            `purchases-requisitions-2026-12-05.xlsx` or `fiscal-years-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
@@ -19877,9 +19886,12 @@ paths:
         - **Branch limit:** only requisitions of the branches the user's roles have a branch access
           permission for (`module:branch-access.menu:{branch}.permission:view`). Superadmin sees
           every branch; a user with no branch permission gets an empty list.
-        - `can_edit`: the user has the edit permission and `requisition_status` is `Pending`.
+        - `can_edit`: the user has the edit permission and **both** `requisition_status` and
+          `purchases_order_status` are `Pending` (the only case `PUT` accepts).
         - `can_delete`: the user has the delete permission and **both** `requisition_status` and
           `purchases_order_status` are `Pending` (the only case `DELETE` accepts).
+        - `total_qty` is formatted like the web list (general setup `price_decimal_point` and
+          `thousand_separate`), e.g. `"1,221.0000"`.
 
         Required permission: `module:purchases-manage.menu:purchases-requisition.permission:view`
       operationId: listPurchasesRequisitions
@@ -19890,7 +19902,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, voucher no, date, total qty, note, either status, branch name or department name.
+          description: Partial match on ID, voucher no, requisition date, total qty, note, either status, branch name or department name.
           schema:
             type: string
           example: PRID
@@ -19917,12 +19929,14 @@ paths:
             enum: [Approved, Inactive, Pending, Cancel]
         - name: from_date
           in: query
+          description: "`requisition_date` on or after this date (`Y-m-d`)."
           schema:
             type: string
             format: date
           example: "2026-11-01"
         - name: to_date
           in: query
+          description: "`requisition_date` on or before this date (`Y-m-d`)."
           schema:
             type: string
             format: date
@@ -19932,7 +19946,7 @@ paths:
           description: Any other value falls back to `id`.
           schema:
             type: string
-            enum: [id, date, voucher_no, total_qty, requisition_status, purchases_order_status, created_at]
+            enum: [id, requisition_date, voucher_no, total_qty, requisition_status, purchases_order_status, created_at]
             default: id
         - name: sort_dir
           in: query
@@ -19982,7 +19996,7 @@ paths:
                   items:
                     - id: 2
                       voucher_no: PRID00000001
-                      date: "2026-11-15"
+                      requisition_date: "2026-11-15"
                       branch_id: 1
                       branch:
                         id: 1
@@ -19990,9 +20004,9 @@ paths:
                       department_id: 22
                       department:
                         id: 22
-                        name: test 2
-                      total_qty: "1.000000"
-                      note: null
+                        name: test
+                      total_qty: "1.0000"
+                      note: "<p>test</p>"
                       requisition_status: Approved
                       purchases_order_status: Pending
                       can_edit: false
@@ -20022,20 +20036,23 @@ paths:
         `admin/inventory-transaction-purchases-requisition-create`, saved by
         `admin/inventory-transaction-purchases-requisition-store`). Works like the web form:
 
-        - Required: `date`, `voucher_no`, `department_id` (only checked as present, as on the
-          web). `date` is saved as `Y-m-d` (the web's `mysql_date()`), so send `Y-m-d`.
+        - Required: `requisition_date` (`Y-m-d`; any other format is `422`) and `department_id`
+          (an active department of the user's company). The same `requisition_date` is saved on
+          every product row.
+        - `voucher_no` is made automatically like the web form (general setup
+          `purchases_requisition_prefix` + the next number, e.g. `PRID00000005`); a `voucher_no`
+          sent in the request is ignored.
         - `branch_id` is optional (default branch when not sent); when sent it must be one of the
           user's branch access branches (superadmin: any branch), otherwise `422`.
-        - Product rows (`product_id[]`, `quantity[]`, `pack_size[]`, `pack_no[]`) are **not**
-          validated, as on the web. Send one value per product in the same order. A missing
-          `pack_size` is saved as the row's `quantity`, a missing `pack_no` as `1`, a missing
-          `quantity` as `0`.
-        - `note` is **not** saved (always `null`), as the web form has no note input.
+        - Product rows: `product_id[]` and `quantity[]` are required (at least one row). Each
+          `product_id` must be an active product of the user's company; each `quantity` a number
+          above `0`. `pack_size[]` and `pack_no[]` are optional; when sent, numbers `0` or more.
+          `quantity[]`, `pack_size[]` and `pack_no[]` need one value per product, in the same
+          order. A missing `pack_size` is saved as the row's `quantity`, a missing `pack_no` as `1`.
+        - `note` is saved as sent (the web form's note box sends HTML, e.g. `<p>test</p>`).
         - `total_qty` = sum of `quantity`; `requisition_status` and `purchases_order_status`
           start as `Pending`.
-        - If saving fails (for example missing or wrong product rows) nothing is saved and the
-          API returns `500`. When `quantity` is not sent at all the server error comes without
-          the envelope (as on the web).
+        - If saving fails nothing is saved (one database transaction) and the API returns `500`.
 
         Required permission: `module:purchases-manage.menu:purchases-requisition.permission:create`
       operationId: createPurchasesRequisition
@@ -20053,10 +20070,10 @@ paths:
             schema:
               $ref: "#/components/schemas/PurchasesRequisitionInput"
             example:
-              date: "2026-11-16"
-              voucher_no: PRID00000002
+              requisition_date: "2026-11-16"
               department_id: 22
               branch_id: 1
+              note: "<p>test</p>"
               product_id: [2, 5]
               quantity: [100, 40]
               pack_size: [25, 20]
@@ -20081,13 +20098,13 @@ paths:
                 data: &purchasesRequisitionSavedExample
                   id: 3
                   company_id: 1
-                  date: "2026-11-16"
+                  requisition_date: "2026-11-16"
                   department_id: 22
                   branch_id: 1
                   voucher_no: PRID00000002
                   documents: null
                   total_qty: "140.000000"
-                  note: null
+                  note: "<p>test</p>"
                   requisition_status: Pending
                   purchases_order_status: Pending
                   deleted_by: null
@@ -20096,13 +20113,13 @@ paths:
                   updated_at: "2026-11-16T05:02:10.000000Z"
                   created_by:
                     id: 2
-                    name: test 3
+                    name: test
                   updated_by: null
                   approved_by: null
                   requisition_details:
                     - id: 7
                       requisition_id: 3
-                      date: "2026-11-16"
+                      requisition_date: "2026-11-16"
                       pack_size: "25.000000"
                       pack_no: "4.000000"
                       quantity: "100.000000"
@@ -20111,7 +20128,7 @@ paths:
                       product:
                         id: 2
                         code: null
-                        name: test 4
+                        name: test
                         category_id: 5
                         status: Approved
                         brand_id: 1
@@ -20149,7 +20166,7 @@ paths:
         Also the web show page's total row, formatted like the web (general setup
         `price_decimal_point` and `thousand_separate`):
         `total_quantity` (sum of the rows' `quantity`), `total_pack_size` (sum of `pack_size`) and
-        `total_pack_no` (always `0`, as on the web).
+        `total_pack_no` (sum of `pack_no`).
 
         A requisition of a branch outside the user's branch access returns `404` (superadmin:
         every branch).
@@ -20182,13 +20199,13 @@ paths:
                 data:
                   id: 2
                   company_id: 1
-                  date: "2026-11-15"
+                  requisition_date: "2026-11-15"
                   department_id: 22
                   branch_id: 1
                   voucher_no: PRID00000001
                   documents: null
                   total_qty: "1.000000"
-                  note: null
+                  note: "<p>test</p>"
                   requisition_status: Approved
                   purchases_order_status: Pending
                   deleted_by: null
@@ -20205,7 +20222,7 @@ paths:
                   requisition_details:
                     - id: 3
                       requisition_id: 2
-                      date: "2026-11-15"
+                      requisition_date: "2026-11-15"
                       pack_size: "1.000000"
                       pack_no: "1.000000"
                       quantity: "1.000000"
@@ -20214,14 +20231,14 @@ paths:
                       product:
                         id: 2
                         code: null
-                        name: test 2
+                        name: test
                         category_id: 5
                         status: Approved
                         brand_id: 1
                         company_id: 1
-                  total_quantity: "1.00"
-                  total_pack_size: "1.00"
-                  total_pack_no: "0.00"
+                  total_quantity: "1.0000"
+                  total_pack_size: "1.0000"
+                  total_pack_no: "1.0000"
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -20239,19 +20256,20 @@ paths:
       description: |
         Updates a purchases requisition (API version of
         `admin/inventory-transaction-purchases-requisition-update/{id}`; the form data comes from
-        `GET /purchases-requisitions/{id}`). Same fields and rules as create, and works like the
-        web:
+        `GET /purchases-requisitions/{id}`). Same fields and rules as create:
 
-        - **No status check**: any requisition can be updated (as on the web).
-        - `voucher_no` is required (send the current one to keep it).
-        - The product rows are replaced by the sent rows; `total_qty` is **not** recalculated
-          (as on the web).
-        - `purchases_order_status` goes back to `Pending`.
-        - `note` is set to `null` (the web edit form has no note input); `documents` is set to the
-          sent value, `null` when not sent.
+        - Only a **pending** requisition can be updated: both `requisition_status` and
+          `purchases_order_status` must be `Pending`, otherwise `409` and nothing is changed
+          (an approved requisition, or one already in a purchases order, cannot be edited).
+          The list's `can_edit` follows the same rule.
+        - `voucher_no` cannot be changed: the current one is always kept and a `voucher_no` sent
+          is ignored.
+        - The product rows are replaced by the sent rows and `total_qty` is recalculated from them.
+        - `purchases_order_status` stays `Pending`.
+        - `note` and `documents` are set to the sent values, `null` when not sent — send the
+          current `note` to keep it (the web edit form always sends it).
         - A requisition of a branch outside the user's branch access returns `404`.
-        - If saving fails (for example no `product_id` sent) nothing is changed and the API
-          returns `500`.
+        - If saving fails nothing is changed (one database transaction) and the API returns `500`.
 
         Required permission: `module:purchases-manage.menu:purchases-requisition.permission:edit`
       operationId: updatePurchasesRequisition
@@ -20270,10 +20288,10 @@ paths:
             schema:
               $ref: "#/components/schemas/PurchasesRequisitionInput"
             example:
-              date: "2026-11-16"
-              voucher_no: PRID00000002
+              requisition_date: "2026-11-16"
               department_id: 22
               branch_id: 1
+              note: "<p>test</p>"
               product_id: [2]
               quantity: [120]
 
@@ -20304,6 +20322,9 @@ paths:
         "404":
           $ref: "#/components/responses/PurchasesRequisitionNotFound"
 
+        "409":
+          $ref: "#/components/responses/PurchasesRequisitionNotEditable"
+
         "419":
           $ref: "#/components/responses/CsrfMismatch"
 
@@ -20311,7 +20332,7 @@ paths:
           $ref: "#/components/responses/PurchasesRequisitionValidationError"
 
         "500":
-          description: Saving failed in the existing web code; nothing is changed. `errors` is the error message.
+          description: Saving failed; nothing is changed (the database transaction is rolled back). `errors` is the error message.
           content:
             application/json:
               schema:
@@ -20320,7 +20341,7 @@ paths:
                 code: 500
                 success: false
                 message: Purchases requisition could not be updated.
-                errors: "foreach() argument must be of type array|object, null given"
+                errors: "SQLSTATE[HY000]: General error"
 
     delete:
       tags:
@@ -20395,15 +20416,17 @@ paths:
       description: |
         Sets a requisition's `requisition_status` (API version of
         `admin/inventory-transaction-purchases-requisition-approved/{requisition_id}/{status}`,
-        the web show page "Approved ?" button). No request body. Works like the web:
+        the web show page "Approved ?" button). No request body.
 
-        - `requisition_status` becomes `{status}` and `approved_by` the logged-in user.
-        - **No status check**: works whatever the current status is (as on the web).
-        - The response is the web's `Status Update` body (HTTP 200, `code: 204`, no record data).
-
-        Differences from the web: `{status}` must be `Approved`, `Inactive`, `Pending` or `Cancel`
-        (`422` otherwise), and a requisition of a branch outside the user's branch access returns
-        `404`.
+        - `requisition_status` becomes `{status}`. `approved_by` becomes the logged-in user when
+          `{status}` is `Approved`, and `null` for the other statuses (as on the web).
+        - The status can be changed in any direction (e.g. `Approved` back to `Pending`) until a
+          purchases order is made from the requisition; once `purchases_order_status` is not
+          `Pending` the API returns `409` and nothing is changed.
+        - `{status}` must be `Approved`, `Inactive`, `Pending` or `Cancel` (`422` otherwise).
+        - A requisition of a branch outside the user's branch access returns `404`.
+        - The response has the requisition's `id`, new `requisition_status` and `approved_by`
+          (user ID or `null`).
 
         Required permission: `module:purchases-manage.menu:purchases-requisition.permission:approve`
       operationId: changePurchasesRequisitionStatus
@@ -20424,16 +20447,36 @@ paths:
 
       responses:
         "200":
-          description: Status changed (the body's `code` is `204`, as on the web).
+          description: Status changed
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SuccessEnvelope"
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id:
+                            type: integer
+                            example: 2
+                          requisition_status:
+                            type: string
+                            enum: [Approved, Inactive, Pending, Cancel]
+                            example: Approved
+                          approved_by:
+                            type: [integer, "null"]
+                            description: User ID when the status is `Approved`, otherwise `null`.
+                            example: 2
               example:
-                code: 204
+                code: 200
                 success: true
-                message: Status Update
-                data: Updata Successfully
+                message: Requisition status updated successfully.
+                data:
+                  id: 2
+                  requisition_status: Approved
+                  approved_by: 2
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -20443,6 +20486,20 @@ paths:
 
         "404":
           $ref: "#/components/responses/PurchasesRequisitionNotFound"
+
+        "409":
+          description: A purchases order is already made from the requisition (`purchases_order_status` is not `Pending`); the status is not changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: The requisition is already in a purchases order; its status cannot be changed.
+                errors:
+                  requisition_status: Approved
+                  purchases_order_status: Approved
 
         "419":
           $ref: "#/components/responses/CsrfMismatch"
@@ -28574,7 +28631,7 @@ components:
         voucher_no:
           type: [string, "null"]
           example: PRID00000001
-        date:
+        requisition_date:
           type: [string, "null"]
           format: date
           example: "2026-11-15"
@@ -28589,10 +28646,13 @@ components:
         department:
           $ref: "#/components/schemas/NamedRef"
         total_qty:
-          $ref: "#/components/schemas/Decimal"
+          type: string
+          description: Formatted like the web list (general setup `price_decimal_point` and `thousand_separate`).
+          example: "1,221.0000"
         note:
           type: [string, "null"]
-          example: null
+          description: HTML from the web form's note box.
+          example: "<p>test</p>"
         requisition_status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel]
@@ -28604,7 +28664,7 @@ components:
           example: Pending
         can_edit:
           type: boolean
-          description: Edit permission and `requisition_status` is `Pending`.
+          description: Edit permission and both statuses are `Pending`.
           example: false
         can_delete:
           type: boolean
@@ -28625,7 +28685,7 @@ components:
         company_id:
           type: integer
           example: 1
-        date:
+        requisition_date:
           type: [string, "null"]
           format: date
           example: "2026-11-15"
@@ -28645,7 +28705,8 @@ components:
           $ref: "#/components/schemas/Decimal"
         note:
           type: [string, "null"]
-          example: null
+          description: HTML from the web form's note box.
+          example: "<p>test</p>"
         requisition_status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel]
@@ -28683,9 +28744,10 @@ components:
               requisition_id:
                 type: integer
                 example: 2
-              date:
+              requisition_date:
                 type: [string, "null"]
                 format: date
+                description: Same as the requisition's `requisition_date`.
                 example: "2026-11-15"
               pack_size:
                 $ref: "#/components/schemas/Decimal"
@@ -28710,7 +28772,7 @@ components:
                     example: null
                   name:
                     type: string
-                    example: Softener 4D
+                    example: test
                   category_id:
                     type: [integer, "null"]
                     example: 5
@@ -28726,59 +28788,65 @@ components:
         total_quantity:
           type: string
           description: "`GET /purchases-requisitions/{id}` only. Sum of the rows' `quantity`, formatted like the web (decimal places and thousand separator from general setup)."
-          example: "1,500.00"
+          example: "1,500.0000"
         total_pack_size:
           type: string
           description: "`GET /purchases-requisitions/{id}` only. Sum of the rows' `pack_size`, formatted like the web."
-          example: "300.00"
+          example: "300.0000"
         total_pack_no:
           type: string
-          description: "`GET /purchases-requisitions/{id}` only. Always `0` (formatted), as on the web show page."
-          example: "0.00"
+          description: "`GET /purchases-requisitions/{id}` only. Sum of the rows' `pack_no`, formatted like the web."
+          example: "6.0000"
 
     PurchasesRequisitionInput:
       type: object
-      description: Create / update body. Product rows are not validated (as on the web); send one value per product in the same order.
-      required: [date, voucher_no, department_id]
+      description: Create / update body. Send one value per product in the same order. `voucher_no` is not part of the body (made automatically on create, kept on update; a sent value is ignored).
+      required: [requisition_date, department_id, product_id, quantity]
       properties:
-        date:
+        requisition_date:
           type: string
           format: date
-          description: Required. Saved as `Y-m-d`.
+          description: Required, `Y-m-d`. Also saved on every product row.
           example: "2026-11-16"
-        voucher_no:
-          type: string
-          example: PRID00000002
         department_id:
           type: integer
-          description: Required (only checked as present, as on the web).
+          description: Required. An active (`Approved`, not deleted) department of the user's company.
           example: 22
         branch_id:
           type: [integer, "null"]
           description: Optional; default branch when not sent. Must be one of the user's branch access branches.
           example: 1
+        note:
+          type: [string, "null"]
+          description: Optional; saved as sent (`null` when not sent, also on update).
+          example: "<p>test</p>"
         product_id:
           type: array
+          description: Required, at least one. Each an active (`Approved`, not deleted) product of the user's company.
+          minItems: 1
           items:
             type: integer
           example: [2, 5]
         quantity:
           type: array
-          description: Missing values are saved as `0`.
+          description: Required, one per product. Each a number above `0`.
           items:
             type: number
+            exclusiveMinimum: 0
           example: [100, 40]
         pack_size:
           type: array
-          description: Missing values are saved as the row's `quantity`.
+          description: Optional; when sent, one per product, each `0` or more. Missing values are saved as the row's `quantity`.
           items:
             type: number
+            minimum: 0
           example: [25, 20]
         pack_no:
           type: array
-          description: Missing values are saved as `1`.
+          description: Optional; when sent, one per product, each `0` or more. Missing values are saved as `1`.
           items:
             type: number
+            minimum: 0
           example: [4, 2]
         documents:
           type: [string, "null"]
@@ -33213,8 +33281,22 @@ components:
               requisition_status: Approved
               purchases_order_status: Pending
 
+    PurchasesRequisitionNotEditable:
+      description: The requisition status or the purchases order status is not `Pending` (approved, or already in a purchases order); nothing is changed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 409
+            success: false
+            message: Only pending requisitions can be updated.
+            errors:
+              requisition_status: Approved
+              purchases_order_status: Pending
+
     PurchasesRequisitionDeleteFailed:
-      description: Deleting failed in the existing web code; nothing is deleted. The error is written to the server log.
+      description: Deleting failed; nothing is deleted (the database transaction is rolled back). The error is written to the server log.
       content:
         application/json:
           schema:
@@ -33226,7 +33308,12 @@ components:
             errors: Server Error
 
     PurchasesRequisitionValidationError:
-      description: "`date`, `voucher_no` or `department_id` is missing, or `branch_id` is not a branch or is outside the user's branch access."
+      description: |
+        A field is missing or wrong: `requisition_date` missing or not `Y-m-d`; `department_id`
+        missing or not an active department; `product_id[]` / `quantity[]` missing or empty; a
+        product not active; a `quantity` not a number above `0`; `pack_size` / `pack_no` not
+        numbers `0` or more; `quantity[]`, `pack_size[]` or `pack_no[]` not one value per product;
+        or `branch_id` not a branch or outside the user's branch access.
       content:
         application/json:
           schema:
@@ -33234,15 +33321,17 @@ components:
           example:
             code: 422
             success: false
-            message: "Validation Failed. The department id field is required. You do not have access to this branch. "
+            message: "Validation Failed. The requisition date does not match the format Y-m-d. The selected product was not found or is not active. The quantity must have one value per product. "
             errors:
-              department_id:
-                - The department id field is required.
-              branch_id:
-                - You do not have access to this branch.
+              requisition_date:
+                - The requisition date does not match the format Y-m-d.
+              product_id.0:
+                - The selected product was not found or is not active.
+              quantity:
+                - The quantity must have one value per product.
 
     PurchasesRequisitionSaveFailed:
-      description: Saving failed in the existing web code (for example missing or wrong product rows); nothing is saved. `errors` is the error message.
+      description: Saving failed; nothing is saved (the database transaction is rolled back). `errors` is the error message.
       content:
         application/json:
           schema:
@@ -33251,7 +33340,7 @@ components:
             code: 500
             success: false
             message: Purchases requisition could not be saved.
-            errors: "foreach() argument must be of type array|object, null given"
+            errors: "SQLSTATE[HY000]: General error"
 
     PurchasesOrderNotFound:
       description: No order with this ID, a non-numeric ID, or an order of a branch outside the user's branch access.
