@@ -917,6 +917,7 @@ paths:
         | `system-configuration` | `vehicle` | `GET /vehicles` | `id` (SL), `brand` (Brand), `year` (Year), `registration_no` (Registration No), `chassis_no` (Chassis No), `branch` (Branch), `status` (Status) |
         | `opening` | `customer-opening` | `GET /customer-openings` | `date` (Date), `voucher_no` (Voucher No), `customers` (Name), `opening_balances` (Customer Opening Balance), `total_balance` (Opening Balance) |
         | `opening` | `supplier-opening` | `GET /supplier-openings` | `id` (SL), `date` (Date), `voucher_no` (Voucher No), `name` (Name), `opening_balance` (Supplier Opening Balance), `total_balance` (Opening Balance) |
+        | `opening` | `inventory-opening` | `GET /inventory-openings` | `id` (SL), `date` (Order Date), `voucher_no` (Voucher No), `name` (Name), `batch_no` (Batch No), `branch` (Branch), `store` (Store), `grand_total` (Quantity) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -944,6 +945,13 @@ paths:
         on every row of the opening). `type=range` filters by the opening ID, so all rows of an
         opening are in the file together. Only openings dated on or after the opening date are
         exported.
+
+        **Menu `inventory-opening`:** the same rows as the list / web list: **one row per product**
+        of an opening (an opening with two products is two rows), sorted by opening ID ascending.
+        `name` is the product, `batch_no` the batch name, `branch` / `store` the names and
+        `grand_total` (heading `Quantity`) that product's quantity. `type=range` filters by the
+        opening ID, so all rows of an opening are in the file together. Only openings dated on or
+        after the opening date are exported.
 
         Required permission: `module:<module>.menu:<menu>.permission:view`
         (e.g. `module:customer-manage.menu:customer-group.permission:view`).
@@ -1043,7 +1051,7 @@ paths:
             `inventory-adjustment-reasons-2026-12-01.xlsx`, `cost-centers-2026-12-01.xlsx`,
             `non-inventories-2026-12-01.xlsx`, `stores-2026-12-01.xlsx`,
             `vehicles-2026-12-03.xlsx`, `customer-openings-2026-12-03.xlsx`,
-            `supplier-openings-2026-12-03.xlsx` or
+            `supplier-openings-2026-12-03.xlsx`, `inventory-openings-2026-12-05.xlsx` or
             `fiscal-years-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
@@ -1139,6 +1147,7 @@ paths:
         | `manufacturing-setup` | `cost-center` | [costCenter.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/manufacturingSetup/costCenter/costCenter.xlsx) |
         | `manufacturing-setup` | `non-inventory` | [nonInventory.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/manufacturingSetup/nonInventory/nonInventory.xlsx) |
         | `opening` | `customer-opening` | [customeropening.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/opening/customeropening/customeropening.xlsx) |
+        | `opening` | `inventory-opening` | [opening-inventory.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/opening/inventory/opening-inventory.xlsx) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -1431,6 +1440,34 @@ paths:
           opening by date (same date: the last saved), so a row dated before the customer's other
           openings does not change the ledger.
 
+        ### menu `inventory-opening`
+
+        | Name | batch no | branch | store | unit price | pack size | pack no | quantity | order date |
+        |---|---|---|---|---|---|---|---|---|
+        | test | test | test | test | 100 | 1 | 10 | 10 | 2026-01-01 |
+        | test 2 | | test | test | 50 | | | 5 | 2026-01-01 |
+
+        - **First row is the header** and must be these 9 columns in this order (upper / lower case
+          and spaces around a heading are ignored), no other columns. No data after column I.
+        - **Not allowed (`409`)** when the company already has purchases or sales (same as
+          `PUT` / `DELETE /inventory-openings/{id}`).
+        - `Name`: required; the name of an **existing, active (`Approved`)** product of the company
+          (the first product with this name, same as the web import). Not found
+          (`The product "test" was not found.`) or inactive (`The product "test" is not active.`)
+          is an error; no product is created.
+        - `batch no`: optional. Empty = no batch; a batch name that is not found is created (as on
+          the web).
+        - `branch`: required; an existing, active branch of the company (not created).
+        - `store`: required; an existing, active store of the company that belongs to that branch
+          (`The store "test" does not belong to the branch "test".`); not created.
+        - `unit price`, `quantity`: required, a number greater than 0.
+        - `pack size`, `pack no`: optional numbers (empty = 0).
+        - `order date`: required; a text date (e.g. `2026-01-01`) or an Excel date cell, on or after
+          the opening date (general setup `opening_date`).
+        - **Each row becomes one opening** with one product: the voucher no is made automatically
+          (e.g. `IOID00000268`), `total_price` / `grand_total` = unit price × quantity, and the
+          general entry, stock row and stock summary are added (same as `POST /inventory-openings`).
+
         Required permission: `module:<module>.menu:<menu>.permission:create`
         (e.g. `module:customer-manage.menu:customer.permission:create`).
       operationId: importData
@@ -1459,7 +1496,7 @@ paths:
                 menu:
                   type: string
                   maxLength: 255
-                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `product`, `department`, `employee`, `bank`, `account`, `cost-center`, `non-inventory` or `customer-opening`."
+                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `product`, `department`, `employee`, `bank`, `account`, `cost-center`, `non-inventory`, `customer-opening` or `inventory-opening`."
                   example: customer
                 importFile:
                   type: string
@@ -1595,12 +1632,32 @@ paths:
                     message: 2 customer openings imported successfully.
                     data:
                       imported: 2
+                inventoryOpening:
+                  summary: menu inventory-opening
+                  value:
+                    code: 201
+                    success: true
+                    message: 2 inventory openings imported successfully.
+                    data:
+                      imported: 2
 
         "401":
           $ref: "#/components/responses/Unauthorized"
 
         "403":
           $ref: "#/components/responses/Forbidden"
+
+        "409":
+          description: "inventory-opening: the company already has purchases or sales, so inventory openings cannot be imported. Nothing is saved."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: Inventory opening cannot be imported because purchases or sales already exist.
+                errors: null
 
         "419":
           $ref: "#/components/responses/CsrfMismatch"
@@ -2003,6 +2060,32 @@ paths:
                       row_4:
                         - The customer is duplicated in the file (row 2).
                         - The date field is required.
+                headerInventoryOpening:
+                  summary: "inventory-opening: first row is not the demo file's columns"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Invalid file format. First row must be: Name, batch no, branch, store, unit price, pack size, pack no, quantity, order date (see the demo file). "
+                    errors:
+                      importFile:
+                        - "Invalid file format. First row must be: Name, batch no, branch, store, unit price, pack size, pack no, quantity, order date (see the demo file)."
+                rowErrorsInventoryOpening:
+                  summary: "inventory-opening: wrong rows (product / branch / store not found or not active, store of another branch, numbers, order date)"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The product \"test x\" was not found. The unit price must be greater than 0. "
+                    errors:
+                      row_2:
+                        - The product "test x" was not found.
+                        - The unit price must be greater than 0.
+                      row_3:
+                        - The store "test" does not belong to the branch "test".
+                        - The pack size must be a number.
+                      row_4:
+                        - The branch "test" is not active.
+                        - The quantity field is required.
+                        - The order date must be on or after the opening date (2024-12-31).
 
         "500":
           description: The file passed validation but saving failed; nothing is saved.
@@ -2033,7 +2116,7 @@ paths:
                     message: Products could not be imported.
                     errors: Server Error
                 saveFailedCustomerOpening:
-                  summary: "customer-opening: saving failed (the real error is sent only when APP_DEBUG is on)"
+                  summary: "customer-opening / inventory-opening: saving failed (the real error is sent only when APP_DEBUG is on)"
                   value:
                     code: 500
                     success: false
@@ -16431,7 +16514,10 @@ paths:
           sorted by opening ID ascending (the web list always uses this order).
         - There is **no company filter** (same as the web list).
         - Soft-deleted openings and details are not listed.
-        - `pagination.total` is the number of **openings**, not rows (same as the web list).
+        - `pagination.total` is the number of **rows** (search included), not of openings, so
+          `last_page` covers every row.
+        - `documents_url`: public URL of the opening's document (`null` when there is none or it was
+          not uploaded through the API).
 
         Required permission: `module:opening.menu:inventory-opening.permission:view`
       operationId: listInventoryOpenings
@@ -16489,17 +16575,18 @@ paths:
                     - id: 1
                       voucher_no: IOID00000001
                       date: "2024-12-31"
-                      name: Test Product A
-                      batch_no: B-0001
-                      branch: Test Branch
-                      store: Test Store
+                      name: test
+                      batch_no: test
+                      branch: test
+                      store: test
                       documents: null
+                      documents_url: null
                       grand_total: "3.400000"
                   pagination:
                     current_page: 1
                     per_page: 10
-                    total: 264
-                    last_page: 27
+                    total: 271
+                    last_page: 28
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -16515,15 +16602,22 @@ paths:
         Creates an inventory opening (API version of the web form
         `admin/opening-setup-inventory-create`). Saving uses the same code as the web form:
 
-        - Validation is only the web form settings (`openingSetup.inventory.store`; currently
-          `date` and `store_id` are required). The product arrays are not checked, as on the web.
+        - **Validation is written in the API** (not the web form settings), see
+          `InventoryOpeningRequest`: `date` (`Y-m-d`, on or after the opening date), `branch_id`,
+          `store_id` (active, of the company; the store must belong to the branch), `product_id[]`
+          (at least one active product), and one `batch_no[]`, `quantity[]` and `unit_price[]` per
+          product (`quantity` / `unit_price` greater than 0).
+        - `pack_size[]` / `pack_no[]` are optional (`0` when not sent or blank).
+        - `total_price[]` is **made by the API** (`unit_price × quantity`); a sent `total_price` is
+          ignored. `grand_total` is the sum of these.
         - `voucher_no` is **generated** (`inventory_opening_prefix` + number); a sent
           `voucher_no` is not saved.
-        - `branch_id` / `store_id` fall back to the default branch / store when not sent.
         - One detail is saved per `product_id`, with the values at the same index of the other
           arrays. `batch_no` is a batch **name**: an unknown name creates a new batch.
-        - `grand_total` is the sum of `total_price`.
         - A general entry (form 14), a stock row and the stock summary are added for each product.
+        - `documents` (optional): a `path` from `POST /inventory-openings/documents`; it is moved to
+          `public/uploads/inventory-opening/{id}/` in the same transaction. When saving fails
+          nothing is saved and the copied file is removed.
 
         Required permission: `module:opening.menu:inventory-opening.permission:create`
       operationId: createInventoryOpening
@@ -16542,16 +16636,15 @@ paths:
               $ref: "#/components/schemas/InventoryOpeningRequest"
             example:
               date: "2026-11-12"
-              voucher_no: x
               branch_id: 1
               store_id: 1
+              documents: public/uploads/inventory-opening/tmp/2/0b6f4c1e-6f0a-4d2b-9c51-3b1f2a7d9e10.pdf
               product_id: [1, 2]
-              batch_no: [B-0001, B-0002]
+              batch_no: [test, test 2]
               pack_size: [1, 1]
               pack_no: [10, 5]
               quantity: [10, 5]
               unit_price: [100, 50]
-              total_price: [1000, 250]
 
       responses:
         "201":
@@ -16575,7 +16668,9 @@ paths:
                   voucher_no: IOID00000267
                   date: "2026-11-12"
                   branch_id: 1
-                  documents: null
+                  store_id: 1
+                  documents: public/uploads/inventory-opening/267/0b6f4c1e-6f0a-4d2b-9c51-3b1f2a7d9e10.pdf
+                  documents_url: /storage/uploads/inventory-opening/267/0b6f4c1e-6f0a-4d2b-9c51-3b1f2a7d9e10.pdf
                   grand_total: "1250.000000"
                   created_at: "2026-11-12T09:16:21.000000Z"
                   details:
@@ -16584,8 +16679,8 @@ paths:
                       product:
                         id: 1
                         code: null
-                        name: Test Product A
-                      batch_no: 888
+                        name: test
+                      batch_no: test
                       batch:
                         id: 888
                         name: test
@@ -16612,6 +16707,96 @@ paths:
         "500":
           $ref: "#/components/responses/OpeningSaveError"
 
+  /inventory-openings/documents:
+    post:
+      tags:
+        - Inventory Openings
+      summary: Upload inventory opening document
+      description: |
+        Step 1 of the two-step document upload (like the product image upload). The file is saved
+        **as it is** (no resize) in the logged-in user's temporary folder
+        `public/uploads/inventory-opening/tmp/{user_id}/` with a new name (`{uuid}.{ext}`), and its
+        `path` is returned. **Nothing is written to the database.**
+
+        Step 2: send the `path` in `documents` to `POST /inventory-openings` or
+        `PUT /inventory-openings/{id}`. The file is then moved to
+        `public/uploads/inventory-opening/{id}/` when the opening is saved. Only the logged-in
+        user's own temporary paths are accepted. Temporary files never used are deleted after 24
+        hours (`uploads:clean-tmp`).
+
+        Required permission: `module:opening.menu:inventory-opening.permission:create` or
+        `...permission:edit`
+      operationId: uploadInventoryOpeningDocument
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [document]
+              properties:
+                document:
+                  type: string
+                  format: binary
+                  description: "`jpg`, `jpeg`, `png`, `webp`, `pdf`, `doc`, `docx` or `xlsx`, at most 5 MB."
+
+      responses:
+        "201":
+          description: Uploaded to the temporary folder.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TmpDocumentUploaded"
+              example:
+                code: 201
+                success: true
+                message: Document uploaded successfully.
+                data:
+                  path: public/uploads/inventory-opening/tmp/2/0b6f4c1e-6f0a-4d2b-9c51-3b1f2a7d9e10.pdf
+                  url: /storage/uploads/inventory-opening/tmp/2/0b6f4c1e-6f0a-4d2b-9c51-3b1f2a7d9e10.pdf
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          description: "`document` is missing, not a file, of another type or larger than 5 MB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                missing:
+                  summary: document missing
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The document field is required. "
+                    errors:
+                      document:
+                        - The document field is required.
+                wrongType:
+                  summary: Wrong type / too large
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The document must be a file of type: jpg, jpeg, png, webp, pdf, doc, docx, xlsx. "
+                    errors:
+                      document:
+                        - "The document must be a file of type: jpg, jpeg, png, webp, pdf, doc, docx, xlsx."
+
   /inventory-openings/{id}:
     get:
       tags:
@@ -16620,6 +16805,8 @@ paths:
       description: |
         One inventory opening with its products (API version of the web page
         `admin/opening-setup-inventory-show/{id}`). No company filter (same as the web).
+        Like the list, an opening dated before the opening date (general setup `opening_date`)
+        returns `404`.
 
         Required permission: `module:opening.menu:inventory-opening.permission:view`
       operationId: getInventoryOpening
@@ -16659,15 +16846,24 @@ paths:
       description: |
         Updates an inventory opening (API version of the web edit form
         `admin/opening-setup-inventory-edit/{id}`). Send the **whole** opening, as the web form
-        does: the body is the same as create; validation comes from the form settings
-        `openingSetup.inventory.update`.
+        does: the body and validation are the same as create (see `POST /inventory-openings`);
+        `total_price[]` is made from `unit_price × quantity`.
 
-        - Not allowed (`409`) when the logged-in user's company already has purchases, sales and
-          ledger entries — the web list hides the edit button then.
-        - `voucher_no` is saved **as sent** (on update it is not generated, same as the web).
+        - Not allowed (`409`) when the logged-in user's company already has purchases or sales —
+          the web list hides the edit button then.
+        - `voucher_no` is saved **as sent**; not sent or blank keeps the saved voucher no (on
+          update it is not generated, same as the web).
         - The opening's old stock rows and general entries are removed and the stock summary
           quantities reduced; then the details, general entries, stock and stock summary are
           saved again from the sent products.
+        - `documents`:
+          - not sent, or the opening's current `documents` path — kept;
+          - `null` or `""` — removed;
+          - a `path` from `POST /inventory-openings/documents` — moved to
+            `public/uploads/inventory-opening/{id}/` and set as the document.
+
+          A replaced or removed file is deleted only after the update is saved (nothing is
+          deleted when the update fails).
 
         Required permission: `module:opening.menu:inventory-opening.permission:edit`
       operationId: updateInventoryOpening
@@ -16690,13 +16886,13 @@ paths:
               voucher_no: IOID00000267
               branch_id: 1
               store_id: 1
+              documents: public/uploads/inventory-opening/267/0b6f4c1e-6f0a-4d2b-9c51-3b1f2a7d9e10.pdf
               product_id: [1, 2]
-              batch_no: [B-0001, B-0002]
+              batch_no: [test, test 2]
               pack_size: [1, 1]
               pack_no: [10, 5]
               quantity: [20, 5]
               unit_price: [100, 50]
-              total_price: [2000, 250]
 
       responses:
         "200":
@@ -16740,12 +16936,13 @@ paths:
         Deletes an inventory opening with the same code as the web
         (`admin/opening-setup-inventory-delete/{id}`):
 
-        - Not allowed (`409`) when the logged-in user's company already has purchases, sales and
-          ledger entries — the web list hides the delete button then.
+        - Not allowed (`409`) when the logged-in user's company already has purchases or sales —
+          the web list hides the delete button then.
         - The opening and its details are soft-deleted.
-        - As on the web, the stock rows removed are the ones whose `general_id` equals the
-          **opening ID**, and the stock summary rows saved on the opening are removed; the
-          general entries stay.
+        - The opening's general entries (form 14) and their stock rows are removed, and each
+          product's quantity is taken off its stock summary row (the row is kept, as it can hold
+          other entries' quantity) — the same cleanup as update.
+        - Everything runs in one transaction: when anything fails nothing is deleted.
 
         Required permission: `module:opening.menu:inventory-opening.permission:delete`
       operationId: deleteInventoryOpening
@@ -26996,21 +27193,26 @@ components:
         name:
           type: [string, "null"]
           description: Product name.
-          example: Test Product A
+          example: test
         batch_no:
           type: [string, "null"]
           description: Batch name.
-          example: B-0001
+          example: test
         branch:
           type: [string, "null"]
           description: Branch name.
-          example: Test Branch
+          example: test
         store:
           type: [string, "null"]
           description: Store name.
-          example: Test Store
+          example: test
         documents:
           type: [string, "null"]
+          description: Saved document path.
+          example: null
+        documents_url:
+          type: [string, "null"]
+          description: Public URL of the document; `null` when there is none or it was not uploaded through the API.
           example: null
         grand_total:
           type: [string, "null"]
@@ -27036,9 +27238,17 @@ components:
         branch_id:
           type: [integer, "null"]
           example: 1
+        store_id:
+          type: [integer, "null"]
+          example: 1
         documents:
           type: [string, "null"]
-          example: null
+          description: Saved document path (send it back unchanged on update to keep the document).
+          example: public/uploads/inventory-opening/267/0b6f4c1e-6f0a-4d2b-9c51-3b1f2a7d9e10.pdf
+        documents_url:
+          type: [string, "null"]
+          description: Public URL of the document; `null` when there is none or it was not uploaded through the API.
+          example: /storage/uploads/inventory-opening/267/0b6f4c1e-6f0a-4d2b-9c51-3b1f2a7d9e10.pdf
         grand_total:
           type: [string, "null"]
           description: Sum of the products' `total_price`.
@@ -27070,11 +27280,11 @@ components:
                     example: null
                   name:
                     type: string
-                    example: Test Product A
+                    example: test
               batch_no:
-                type: [integer, "null"]
-                description: Batch ID.
-                example: 888
+                type: [string, "null"]
+                description: Batch **name** (the same value create / update take in `batch_no[]`); `null` when there is no batch.
+                example: test
               batch:
                 $ref: "#/components/schemas/NamedRef"
               branch_id:
@@ -27103,66 +27313,86 @@ components:
       type: object
       description: |
         Same fields as the web form. The product arrays are matched by index (one value per
-        `product_id`). Only the web form settings are validated (currently `date` and
-        `store_id`); the product arrays are not checked, as on the web.
+        `product_id`). The rules are written in the API (not the web form settings). Branch, store
+        and products must be active (`Approved`), not deleted and of the logged-in user's company.
       required:
         - date
+        - branch_id
         - store_id
+        - product_id
+        - batch_no
+        - quantity
+        - unit_price
       properties:
         date:
           type: string
           format: date
+          description: "`Y-m-d`, on or after the opening date (general setup `opening_date`)."
           example: "2026-11-12"
         voucher_no:
           type: [string, "null"]
-          description: Create — ignored (generated). Update — saved as sent.
+          description: Create — ignored (generated). Update — saved as sent; not sent or blank keeps the saved voucher no.
           example: IOID00000267
         branch_id:
-          type: [integer, "null"]
-          description: Default branch when not sent.
+          type: integer
+          description: An active branch of the company.
           example: 1
         store_id:
-          type: [integer, "null"]
-          description: Default store when not sent (the form settings currently require it).
+          type: integer
+          description: An active store of the company that belongs to `branch_id`.
           example: 1
         documents:
           type: [string, "null"]
-          description: Saved as sent.
-          example: null
+          description: |
+            Optional. A `path` from `POST /inventory-openings/documents` (the logged-in user's own,
+            uploaded within 24 hours). On update the opening's current `documents` path keeps the
+            document, and `null` / `""` removes it; not sent also keeps it.
+          example: public/uploads/inventory-opening/tmp/2/0b6f4c1e-6f0a-4d2b-9c51-3b1f2a7d9e10.pdf
         product_id:
           type: array
+          minItems: 1
+          description: Active products of the company.
           items:
             type: integer
           example: [1, 2]
         batch_no:
           type: array
-          description: Batch names. An unknown name creates a new batch.
+          description: One batch **name** per product (required, max 255). An unknown name creates a new batch.
           items:
             type: string
-          example: [B-0001, B-0002]
+            maxLength: 255
+          example: [test, test 2]
         pack_size:
           type: array
+          description: Optional; one number (0 or more) per product. Not sent or blank = 0.
           items:
-            type: number
+            type: [number, "null"]
+            minimum: 0
           example: [1, 1]
         pack_no:
           type: array
+          description: Optional; one number (0 or more) per product. Not sent or blank = 0.
           items:
-            type: number
+            type: [number, "null"]
+            minimum: 0
           example: [10, 5]
         quantity:
           type: array
+          description: One number greater than 0 per product.
           items:
             type: number
+            exclusiveMinimum: 0
           example: [10, 5]
         unit_price:
           type: array
+          description: One number greater than 0 per product.
           items:
             type: number
+            exclusiveMinimum: 0
           example: [100, 50]
         total_price:
           type: array
-          description: The opening's `grand_total` is the sum of these.
+          description: Ignored — the API saves `unit_price × quantity` for each product; the opening's `grand_total` is the sum of these.
           items:
             type: number
           example: [1000, 250]
@@ -32285,25 +32515,53 @@ components:
                     - The opening_balance.0 must be a number.
 
     InventoryOpeningValidationError:
-      description: Request validation failed (web form settings); nothing is saved.
+      description: Request validation failed; nothing is saved.
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ValidationErrorEnvelope"
-          example:
-            code: 422
-            success: false
-            message: "Validation Failed. The date field is required. The store id field is required. "
-            errors:
-              date:
-                - The date field is required.
-              store_id:
-                - The store id field is required.
+          examples:
+            missing:
+              summary: Required fields missing
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The date field is required. The branch field is required. The store field is required. The product id field is required. "
+                errors:
+                  date:
+                    - The date field is required.
+                  branch_id:
+                    - The branch field is required.
+                  store_id:
+                    - The store field is required.
+                  product_id:
+                    - The product id field is required.
+            wrongValues:
+              summary: Wrong values
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The date must be on or after the opening date (2024-12-31). The selected store does not belong to the branch. "
+                errors:
+                  date:
+                    - The date must be on or after the opening date (2024-12-31).
+                  store_id:
+                    - The selected store does not belong to the branch.
+                  product_id.1:
+                    - The selected product was not found or is not active.
+                  quantity:
+                    - The quantity must have one value per product.
+                  unit_price.0:
+                    - The unit_price.0 must be greater than 0.
+                  batch_no.1:
+                    - The batch_no.1 field is required.
+                  documents:
+                    - The documents must be a path from POST /inventory-openings/documents (uploaded within 24 hours) or the document of this opening.
 
     InventoryOpeningLocked:
       description: |
-        The logged-in user's company already has purchases, sales and ledger entries, so inventory
-        openings cannot be changed (the web list hides the edit and delete buttons then).
+        The logged-in user's company already has purchases or sales, so inventory openings cannot
+        be changed (the web list hides the edit and delete buttons then).
       content:
         application/json:
           schema:
@@ -32314,14 +32572,14 @@ components:
               value:
                 code: 409
                 success: false
-                message: Inventory opening cannot be updated because purchases, sales and ledger entries already exist.
+                message: Inventory opening cannot be updated because purchases or sales already exist.
                 errors: null
             delete:
               summary: Delete
               value:
                 code: 409
                 success: false
-                message: Inventory opening cannot be deleted because purchases, sales and ledger entries already exist.
+                message: Inventory opening cannot be deleted because purchases or sales already exist.
                 errors: null
 
     ValidationError:
