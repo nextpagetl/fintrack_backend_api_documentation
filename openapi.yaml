@@ -1148,6 +1148,7 @@ paths:
         | `manufacturing-setup` | `non-inventory` | [nonInventory.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/manufacturingSetup/nonInventory/nonInventory.xlsx) |
         | `opening` | `customer-opening` | [customeropening.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/opening/customeropening/customeropening.xlsx) |
         | `opening` | `inventory-opening` | [opening-inventory.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/opening/inventory/opening-inventory.xlsx) |
+        | `opening` | `opening-balance` | [opening-balance.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/opening/balanceopening/opening-balance.xlsx) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -1468,8 +1469,36 @@ paths:
           (e.g. `IOID00000268`), `total_price` / `grand_total` = unit price × quantity, and the
           general entry, stock row and stock summary are added (same as `POST /inventory-openings`).
 
-        Required permission: `module:<module>.menu:<menu>.permission:create`
-        (e.g. `module:customer-manage.menu:customer.permission:create`).
+        ### menu `opening-balance`
+
+        | account head | branch | debit | credit | memo | date |
+        |---|---|---|---|---|---|
+        | test | test | 50000 | | test | 2024-12-31 |
+        | test 2 | test | | 100000 | | 2024-12-31 |
+
+        - **First row is the header** and must be these 6 columns in this order (upper / lower case
+          and spaces around a heading are ignored), no other columns. No data after column F. Same
+          columns as the web's `balanceopening.csv`.
+        - `account head`: required; the name of an **existing, posted (ledger), active** chart of
+          account (the first account with this name, same as the web import). Not found
+          (`The account head "test" was not found.`), not posted
+          (`The account head "test" is not a posted (ledger) account.`) or inactive is an error.
+        - `branch`: required; an existing, active branch of the company. Not found
+          (`The branch "test" was not found.`) or inactive is an error; **no branch is created**
+          (the web import creates one).
+        - `debit`, `credit`: numbers, 0 or more (empty = 0). In each row **exactly one** of them must
+          be greater than 0.
+        - `memo`: optional.
+        - `date`: required; a text date (e.g. `2024-12-31`) or an Excel date cell, on or after the
+          opening date (general setup `opening_date`; not checked when it is not set). Each row is
+          saved with its own date.
+        - **Each row is added** as a new opening balance row; the rows already saved are **kept**
+          (as on the web), so importing the same file twice saves its rows twice. To replace a
+          branch's rows use `PUT /opening-balances`.
+
+        Required permission: the menu's permission, `module:<module>.menu:<menu>.permission:create`
+        (e.g. `module:customer-manage.menu:customer.permission:create`). `opening-balance` has no
+        create permission, so it needs `module:opening.menu:opening-balance.permission:edit`.
       operationId: importData
 
       security:
@@ -1496,7 +1525,7 @@ paths:
                 menu:
                   type: string
                   maxLength: 255
-                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `product`, `department`, `employee`, `bank`, `account`, `cost-center`, `non-inventory`, `customer-opening` or `inventory-opening`."
+                  description: "`customer`, `customer-group`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `product`, `department`, `employee`, `bank`, `account`, `cost-center`, `non-inventory`, `customer-opening`, `inventory-opening` or `opening-balance`."
                   example: customer
                 importFile:
                   type: string
@@ -1638,6 +1667,14 @@ paths:
                     code: 201
                     success: true
                     message: 2 inventory openings imported successfully.
+                    data:
+                      imported: 2
+                openingBalance:
+                  summary: menu opening-balance
+                  value:
+                    code: 201
+                    success: true
+                    message: 2 opening balances imported successfully.
                     data:
                       imported: 2
 
@@ -2086,6 +2123,35 @@ paths:
                         - The branch "test" is not active.
                         - The quantity field is required.
                         - The order date must be on or after the opening date (2024-12-31).
+                headerOpeningBalance:
+                  summary: "opening-balance: first row is not the demo file's columns"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Invalid file format. First row must be: account head, branch, debit, credit, memo, date (see the demo file). "
+                    errors:
+                      importFile:
+                        - "Invalid file format. First row must be: account head, branch, debit, credit, memo, date (see the demo file)."
+                rowErrorsOpeningBalance:
+                  summary: "opening-balance: wrong rows (account not found / not posted, branch not found, amounts, date)"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The account head \"test x\" was not found. The account head \"test\" is not a posted (ledger) account. Only one of debit or credit can be given. "
+                    errors:
+                      row_2:
+                        - The account head "test x" was not found.
+                      row_3:
+                        - The account head "test" is not a posted (ledger) account.
+                        - The branch "test x" was not found.
+                        - The debit must be a number.
+                        - The credit must be at least 0.
+                      row_4:
+                        - Only one of debit or credit can be given.
+                        - The date must be on or after the opening date (2024-12-31).
+                      row_5:
+                        - The debit or credit must be greater than 0.
+                        - The date field is required.
 
         "500":
           description: The file passed validation but saving failed; nothing is saved.
@@ -2116,7 +2182,7 @@ paths:
                     message: Products could not be imported.
                     errors: Server Error
                 saveFailedCustomerOpening:
-                  summary: "customer-opening / inventory-opening: saving failed (the real error is sent only when APP_DEBUG is on)"
+                  summary: "customer-opening / inventory-opening / opening-balance: saving failed (the real error is sent only when APP_DEBUG is on)"
                   value:
                     code: 500
                     success: false
@@ -17009,11 +17075,16 @@ paths:
         - `branch_id` not sent: all rows of the company (as when the web page opens).
         - `branch_id=All`: all rows of the company.
         - `branch_id=<id>`: only the rows of that branch.
-        - Any other value: `items` is empty.
+        - `branch_id` is not checked: an unknown ID returns no rows, and a non-numeric value
+          (e.g. `abc`) returns the rows saved with branch `0`.
+        - `date` (API only, the web page has no date filter): only the rows of that date. Each row
+          has its own date (see `PUT /opening-balances` and the import). Can be sent together with
+          `branch_id`.
 
         `inventory_balance`, `customer_balance` and `supplier_balance` are the company's totals of
-        inventory, customer and supplier openings (shown next to the form on the web page).
-        Accounts to choose from: `GET /chart-of-accounts`.
+        inventory, customer and supplier openings (shown next to the form on the web page); they
+        are not filtered by `branch_id` or `date`.
+        Accounts to choose from: `GET /chart-of-accounts` (only posted accounts can be saved).
 
         Required permission: `module:opening.menu:opening-balance.permission:view`
       operationId: getOpeningBalance
@@ -17031,6 +17102,13 @@ paths:
                 enum: [All]
               - type: integer
           example: 1
+        - name: date
+          in: query
+          description: "`Y-m-d`. Only the rows of this date. Not sent = every date."
+          schema:
+            type: string
+            format: date
+          example: "2024-12-31"
 
       responses:
         "200":
@@ -17059,10 +17137,10 @@ paths:
                       account_id: 5
                       account:
                         id: 5
-                        name: Test Account A
+                        name: test
                       debit: "383.470000"
                       credit: "0.000000"
-                      memo: Opening
+                      memo: test
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -17070,23 +17148,50 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+        "422":
+          description: "`date` is not `Y-m-d`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The date does not match the format Y-m-d. "
+                errors:
+                  date:
+                    - The date does not match the format Y-m-d.
+
     put:
       tags:
         - Opening Balance
       summary: Update opening balance
       description: |
-        Saves the opening balance rows of a branch (API version of the web form submit
-        `admin/account-setup-opening-balance-update`), with the same code as the web:
+        Saves the opening balance rows of **one branch** (API version of the web form submit
+        `admin/account-setup-opening-balance-update`), with the same saving code as the web:
 
-        - All current rows of the branch (`branch_id=All`: of the whole company) are
-          **soft-deleted**, then the sent rows are saved as new rows (new IDs). To remove a row,
-          leave it out; there is no separate delete endpoint (same as the web).
-        - One row per `debit_id` (account ID), with the `debit`, `credit` and `memo` at the same
-          index.
-        - No validation, as on the web: debit and credit totals are not checked. When `debit_id`
-          is empty or not sent, **nothing is changed**.
-        - With `branch_id=All` the value `All` is written to the new rows' integer `branch_id`
-          column (same as the web), so they do not keep a real branch.
+        - All current rows of the branch are **soft-deleted**, then the sent rows are saved as new
+          rows (new IDs), in **one transaction**: when saving fails, nothing is changed (the old
+          rows are kept) and `500` is returned. To remove a row, leave it out; there is no separate
+          delete endpoint (same as the web), so a branch cannot be emptied (at least one row is needed).
+        - One row per `debit_id` (account ID), with the `debit`, `credit`, `memo` and `date` at the
+          same index.
+        - The new rows get `created_by` / `updated_by` (the logged-in user) and
+          `created_at` / `updated_at`.
+
+        **Validation** (written in the API; the web form has none). Anything wrong returns `422`
+        and nothing is changed:
+
+        - `branch_id`: required, one active branch of the company. **`All` is not allowed** (the
+          body has no branch per row, so the rows would lose their branch); send one request per branch.
+        - `debit_id[]`: at least one; each a **posted** (ledger), active chart of account, not
+          repeated in the request.
+        - `debit[]`, `credit[]`: one value per account; numbers, 0 or more (blank = `0`). In each
+          row **exactly one** of debit / credit must be greater than 0.
+        - `memo[]`: optional; when sent, one value per account.
+        - `date`: one date **per row** (`date[]`, one per account) or one date for every row (a
+          string, as on the web); `Y-m-d`, on or after the general setup `opening_date` (not checked
+          when it is not set).
 
         `data` is the result for the sent `branch_id` (see `GET /opening-balances`).
 
@@ -17105,13 +17210,24 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/OpeningBalanceRequest"
-            example:
-              date: "2024-12-31"
-              branch_id: 1
-              debit_id: [4, 5]
-              debit: [5000, 0]
-              credit: [0, 5000]
-              memo: [Opening, Opening]
+            examples:
+              perRowDate:
+                summary: One date per row
+                value:
+                  branch_id: 1
+                  debit_id: [4, 5]
+                  debit: [5000, 0]
+                  credit: [0, 5000]
+                  memo: [test, test]
+                  date: ["2024-12-31", "2025-01-15"]
+              oneDate:
+                summary: One date for every row (as on the web)
+                value:
+                  branch_id: 1
+                  debit_id: [4, 5]
+                  debit: [5000, 0]
+                  credit: [0, 5000]
+                  date: "2024-12-31"
 
       responses:
         "200":
@@ -17140,20 +17256,20 @@ paths:
                       account_id: 4
                       account:
                         id: 4
-                        name: Test Account B
+                        name: test
                       debit: "5000.000000"
                       credit: "0.000000"
-                      memo: Opening
+                      memo: test
                     - id: 286
                       branch_id: 1
-                      date: "2024-12-31"
+                      date: "2025-01-15"
                       account_id: 5
                       account:
                         id: 5
-                        name: Test Account A
+                        name: test 2
                       debit: "0.000000"
                       credit: "5000.000000"
-                      memo: Opening
+                      memo: test
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -17163,6 +17279,89 @@ paths:
 
         "419":
           $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          description: Request validation failed; nothing is changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                branchAll:
+                  summary: branch_id All
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The branch must be one branch id; all branches cannot be updated at once. "
+                    errors:
+                      branch_id:
+                        - The branch must be one branch id; all branches cannot be updated at once.
+                missing:
+                  summary: Required fields missing
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The date field is required. The branch field is required. The debit id field is required. The debit field is required. The credit field is required. "
+                    errors:
+                      date:
+                        - The date field is required.
+                      branch_id:
+                        - The branch field is required.
+                      debit_id:
+                        - The debit id field is required.
+                      debit:
+                        - The debit field is required.
+                      credit:
+                        - The credit field is required.
+                wrongValues:
+                  summary: Wrong accounts, amounts and dates
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected account was not found, is not a posted account or is not active. The account is duplicated. The debit.1 must be at least 0. "
+                    errors:
+                      debit_id.0:
+                        - The selected account was not found, is not a posted account or is not active.
+                      debit_id.2:
+                        - The account is duplicated.
+                      debit.1:
+                        - The debit.1 must be at least 0.
+                      date.0:
+                        - The date.0 must be on or after the opening date (2024-12-31).
+                rowAmounts:
+                  summary: Debit and credit both given / neither given
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Row 1: only one of debit or credit can be given. Row 2: the debit or credit must be greater than 0. "
+                    errors:
+                      debit.0:
+                        - "Row 1: only one of debit or credit can be given."
+                      debit.1:
+                        - "Row 2: the debit or credit must be greater than 0."
+                countMismatch:
+                  summary: Not one value per account
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The debit must have one value per account. The date must have one value per account. "
+                    errors:
+                      debit:
+                        - The debit must have one value per account.
+                      date:
+                        - The date must have one value per account.
+
+        "500":
+          description: Saving failed; nothing is changed (the old rows are kept). The real error is sent only when APP_DEBUG is on.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Opening balance could not be updated.
+                errors: Server Error
 
   /companies:
     get:
@@ -27440,44 +27639,63 @@ components:
                 example: "0.000000"
               memo:
                 type: [string, "null"]
-                example: Opening
+                example: test
 
     OpeningBalanceRequest:
       type: object
-      description: Same fields as the web form. The arrays are matched by index. Nothing is validated, as on the web.
+      description: |
+        Same fields as the web form; the arrays are matched by index (one value per `debit_id`).
+        Validated in the API (the web form has none), see `PUT /opening-balances`.
+      required:
+        - branch_id
+        - debit_id
+        - debit
+        - credit
+        - date
       properties:
-        date:
-          type: string
-          format: date
-          example: "2024-12-31"
         branch_id:
-          description: "`All` (every row of the company) or a branch ID."
-          oneOf:
-            - type: string
-              enum: [All]
-            - type: integer
+          type: integer
+          description: One active branch of the company. `All` is not allowed.
           example: 1
         debit_id:
           type: array
-          description: Account IDs. Empty or not sent = nothing is changed.
+          minItems: 1
+          description: Account IDs — posted (ledger), active chart of accounts, each once.
           items:
             type: integer
           example: [4, 5]
         debit:
           type: array
+          description: One per account; 0 or more (blank = 0). In each row exactly one of debit / credit is greater than 0.
           items:
-            type: number
+            type: [number, "null"]
+            minimum: 0
           example: [5000, 0]
         credit:
           type: array
+          description: One per account; 0 or more (blank = 0).
           items:
-            type: number
+            type: [number, "null"]
+            minimum: 0
           example: [0, 5000]
         memo:
           type: array
+          description: Optional; when sent, one per account.
           items:
             type: [string, "null"]
-          example: [Opening, Opening]
+          example: [test, test]
+        date:
+          description: |
+            One date per row (array, one per account) or one date for every row (string).
+            `Y-m-d`, on or after the general setup `opening_date`.
+          oneOf:
+            - type: array
+              items:
+                type: string
+                format: date
+            - type: string
+              format: date
+          example: ["2024-12-31", "2025-01-15"]
 
     Dashboard:
       type: object
