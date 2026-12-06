@@ -23884,8 +23884,9 @@ paths:
 
         - Required: `date` (`Y-m-d`), `store_id`, `reason`. `branch_id` is optional (default branch when
           not sent); when sent it must be one of the user's branch access branches, otherwise `422`.
-        - `adjustment_type` and the product rows are **not** validated, as on the web. Only `Out` lowers
-          the stock; any other value (also not sent) raises it.
+        - `adjustment_type` (`In` or `Out`) and the product rows (`product_id`, `quantity`, `unit_price`,
+          `total_price`, one value per row in the same order) are **required**; a missing or invalid value
+          returns `422`. Only `Out` lowers the stock; `In` raises it.
         - The voucher no is always generated (a sent `voucher_no` is not used). It comes from the last
           adjustment ID + 1, so it does not always match the new `id`.
         - `grand_total` = sum of `total_price`, `subtotal` = `sub_total` as sent, `status` `Pending`.
@@ -23895,15 +23896,15 @@ paths:
           reason), the stock rows (`in` / `out`) and the stock summary, and sets `status` `Approved`
           (`approved_by` is not set). With `Pending Approval` only the adjustment is saved.
         - `documents`, either:
-          - a **file** (send the request as `multipart/form-data`) — saved as on the web, in
-            `public/uploads/adjustment/{id}/`; or
+          - a **file** (send the request as `multipart/form-data`) — first saved to the user's temporary
+            folder, then moved to `public/uploads/inventoryAdjustment/{id}/` in the same transaction as the
+            save. If the save fails the temporary file is deleted, so no file is left behind; or
           - a **path** from `POST /inventory-adjustments/documents` (two-step upload) — after the
             adjustment is saved the file is moved to `public/uploads/inventoryAdjustment/{id}/` and set
             as `documents`, in the same transaction. The path must be the logged-in user's upload from
             the last 24 hours, otherwise `422`.
         - If saving fails nothing is saved and the API returns `500` with the error message — for
-          example product rows not sent, a non-image file, or (auto approval) a reason without debit /
-          credit accounts.
+          example a non-image file, or (auto approval) a reason without debit / credit accounts.
 
         Differences from the web: `date` must be `Y-m-d`, `store_id` / `reason` must exist, `branch_id`
         is checked against the user's branch access, and the response is JSON (`201` with the new
@@ -23990,7 +23991,7 @@ paths:
                   updated_by: null
                   created_by:
                     id: 2
-                    name: test 4
+                    name: test
                   deleted_by: null
                   deleted_at: null
                   created_at: "2026-11-17T06:20:10.000000Z"
@@ -24011,14 +24012,14 @@ paths:
                       product:
                         id: 159
                         code: null
-                        name: test 5
+                        name: test
                         category_id: 7
                         status: Approved
                         brand_id: 1
                         company_id: 1
                       batch:
                         id: 49
-                        name: test 6
+                        name: test
                   general: null
 
         "401":
@@ -24386,15 +24387,14 @@ paths:
       description: |
         Deletes an inventory adjustment and its product rows with the same code as the web
         (`admin/inventory-transaction-adjustment-delete/{id}`, `InventoryAdjustmentService::destroy()`).
-        Works like the web, so **every response is HTTP 200** — read the body's `code`:
 
-        - `code: 204` "Data Deleted": the adjustment and its rows are soft-deleted in one transaction.
+        - `200` `code: 204` "Data Deleted": the adjustment and its rows are soft-deleted in one transaction.
         - **No status check**: an `Approved` adjustment is deleted too, and — as on the web — its
           journal, stock rows, stock summary and document file are **left as they are**.
-        - `code: 203` "Invalid ID": the ID is not numeric.
-        - `code: 404` "Not Found": no adjustment with this ID, or an adjustment of a branch outside the
+        - `422` `code: 203` "Invalid ID": the ID is not numeric.
+        - `404` "Not Found": no adjustment with this ID, or an adjustment of a branch outside the
           user's branch access.
-        - Empty body: deleting failed in the existing web code; nothing is deleted.
+        - `200` with an empty body: deleting failed in the existing web code; nothing is deleted.
 
         The list's `can_delete` still needs `status` `Pending` (the web list button).
 
@@ -24409,42 +24409,47 @@ paths:
         - name: id
           in: path
           required: true
-          description: Inventory adjustment ID. A non-numeric ID returns the "Invalid ID" body (HTTP 200).
+          description: Inventory adjustment ID. A non-numeric ID returns `422` ("Invalid ID").
           schema:
             type: integer
           example: 56
 
       responses:
         "200":
-          description: "All results come with HTTP 200 (as on the web): deleted (`code: 204`), invalid ID (`code: 203`), not found (`code: 404`), or an empty body when deleting failed."
+          description: Deleted (`code: 204`). An empty body means deleting failed (nothing is deleted).
           content:
             application/json:
               schema:
-                oneOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - $ref: "#/components/schemas/ErrorEnvelope"
-              examples:
-                deleted:
-                  summary: Deleted
-                  value:
-                    code: 204
-                    success: true
-                    message: Data Deleted
-                    data: Deleted Successfully
-                invalidId:
-                  summary: Non-numeric ID
-                  value:
-                    code: 203
-                    success: false
-                    message: Invalid ID
-                    errors: abc
-                notFound:
-                  summary: Not found or outside the user's branch access
-                  value:
-                    code: 404
-                    success: false
-                    message: Not Found
-                    errors: Data Not Found
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Data Deleted
+                data: Deleted Successfully
+
+        "404":
+          description: No adjustment with this ID, or outside the user's branch access.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 404
+                success: false
+                message: Not Found
+                errors: Data Not Found
+
+        "422":
+          description: Non-numeric ID (`code: 203`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 203
+                success: false
+                message: Invalid ID
+                errors: abc
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -24462,21 +24467,18 @@ paths:
       summary: Change inventory adjustment status
       description: |
         Sets an adjustment's `status` (API version of
-        `admin/inventory-transaction-adjustment-status/{id}/{status}`). No request body. Uses the
-        existing `InventoryAdjustmentService::statusUpdate()` unchanged: it only sets `status` — no
-        journal, stock or stock summary is made and `approved_by` is not set. (Stock and journal are
-        made only by auto approval when an adjustment is created.)
+        `admin/inventory-transaction-adjustment-status/{id}/{status}`). No request body.
 
-        > **Currently always fails with `500`** — the existing status update reads a property its
-        > repository does not have (`$this->purchasesMrr`), so the status is not changed. The web route
-        > fails the same way (it is not linked from any web page).
+        - `Approved`: posts the general, journal, stock rows and stock summary (the same steps as the
+          auto approval on create) and sets `status` `Approved`, in one transaction. This does **not**
+          depend on the `inventory_adjust_approval` setting. `approved_by` is not set.
+        - `Pending`: sets `status` `Pending` only (no stock change).
+        - `Approved` on an adjustment that is already `Approved`: `422` (stock is not posted twice).
+        - `Pending` on an `Approved` adjustment: `422` (posted stock is not reversed).
+        - If posting fails, nothing is saved and the API returns `500`.
 
-        Responses are the web's (HTTP 200, read the body's `code`): invalid ID → `code: 203`, not found
-        → `code: 404`, changed → `code: 204` "Status Update".
-
-        Differences from the web: `{status}` must be `Approved` or `Pending` (`422` otherwise), an
-        adjustment of a branch outside the user's branch access is reported as not found, and the
-        failure is returned as JSON `500`.
+        Differences from the web: the web route still uses the old status update and is not changed by
+        this. An adjustment of a branch outside the user's branch access is reported as not found.
 
         Required permission: `module:purchases-manage.menu:inventory-adjustment.permission:change-status`
       operationId: changeInventoryAdjustmentStatus
@@ -24489,7 +24491,7 @@ paths:
         - name: id
           in: path
           required: true
-          description: Inventory adjustment ID. A non-numeric ID returns the "Invalid ID" body (HTTP 200).
+          description: Inventory adjustment ID. A non-numeric ID returns `422` ("Invalid ID").
           schema:
             type: integer
           example: 56
@@ -24503,35 +24505,28 @@ paths:
 
       responses:
         "200":
-          description: "As on the web, with HTTP 200: changed (`code: 204`, not reachable while the existing code fails), invalid ID (`code: 203`) or not found (`code: 404`)."
+          description: Status changed (`code: 204`).
           content:
             application/json:
               schema:
-                oneOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - $ref: "#/components/schemas/ErrorEnvelope"
-              examples:
-                changed:
-                  summary: Status changed
-                  value:
-                    code: 204
-                    success: true
-                    message: Status Update
-                    data: Updata Successfully
-                invalidId:
-                  summary: Non-numeric ID
-                  value:
-                    code: 203
-                    success: false
-                    message: Invalid ID
-                    errors: abc
-                notFound:
-                  summary: Not found or outside the user's branch access
-                  value:
-                    code: 404
-                    success: false
-                    message: Not Found
-                    errors: Data Not Found
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Status Update
+                data: Updata Successfully
+
+        "404":
+          description: No adjustment with this ID, or outside the user's branch access.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 404
+                success: false
+                message: Not Found
+                errors: Data Not Found
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -24543,7 +24538,7 @@ paths:
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          description: "`{status}` is not `Approved` or `Pending`."
+          description: "`{status}` is not `Approved` or `Pending`; the adjustment is already `Approved` and `Approved` is sent again; or an `Approved` adjustment is sent `Pending`."
           content:
             application/json:
               schema:
@@ -30315,9 +30310,10 @@ components:
       type: object
       description: |
         Create / update body. Rules are the web form's: `date`, `store_id` and `reason` required;
-        `branch_id` checked against the user's branch access. As on the web, `adjustment_type`, the
-        product rows, `sub_total`, `note` and `account_id` are **not** validated. Send one value per
-        product in the same order.
+        `branch_id` checked against the user's branch access. On create, `adjustment_type` (`In` / `Out`)
+        and the product rows (`product_id`, `quantity`, `unit_price`, `total_price`) are also required;
+        update does not check them (as on the web). `sub_total`, `note` and `account_id` are not
+        validated. Send one value per product in the same order.
       required: [date, store_id, reason]
       properties:
         date:
@@ -30340,8 +30336,8 @@ components:
         adjustment_type:
           type: [string, "null"]
           description: |
-            `In` or `Out` (not checked, as on the web). Only `Out` lowers the stock; anything else
-            (also not sent) raises it. Create only — update does not change it.
+            `In` or `Out`. Required on create (`422` otherwise); not checked on update. Only `Out` lowers
+            the stock; `In` raises it. Update does not change it.
           example: In
         voucher_no:
           type: [string, "null"]
