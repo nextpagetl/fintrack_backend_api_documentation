@@ -921,6 +921,9 @@ paths:
         | `opening` | `supplier-opening` | `GET /supplier-openings` | `id` (SL), `date` (Date), `voucher_no` (Voucher No), `name` (Name), `opening_balance` (Supplier Opening Balance), `total_balance` (Opening Balance) |
         | `opening` | `inventory-opening` | `GET /inventory-openings` | `id` (SL), `date` (Order Date), `voucher_no` (Voucher No), `name` (Name), `batch_no` (Batch No), `branch` (Branch), `store` (Store), `grand_total` (Quantity) |
         | `purchases-manage` | `purchases-requisition` | `GET /purchases-requisitions` | `id` (SL), `purchases_order_status` (Status), `requisition_status` (Requisition Status), `requisition_date` (Requisition Date), `voucher_no` (Voucher No.), `department` (Department), `branch` (Branch), `total_qty` (Total Quantity), `note` (Note) |
+        | `purchases-manage` | `purchases` | `GET /purchases` | `id` (SL), `purchases_status` (Payment Status), `mrr_status` (MRR Status), `purchase_date` (Purchases Date), `voucher_no` (Voucher No.), `supplier` (Supplier), `voucher_reference` (Voucher Reference.), `payment_type` (Payment Type), `branch` (Branch), `store` (Store), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `subtotal` (Subtotal), `discount` (Discount), `grand_total` (Grand Total), `total_qty` (Total Quantity), `paid_amount` (Paid Amount), `due_amount` (Due Amount) |
+        | `purchases-manage` | `purchases-mrr` | `GET /purchases-mrrs` | `id` (SL), `status` (Status), `order_date` (Order Date), `voucher_no` (Voucher No.), `branch` (Branch), `store` (Store), `purchases_voucher` (Purchases Voucher), `total_qty` (Total Quantity), `note` (Note) |
+        | `purchases-manage` | `inventory-adjustment` | `GET /inventory-adjustments` | `id` (SL), `status` (Adjustment Status), `date` (Adjustment Date), `voucher_no` (Voucher No.), `branch` (Branch), `store` (Store), `adjustment_type` (Adjustment Type), `reason` (Reason), `subtotal` (Subtotal), `total_qty` (Total Quantity), `grand_total` (Total), `note` (Note) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -971,6 +974,22 @@ paths:
         `branch` are exported as the names; `total_qty` is formatted like the list (e.g.
         `1,221.0000`); `note` is exported as saved (HTML from the web form's note box, e.g.
         `<p>test</p>`).
+
+        **Menu `purchases`:** one row per purchase, the same rows as the list. Each row also has the
+        purchase's `store` (not in the `GET /purchases` response). The list's filters `branch_id`,
+        `supplier_id`, `purchases_status`, `payment_type`, `from_date` and `to_date` can be sent
+        too. `supplier`, `branch`, `store` and `bank` are exported as the names.
+
+        **Menu `purchases-mrr`:** one row per MRR, the same rows as the list. `purchases_voucher` is
+        the voucher no of the MRR's linked purchase (empty when there is none; not in the
+        `GET /purchases-mrrs` response, which has it as `purchases.voucher_no`). The list's filters
+        `branch_id`, `store_id`, `purchases_id`, `status`, `from_date` and `to_date` can be sent too.
+        `branch` and `store` are exported as the names; `total_qty` is formatted like the list.
+
+        **Menu `inventory-adjustment`:** one row per adjustment, the same rows as the list. The list's
+        filters `branch_id`, `store_id`, `reason` (reason ID), `adjustment_type`, `status`,
+        `from_date` and `to_date` can be sent too. `branch`, `store` and `reason` are exported as the
+        names; `subtotal`, `total_qty` and `grand_total` are formatted like the list.
 
         Required permission: `module:<module>.menu:<menu>.permission:view`
         (e.g. `module:customer-manage.menu:customer-group.permission:view`).
@@ -1071,7 +1090,9 @@ paths:
             `non-inventories-2026-12-01.xlsx`, `stores-2026-12-01.xlsx`,
             `vehicles-2026-12-03.xlsx`, `customer-openings-2026-12-03.xlsx`,
             `supplier-openings-2026-12-03.xlsx`, `inventory-openings-2026-12-05.xlsx`,
-            `purchases-requisitions-2026-12-05.xlsx` or `fiscal-years-2026-12-01.xlsx`.
+            `purchases-requisitions-2026-12-05.xlsx`, `purchases-2026-12-06.xlsx`,
+            `purchases-mrr-2026-12-06.xlsx`, `inventory-adjustment-2026-12-06.xlsx` or
+            `fiscal-years-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
