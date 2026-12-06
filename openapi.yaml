@@ -923,6 +923,7 @@ paths:
         | `purchases-manage` | `purchases-requisition` | `GET /purchases-requisitions` | `id` (SL), `purchases_order_status` (Status), `requisition_status` (Requisition Status), `requisition_date` (Requisition Date), `voucher_no` (Voucher No.), `department` (Department), `branch` (Branch), `total_qty` (Total Quantity), `note` (Note) |
         | `purchases-manage` | `purchases` | `GET /purchases` | `id` (SL), `purchases_status` (Payment Status), `mrr_status` (MRR Status), `purchase_date` (Purchases Date), `voucher_no` (Voucher No.), `supplier` (Supplier), `voucher_reference` (Voucher Reference.), `payment_type` (Payment Type), `branch` (Branch), `store` (Store), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `subtotal` (Subtotal), `discount` (Discount), `grand_total` (Grand Total), `total_qty` (Total Quantity), `paid_amount` (Paid Amount), `due_amount` (Due Amount) |
         | `purchases-manage` | `purchases-mrr` | `GET /purchases-mrrs` | `id` (SL), `status` (Status), `order_date` (Order Date), `voucher_no` (Voucher No.), `branch` (Branch), `store` (Store), `purchases_voucher` (Purchases Voucher), `total_qty` (Total Quantity), `note` (Note) |
+        | `purchases-manage` | `purchases-payment` | `GET /purchases-payments` | `id` (SL), `status` (Payment Status), `date` (Payment Date), `voucher_no` (Voucher No.), `supplier` (Supplier), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `branch` (Branch), `credit` (Total Payment) |
         | `purchases-manage` | `inventory-adjustment` | `GET /inventory-adjustments` | `id` (SL), `status` (Adjustment Status), `date` (Adjustment Date), `voucher_no` (Voucher No.), `branch` (Branch), `store` (Store), `adjustment_type` (Adjustment Type), `reason` (Reason), `subtotal` (Subtotal), `total_qty` (Total Quantity), `grand_total` (Total), `note` (Note) |
 
         Any other `module` + `menu` returns `422`.
@@ -985,6 +986,11 @@ paths:
         `GET /purchases-mrrs` response, which has it as `purchases.voucher_no`). The list's filters
         `branch_id`, `store_id`, `purchases_id`, `status`, `from_date` and `to_date` can be sent too.
         `branch` and `store` are exported as the names; `total_qty` is formatted like the list.
+
+        **Menu `purchases-payment`:** one row per payment, the same rows as the list. The list's
+        filters `from_date` and `to_date` can be sent too. `supplier`, `bank` and `branch` are
+        exported as the names; `credit` (heading `Total Payment`) is the payment amount, formatted
+        like the list.
 
         **Menu `inventory-adjustment`:** one row per adjustment, the same rows as the list. The list's
         filters `branch_id`, `store_id`, `reason` (reason ID), `adjustment_type`, `status`,
@@ -1091,7 +1097,8 @@ paths:
             `vehicles-2026-12-03.xlsx`, `customer-openings-2026-12-03.xlsx`,
             `supplier-openings-2026-12-03.xlsx`, `inventory-openings-2026-12-05.xlsx`,
             `purchases-requisitions-2026-12-05.xlsx`, `purchases-2026-12-06.xlsx`,
-            `purchases-mrr-2026-12-06.xlsx`, `inventory-adjustment-2026-12-06.xlsx` or
+            `purchases-mrr-2026-12-06.xlsx`, `purchases-payment-2026-12-06.xlsx`,
+            `inventory-adjustment-2026-12-06.xlsx` or
             `fiscal-years-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
@@ -22439,8 +22446,9 @@ paths:
         `admin/inventory-transaction-purchases-mrr-store`). Works like the web form:
 
         - Required: `date`, `voucher_no`, `purchases_id` (only checked as present, as on the web).
-          `voucher_no` **is** saved as sent. `branch_id` / `store_id` are optional (defaults when not
-          sent); `branch_id` must be one of the user's branch access branches, otherwise `422`.
+          `voucher_no` **is** saved as sent. `store_id` is **required** and must be an existing store
+          (API only; the web form does not require it). `branch_id` is optional (default when not sent)
+          and must be one of the user's branch access branches, otherwise `422`.
         - The product rows are **not** validated, as on the web server. Send one value per product in the
           same order; a row is saved only when it has an `approved_quantity`. Take the rows from
           `GET /purchases/{id}` (remaining = `quantity - approved_quantity`; the web form lists only rows
@@ -23163,6 +23171,8 @@ paths:
         - **No server check** that a payment is within the due or the account balance (the web checks it only
           in the browser). As on the web, `supplier_id` is not checked to exist and `date` is only required.
         - Documents are not saved (as on the web).
+        - **Over-payment check (API only):** each voucher row's `credit[]` must not be more than that voucher's
+          due after returns. A row above its due gives `422` and nothing is saved.
         - If saving fails nothing is saved and the API returns `500` with the error message.
 
         Differences from the web: `branch_id` is checked against the user's branch access, and the response
@@ -23301,6 +23311,7 @@ paths:
         - `total_payment` = paid so far + the purchase's returns; `due_amount` = due − returns.
         - Only rows with `due_amount` > 0 are listed.
         - `totals` are the web table footer — they count every row with a due, also the ones not listed.
+        - `supplier_id` is required and must be an existing supplier; otherwise `422`.
 
         Required permission: `module:purchases-manage.menu:purchases-payment.permission:create`
       operationId: listPurchasesPaymentDueVouchers
@@ -23385,8 +23396,8 @@ paths:
         - `company_info`: the company record (page header).
 
         The page's Cheque Clear button is not included (it never shows on the web either — purchases payments
-        no longer get pending cheques). As on the web page, a payment with status `Pending` and no pending
-        cheque fails with `500`.
+        no longer get pending cheques). A payment with status `Pending` and no pending cheque is shown
+        normally (no error).
 
         Required permission: `module:purchases-manage.menu:purchases-payment.permission:view`
       operationId: getPurchasesPayment
@@ -23495,17 +23506,6 @@ paths:
         "404":
           $ref: "#/components/responses/PurchasesPaymentNotFound"
 
-        "500":
-          description: The payment has status `Pending` and no pending cheque — the web page fails the same way.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 500
-                success: false
-                message: Purchases payment could not be shown.
-                errors: Attempt to read property "status" on null
 
     put:
       tags:
@@ -23523,11 +23523,13 @@ paths:
         - The payment's journals and detail rows are deleted and written again from the sent rows (or an
           advance payment of `credit_total` with no rows); a **new voucher no** is generated, `status` is
           `Approved` and `created_by` becomes the logged-in user.
-        - **As on the web, the purchases' `paid_amount` is not reduced first**, so every update adds the
-          payment to them again.
+        - **API only:** the payment's old amounts (its `form_id` 4 detail rows) are taken off the purchases'
+          `paid_amount` / `due_amount` first, so the update does not add them twice. The web still does not
+          do this.
+        - **Over-payment check (API only):** as on create, a row's `credit[]` above its due gives `422`.
         - Changing `Bank` to `Cash` keeps the old `bank_id`.
-        - A payment with a detail row that has no journal cannot be updated: `500`, nothing changed (as on
-          the web).
+        - A payment with a detail row that has no journal cannot be updated: `500`. The change is rolled back
+          and nothing changed.
 
         Differences from the web: `branch_id` is checked against the user's branch access, and responses are
         JSON (`200` with the payment instead of a redirect).
@@ -23640,20 +23642,17 @@ paths:
         - Purchases Payments
       summary: Delete purchases payment
       description: |
-        Deletes a supplier payment with the existing web code (`admin/inventory-transaction-purchases-payment-delete/{id}`,
-        `PurchasesPaymentService::destroy()`). Works like the web, so **results come with HTTP 200** — read
-        the body's `code`:
+        Deletes a supplier payment with the existing service code (`PurchasesPaymentService::destroy()`), in
+        one transaction with the API's own step below. **No status check.**
 
-        - `code: 204` "Data Deleted": the payment's pending cheque, journals, detail rows and the payment are
-          soft-deleted in one transaction. **No status check.** As on the web, the purchases' `paid_amount` /
-          `due_amount` are **not** changed back. Also returned (as on the web) when the delete fails with an
-          error message — nothing is deleted then.
-        - `code: 203` "Invalid ID": the ID is not numeric.
-        - `code: 404` "Not Found": no payment with this ID, or a payment of a branch outside the user's
-          branch access.
-        - HTTP `500`: a detail row has no journal (some supplier opening payments) — the existing code fails
-          with a PHP error and nothing is deleted (the web shows an error page; its transaction is left open,
-          as on the web).
+        - **API only:** the payment's old amounts (its `form_id` 4 detail rows) are taken off the purchases'
+          `paid_amount` / `due_amount` first, in the same transaction. The web does not do this.
+        - The payment's pending cheque, journals, detail rows and the payment are soft-deleted.
+        - `200` with `code: 204` "Data Deleted" — deleted.
+        - `422` "Invalid ID": the ID is not numeric.
+        - `404` "Not Found": no payment with this ID, or a payment of a branch outside the user's branch access.
+        - `500`: the delete failed (for example a detail row has no journal). Nothing is deleted and the change
+          is rolled back.
 
         Required permission: `module:purchases-manage.menu:purchases-payment.permission:delete`
       operationId: deletePurchasesPayment
@@ -23666,42 +23665,47 @@ paths:
         - name: id
           in: path
           required: true
-          description: Purchases payment ID. A non-numeric ID returns the "Invalid ID" body (HTTP 200).
+          description: Purchases payment ID. A non-numeric ID returns `422` ("Invalid ID").
           schema:
             type: integer
           example: 895
 
       responses:
         "200":
-          description: "As on the web, with HTTP 200: deleted (`code: 204`), invalid ID (`code: 203`) or not found (`code: 404`)."
+          description: Deleted.
           content:
             application/json:
               schema:
-                oneOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - $ref: "#/components/schemas/ErrorEnvelope"
-              examples:
-                deleted:
-                  summary: Deleted
-                  value:
-                    code: 204
-                    success: true
-                    message: Data Deleted
-                    data: Deleted Successfully
-                invalidId:
-                  summary: Non-numeric ID
-                  value:
-                    code: 203
-                    success: false
-                    message: Invalid ID
-                    errors: abc
-                notFound:
-                  summary: Not found or outside the user's branch access
-                  value:
-                    code: 404
-                    success: false
-                    message: Not Found
-                    errors: Data Not Found
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Data Deleted
+                data: Deleted Successfully
+        "422":
+          description: The ID is not numeric.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 203
+                success: false
+                message: Invalid ID
+                errors: abc
+        "404":
+          $ref: "#/components/responses/PurchasesPaymentNotFound"
+        "500":
+          description: The delete failed; nothing was deleted and the change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Purchases payment could not be deleted.
+                errors: test error
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -30487,11 +30491,11 @@ components:
     PurchasesMrrInput:
       type: object
       description: |
-        Create / update body (same rules as the web form). Only `date`, `voucher_no` and `purchases_id` are
-        checked (as present), `branch_id` against the user's branch access, and `documents`; the product
-        rows are not validated, as on the web server. Send one value per product in the same order; a row
-        is saved only when it has an `approved_quantity`.
-      required: [date, voucher_no, purchases_id]
+        Create / update body. `date`, `voucher_no` and `purchases_id` are checked (as present), `store_id`
+        is required and must be an existing store (API only), `branch_id` is checked against the user's
+        branch access, and `documents`; the product rows are not validated, as on the web server. Send one
+        value per product in the same order; a row is saved only when it has an `approved_quantity`.
+      required: [date, voucher_no, purchases_id, store_id]
       properties:
         date:
           type: string
@@ -30511,8 +30515,8 @@ components:
           description: Optional; default branch when not sent. Must be one of the user's branch access branches.
           example: 1
         store_id:
-          type: [integer, "null"]
-          description: Optional; default store when not sent.
+          type: integer
+          description: Required; must be an existing store.
           example: 1
         note:
           type: [string, "null"]
@@ -33603,7 +33607,7 @@ components:
             errors: Data Not Found
 
     PurchasesPaymentValidationError:
-      description: "`date`, `supplier_id` or `payment_type` is missing, `bank_id` is missing for `Bank`, or `branch_id` is not a branch or is outside the user's branch access."
+      description: "`date`, `supplier_id` or `payment_type` is missing, `bank_id` is missing for `Bank`, `branch_id` is not a branch or is outside the user's branch access, or a voucher row's `credit` is more than its due (API only)."
       content:
         application/json:
           schema:
@@ -33661,7 +33665,7 @@ components:
             errors: Data Not Found
 
     PurchasesMrrValidationError:
-      description: "`date`, `voucher_no` or `purchases_id` is missing, `branch_id` is not a branch or is outside the user's branch access, or `documents` is neither an image file nor the user's upload path from the last 24 hours."
+      description: "`date`, `voucher_no` or `purchases_id` is missing, `store_id` is missing or not an existing store, `branch_id` is not a branch or is outside the user's branch access, or `documents` is neither an image file nor the user's upload path from the last 24 hours."
       content:
         application/json:
           schema:
