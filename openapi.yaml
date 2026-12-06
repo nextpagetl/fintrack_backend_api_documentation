@@ -21925,11 +21925,14 @@ paths:
         the edit form data comes from `GET /purchases/{id}`). Same fields and rules as create, and
         works like the web:
 
-        - **No status check**: any purchase can be updated (as on the web), including approved ones.
-          There is no pending purchases order check either.
-        - `voucher_no` is required and **is** saved as sent (send the current one to keep it).
-        - The previous payments, pending cheques, journal, stock rows and MRR details are removed
-          first (the MRR quantity is taken off the stock summary). Then the purchase is written again:
+        - **Only a `Pending` purchase with no supplier payment can be updated.** Any other purchase gets
+          `409`; this endpoint never removes a payment.
+        - **`payment_type` cannot be changed**: a value different from the purchase's current one gets `409`.
+        - A sent purchases order (`purchases_order_id`) must be the purchase's current one or a `Pending`
+          one, otherwise `409`.
+        - `voucher_no` is kept: a sent value is ignored.
+        - The previous temporary cheque, journal, stock rows and MRR details are removed first (the MRR
+          quantity is taken off the stock summary). Then the purchase is written again:
           product rows replaced, totals as sent, status `Pending` — or, with auto approval, payment,
           journal, MRR and stock made again and status `Approved`. The sent purchases orders get
           `purchases_status` `Approved`.
@@ -21940,11 +21943,9 @@ paths:
           deleted — only a file in `public/uploads/purchases/{id}/` that **no MRR uses** (auto approval
           copies the purchase's document path into its MRR). The web keeps the old file. Nothing is
           deleted when the update fails.
-        - **The result is not checked, as on the web:** the response is always "Data Updated"
-          (HTTP 200, `code: 204`). When the update fails nothing is changed but the same response is
-          returned — for example when part of the purchased stock was already sold, so the MRR
-          quantity cannot be taken off the stock summary ("Insufficient stock"). Read the purchase
-          again with `GET /purchases/{id}` to confirm the change.
+        - When the update fails (for example "Insufficient stock" when the MRR quantity cannot be taken
+          off the stock summary) everything is rolled back and the response is `500`
+          "Purchases could not be updated.".
 
         Required permission: `module:purchases-manage.menu:purchases.permission:edit`
       operationId: updatePurchase
@@ -21990,7 +21991,7 @@ paths:
 
       responses:
         "200":
-          description: "Always the web's \"Data Updated\" body (`code: 204`), whether the update went through or failed."
+          description: "Updated (`code: 204`, the web's \"Data Updated\" body)."
           content:
             application/json:
               schema:
@@ -22013,32 +22014,51 @@ paths:
         "419":
           $ref: "#/components/responses/CsrfMismatch"
 
+        "409":
+          description: "The purchase is not `Pending` or has a supplier payment, `payment_type` differs from the current one, or a sent purchases order is no longer `Pending`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: Only a Pending purchase without any payment can be changed or deleted.
+                errors: null
+
         "422":
           $ref: "#/components/responses/PurchasesValidationError"
+
+        "500":
+          description: "Saving failed (for example \"Insufficient stock\"); nothing is changed."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Purchases could not be updated.
+                errors: Insufficient stock
 
     delete:
       tags:
         - Purchases
       summary: Delete purchase
       description: |
-        Deletes a purchase with the same code as the web
-        (`admin/inventory-transaction-purchases-delete/{id}`). Works like the web, so
-        **every response is HTTP 200** — read the body's `code`:
+        Deletes a purchase. The API deletes only a `Pending` purchase with no supplier payment; the
+        web's own delete (`admin/inventory-transaction-purchases-delete/{id}`) has no such check.
 
-        - `code: 204` "Data Deleted": the request went through. **No status check**: approved
-          purchases are deleted too. In one transaction the payments, pending cheques, journal
-          (general and ledger), stock rows and MRR details are removed (the MRR quantity is taken off
-          the stock summary), then the temporary cheque, the purchase and its product rows.
-          Everything is soft-deleted except the stock summary change.
-        - **The result is not checked, as on the web:** when deleting fails nothing is deleted but
-          the response is still "Data Deleted" — for example when part of the purchased stock was
-          already sold ("Insufficient stock"). Check with `GET /purchases/{id}` (`404` once deleted).
-        - `code: 203` "Invalid ID": the ID is not numeric.
-        - `code: 404` "Not Found": no purchase with this ID, or a purchase of a branch outside the
-          user's branch access.
+        - `code: 204` "Data Deleted": deleted. In one transaction the temporary cheque, stock rows and
+          MRR details are removed (the MRR quantity is taken off the stock summary), then the purchase
+          and its product rows. Everything is soft-deleted except the stock summary change.
+        - `409`: the purchase is not `Pending`, or it has a supplier payment (see responses).
+        - `500` "Purchases could not be deleted.": deleting failed (for example "Insufficient stock");
+          nothing is deleted.
+        - `404` "Not Found": no purchase with this ID, or a purchase of a branch outside the user's
+          branch access (also for a non-numeric ID).
         - As on the web, the MRR record itself is kept and the purchases orders are **not** set back
-          to `Pending`.
-        - **Difference from the web:** when the purchase is really deleted, its document file is deleted
+          to `Pending`.        - **Difference from the web:** when the purchase is really deleted, its document file is deleted
           too — only a file in `public/uploads/purchases/{id}/` that no MRR uses. Since the MRR record
           is kept, the file of a purchase whose MRR copied the document stays.
 
@@ -22060,35 +22080,16 @@ paths:
 
       responses:
         "200":
-          description: "All results come with HTTP 200 (as on the web): deleted or failed (`code: 204`), invalid ID (`code: 203`), not found (`code: 404`)."
+          description: "Deleted (`code: 204`, the web's \"Data Deleted\" body)."
           content:
             application/json:
               schema:
-                oneOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - $ref: "#/components/schemas/ErrorEnvelope"
-              examples:
-                deleted:
-                  summary: Deleted (or deleting failed - nothing deleted)
-                  value:
-                    code: 204
-                    success: true
-                    message: Data Deleted
-                    data: Deleted Successfully
-                invalidId:
-                  summary: Non-numeric ID
-                  value:
-                    code: 203
-                    success: false
-                    message: Invalid ID
-                    errors: abc
-                notFound:
-                  summary: Not found or outside the user's branch access
-                  value:
-                    code: 404
-                    success: false
-                    message: Not Found
-                    errors: Data Not Found
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Data Deleted
+                data: Deleted Successfully
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -22096,8 +22097,44 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+        "404":
+          description: "No purchase with this ID, a purchase of a branch outside the user's branch access, or a non-numeric ID."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 404
+                success: false
+                message: Not Found
+                errors: Data Not Found
+
+        "409":
+          description: "The purchase is not `Pending` or has a supplier payment."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: Only a Pending purchase without any payment can be changed or deleted.
+                errors: null
+
         "419":
           $ref: "#/components/responses/CsrfMismatch"
+
+        "500":
+          description: "Deleting failed (for example \"Insufficient stock\"); nothing is deleted."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Purchases could not be deleted.
+                errors: Insufficient stock
 
   /purchases/{id}/purchases-status/{status}:
     patch:
@@ -22115,13 +22152,11 @@ paths:
           the purchase's document path); the payment by payment type (cash, bank with a pending cheque,
           or other) and its journal; then `purchases_status` `Approved` and `approved_by`. The journal is
           dated `date_picker`.
-        - Any other case only sets `purchases_status` and `approved_by` — for example cancelling an
-          approved purchase does **not** reverse its payment, journal or stock.
-        - **No Pending check** (the web shows the button only for `Pending` purchases; the server does
-          not check).
-        - **The result is not checked, as on the web:** the response is always "Status Update"
-          (HTTP 200, `code: 204`), also when approving fails. Read the purchase with
-          `GET /purchases/{id}` to confirm.
+        - **Only a `Pending` purchase** can be approved or cancelled; any other status gets `409`.
+        - `Cancel` on a purchase that has a supplier payment gets `409`. Otherwise the purchase's
+          purchases order goes back to `Pending` (unless another purchase uses it), its temporary cheque
+          is deleted, `pending_payment` is set to 0 and the status becomes `Cancel` (with `approved_by`).
+        - A failed approval is rolled back and returns `500` "Purchases status could not be updated.".
         - As on the web, approving a `Credit` purchase also makes an extra zero-amount "Credit" payment
           and zero-amount journal lines (one without an account).
 
@@ -22164,7 +22199,7 @@ paths:
 
       responses:
         "200":
-          description: "Always the web's \"Status Update\" body (`code: 204`), whether approving went through or failed."
+          description: "Status Update (`code: 204`)."
           content:
             application/json:
               schema:
@@ -22200,6 +22235,30 @@ paths:
                 errors:
                   date_picker:
                     - The date picker field is required when status is Approved.
+
+        "409":
+          description: "The purchase is not `Pending`, or it is being cancelled and has a supplier payment."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A purchase with a payment cannot be cancelled.
+                errors: null
+
+        "500":
+          description: "Approving failed; everything is rolled back."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Purchases status could not be updated.
+                errors: null
 
   /purchases-mrrs:
     get:
