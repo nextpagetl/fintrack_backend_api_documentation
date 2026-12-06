@@ -22073,7 +22073,7 @@ paths:
         - name: id
           in: path
           required: true
-          description: Purchases ID. A non-numeric ID returns the "Invalid ID" body (HTTP 200).
+          description: Purchases ID. A non-numeric ID returns 404.
           schema:
             type: integer
           example: 438
@@ -22428,15 +22428,17 @@ paths:
           a batch is made for a new `batch_no`, the purchase rows' received quantity and the purchase's
           `mrr_status` (`Approved` or `Partial Received`) are updated, stock rows are made at the purchase
           unit price, and the stock summary is raised for rows with a `pack_size`.
-        - The web form's browser checks are **not** done: a received quantity above the remaining
-          quantity, an empty batch or empty pack values are saved; a request without rows fails (`500`,
-          without the envelope). The web dropdown lists only approved purchases still waiting for MRR; the
-          API takes any `purchases_id`. As in the web code, an MRR for a purchase that is **not approved
-          yet** is saved (MRR rows, received quantity, purchase `mrr_status`, stock summary) but **no stock
-          rows** are made, since those need the purchase's journal — send only approved purchases.
-        - `documents`: an image **file** (`multipart/form-data`, saved as on the web), or a **path** from
-          `POST /purchases-mrrs/documents` (moved to the MRR's folder when the MRR is saved). Both end in
-          `public/uploads/purchasesMrr/{mrr_id}/`; `documents` is written only when the MRR is saved.
+        - **Received quantity is checked** (`422` on `approved_quantity`): for each product the total sent
+          must not be more than the purchase row's remaining quantity (`quantity - approved_quantity`). A
+          product that is not in the purchase gets `422` on `product_id`. Empty batch or pack values are
+          not checked, and a request without rows fails (`500`, without the envelope). The web dropdown
+          lists only approved purchases still waiting for MRR; the API takes any `purchases_id`.
+        - An MRR for a purchase that is **not approved yet** fails (`500`, nothing is saved), because its
+          stock rows need the purchase's journal, which does not exist yet.
+        - `documents`: an image **file** (`multipart/form-data`) or a **path** from
+          `POST /purchases-mrrs/documents`. A file is first saved to the temporary folder, then both are
+          copied to `public/uploads/purchasesMrr/{mrr_id}/` inside the save; if the save fails, the copy is
+          removed.
 
         Required permission: `module:purchases-manage.menu:purchases-mrr.permission:create`
       operationId: createPurchasesMrr
@@ -22735,13 +22737,17 @@ paths:
         the web:
 
         - **No status check.** `voucher_no` is saved as sent.
+        - **`purchases_id` cannot be changed:** a different purchase gets `409`.
+        - **Stock check:** when taking the old received quantity off would make the stock negative (the
+          stock was already used), the update gets `409` and nothing is changed.
+        - **Received quantity** is checked as on create (`422` on `approved_quantity`); this MRR's own old
+          quantity is counted as back.
         - In one transaction the old rows are undone first (their received quantity is taken off the
           purchase rows and the stock summary, their stock rows removed), then the new rows, received
           quantities, purchase `mrr_status`, stock and stock summary are written.
         - When the update fails nothing is changed and the API returns `500` (the web shows the error
           too) — for example when part of the received stock was already sold ("Insufficient stock").
-        - As on the web server, the browser form rules are not checked, and `purchases_id` may be another
-          purchase (the web edit form offers only the MRR's own purchase).
+        - Batch and pack values are not checked, as on the web server.
         - `documents`: a file or an upload path, as in create; not sent — kept. To send a file use
           `POST /purchases-mrrs/{id}` with `_method=PUT` as `multipart/form-data`.
         - **Difference from the web:** when a new document is saved, the previous document file is
@@ -22823,6 +22829,18 @@ paths:
         "404":
           $ref: "#/components/responses/PurchasesMrrNotFound"
 
+        "409":
+          description: "The purchase is changed, or the received stock was already used (stock would go negative)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: The purchase of an MRR cannot be changed.
+                errors: null
+
         "419":
           $ref: "#/components/responses/CsrfMismatch"
 
@@ -22846,19 +22864,18 @@ paths:
         - Purchases MRR
       summary: Delete purchases MRR
       description: |
-        Deletes an MRR with the same code as the web (`admin/inventory-transaction-purchases-mrr-delete/{id}`).
-        Works like the web, so **every response is HTTP 200** — read the body's `code`:
+        Deletes an MRR (web: `admin/inventory-transaction-purchases-mrr-delete/{id}`). Success returns
+        HTTP 200 with `code: 204`; errors use their own HTTP status.
 
-        - `code: 204` "Data Deleted": deleted. **No status check.** In one transaction each row's received
+        - `code: 204` "Data Deleted": deleted. Blocked with `409` when the MRR's purchase is `Cancel`,
+          `Pending` or `Inactive`, or when removing its received stock would make the stock negative. In one transaction each row's received
           quantity is taken off the purchase row (and the purchase's `mrr_status` is worked out again when
           that reaches zero — as on the web it may become `Partial Received`, not `Pending`), the MRR's
           stock rows are removed and the quantity is taken off the stock summary; then the MRR and its rows
           are soft-deleted.
-        - **Empty body:** deleting failed in the existing web code; nothing is deleted — for example when
-          part of the received stock was already sold ("Insufficient stock").
-        - `code: 203` "Invalid ID": the ID is not numeric.
-        - `code: 404` "Not Found": no MRR with this ID, or an MRR of a branch outside the user's branch
-          access.
+        - `500` "Purchases MRR could not be deleted.": deleting failed; nothing is deleted.
+        - `404` "Not Found": no MRR with this ID, a non-numeric ID, or an MRR of a branch outside the
+          user's branch access.
         - **Difference from the web:** after a delete, the MRR's document file is deleted too (only a file
           in `public/uploads/purchasesMrr/{id}/`). The web keeps it.
 
@@ -22873,42 +22890,23 @@ paths:
         - name: id
           in: path
           required: true
-          description: MRR ID. A non-numeric ID returns the "Invalid ID" body (HTTP 200).
+          description: MRR ID. A non-numeric ID returns 404.
           schema:
             type: integer
           example: 488
 
       responses:
         "200":
-          description: "All results come with HTTP 200 (as on the web): deleted (`code: 204`), invalid ID (`code: 203`), not found (`code: 404`), or an empty body when deleting failed."
+          description: "Deleted (`code: 204`)."
           content:
             application/json:
               schema:
-                oneOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - $ref: "#/components/schemas/ErrorEnvelope"
-              examples:
-                deleted:
-                  summary: Deleted
-                  value:
-                    code: 204
-                    success: true
-                    message: Data Deleted
-                    data: Deleted Successfully
-                invalidId:
-                  summary: Non-numeric ID
-                  value:
-                    code: 203
-                    success: false
-                    message: Invalid ID
-                    errors: abc
-                notFound:
-                  summary: Not found or outside the user's branch access
-                  value:
-                    code: 404
-                    success: false
-                    message: Not Found
-                    errors: Data Not Found
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Data Deleted
+                data: Deleted Successfully
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -22916,8 +22914,44 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+        "404":
+          description: "No MRR with this ID, a non-numeric ID, or a branch outside the user's branch access."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 404
+                success: false
+                message: Not Found
+                errors: Data Not Found
+
+        "409":
+          description: "The MRR's purchase is Cancel, Pending or Inactive, or the received stock was already used."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: The purchase of this MRR is Cancel, so the MRR cannot be deleted.
+                errors: null
+
         "419":
           $ref: "#/components/responses/CsrfMismatch"
+
+        "500":
+          description: "Deleting failed; nothing is deleted."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Purchases MRR could not be deleted.
+                errors: Insufficient stock
 
   /purchases-payments:
     get:
