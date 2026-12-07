@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: FinTrack360 Backend API
-  version: 1.32.0
+  version: 1.33.0
   description: |
     FinTrack360 Backend REST API Documentation.
 
@@ -71,7 +71,7 @@ info:
 
     ## Permissions
     Role, branch, store, division, district, upazila, union, employee, department, customer group, customer media, customer, supplier group, supplier, unit,
-    brand, product category, product type, bank account, account type, pay head config, debit note reason, credit note reason, inventory adjustment reason, cost center, non-inventory, account group, chart of account, product, customer opening, supplier opening, inventory opening, opening balance, company, fiscal year, currency, vehicle, user and general setup endpoints also need a Spatie permission, named
+    brand, product category, product type, bank account, account type, pay head config, debit note reason, credit note reason, inventory adjustment reason, cost center, non-inventory, account group, chart of account, product, customer opening, supplier opening, inventory opening, opening balance, company, fiscal year, currency, vehicle, user, general setup, purchases, inventory adjustment, sales quotation and sales endpoints also need a Spatie permission, named
     `module:<module>.menu:<menu>.permission:<action>`. The required permission is listed in
     each endpoint's description; without it the API returns `403`. The `superadmin` role
     passes every permission check.
@@ -205,6 +205,10 @@ tags:
     description: Inventory adjustments — stock in / out with a reason (Purchases Manage → Inventory Adjustment)
   - name: Stock
     description: Product stock (Stock Manage)
+  - name: Sales Quotations
+    description: Sales quotations (Sales Transaction → Sales Quotation). Paths and fields keep the backend spelling `quatation`.
+  - name: Sales
+    description: Sales invoices (Sales Transaction → Sales)
 
 paths:
   /csrf-token:
@@ -925,6 +929,7 @@ paths:
         | `purchases-manage` | `purchases-mrr` | `GET /purchases-mrrs` | `id` (SL), `status` (Status), `order_date` (Order Date), `voucher_no` (Voucher No.), `branch` (Branch), `store` (Store), `purchases_voucher` (Purchases Voucher), `total_qty` (Total Quantity), `note` (Note) |
         | `purchases-manage` | `purchases-payment` | `GET /purchases-payments` | `id` (SL), `status` (Payment Status), `date` (Payment Date), `voucher_no` (Voucher No.), `supplier` (Supplier), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `branch` (Branch), `credit` (Total Payment) |
         | `purchases-manage` | `inventory-adjustment` | `GET /inventory-adjustments` | `id` (SL), `status` (Adjustment Status), `date` (Adjustment Date), `voucher_no` (Voucher No.), `branch` (Branch), `store` (Store), `adjustment_type` (Adjustment Type), `reason` (Reason), `subtotal` (Subtotal), `total_qty` (Total Quantity), `grand_total` (Total), `note` (Note) |
+        | `sales-transaction` | `sales` | `GET /sales` | `id` (Serial), `sales_status` (Sales Status), `challan_status` (Challan Status), `sales_date` (Sales Date), `voucher_no` (Voucher No.), `customer` (Customer), `branch` (Branch), `store` (Store), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `subtotal` (Subtotal), `total_qty` (Total Quantity), `grand_total` (Total), `note` (Note) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -996,6 +1001,14 @@ paths:
         filters `branch_id`, `store_id`, `reason` (reason ID), `adjustment_type`, `status`,
         `from_date` and `to_date` can be sent too. `branch`, `store` and `reason` are exported as the
         names; `subtotal`, `total_qty` and `grand_total` are formatted like the list.
+
+        **Menu `sales`:** one row per sale, the same rows as the list (the user's company, dated on or
+        after the opening date, the user's branch access branches). Each row also has the sale's
+        `bank`, `cheque_number`, `cheque_date` and `note` (not in the `GET /sales` response). The list's
+        filters `branch_id`, `customer_id`, `sales_status`, `challan_status`, `from_date` and `to_date`
+        can be sent too. `customer`, `branch`, `store` and `bank` are exported as the names;
+        `subtotal`, `total_qty` and `grand_total` are formatted like the list. The `id` column's
+        heading is `Serial` (not `SL`).
 
         Required permission: `module:<module>.menu:<menu>.permission:view`
         (e.g. `module:customer-manage.menu:customer-group.permission:view`).
@@ -1197,6 +1210,7 @@ paths:
         | `opening` | `customer-opening` | [customeropening.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/opening/customeropening/customeropening.xlsx) |
         | `opening` | `inventory-opening` | [opening-inventory.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/opening/inventory/opening-inventory.xlsx) |
         | `opening` | `opening-balance` | [opening-balance.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/opening/balanceopening/opening-balance.xlsx) |
+        | `sales-transaction` | `sales` | [sales.xlsx](https://backend-fintrack360.eduguard360.com/backend/assets/excelFormat/salesTransaction/sales.xlsx) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -1578,6 +1592,53 @@ paths:
           (as on the web), so importing the same file twice saves its rows twice. To replace a
           branch's rows use `PUT /opening-balances`.
 
+        ### menu `sales`
+
+        The file has **two sheets**, in this order (sheet names are not checked):
+
+        Sheet 1 — **Sales**, one row per sale:
+
+        | Group ID | Sales Date | Customer Name | Branch | Store |
+        |---|---|---|---|---|
+        | 1 | 07/12/2026 | test | test | test |
+        | 2 | 07/12/2026 | test 2 | test | test |
+
+        Sheet 2 — **Product**, one row per product of a sale:
+
+        | Group ID | Product Name | Quantity | Unit Price | SD Amount | Rate(%) |
+        |---|---|---|---|---|---|
+        | 1 | test | 10 | 50 | 0 | 0 |
+        | 1 | test 2 | 2 | 100 | 0 | 0 |
+        | 2 | test | 5 | 50 | 0 | 0 |
+
+        - **First row of each sheet is the header** and must be exactly these columns in this order
+          (upper / lower case and spaces around a heading are ignored), no other columns or data
+          after them.
+        - `Group ID` links the product rows to their sale. Each Group ID is used by **one** Sales row;
+          every product row's Group ID must be on the Sales sheet, and every sale needs at least one
+          product row.
+        - `Sales Date`: required; a `d/m/Y` text date (e.g. `07/12/2026`) or an Excel date cell, on or
+          after the opening date (general setup `opening_date`).
+        - `Customer Name`, `Branch`, `Store`: required; existing, active (`Approved`) records of the
+          company, found by name (not created). The store must belong to the branch.
+        - `Product Name`: required; an existing, active product of the company.
+        - `Quantity`: required, > 0. `Unit Price`: required, 0 or more.
+        - `SD Amount`, `Rate(%)` (the VAT rate): 0 or more (empty = 0). Only when VAT & SD is on
+          (general setup `is_vat_and_sd`); otherwise they must be 0.
+        - Each sale must also pass the same checks as `POST /sales` (customer, branch access, store,
+          product, amounts). Those messages are under the sale's row as `Group <id>: <message>`.
+        - **Stock:** the quantities of the whole file (rows of the same product added together) must be
+          covered by each product's batch stock, otherwise `422` with `errors.stock`.
+        - At most **1000** rows on the two sheets together. `row_<N>` is the Excel row number on the sheet
+          the problem is in (both sheets use the same `row_<N>` keys).
+        - **Each sale is saved like `POST /sales`** (same voucher numbers, approval, journals, stock and
+          challan) as a `Credit` sale: `paid_amount` 0, no discount or commission, the product's batch,
+          `note` = `Imported from Excel (group <id>)`. All sales are saved in **one transaction**.
+        - **Different error format:** a wrong header, no sale rows or too many rows return `422` with the
+          problem in `message` and `errors: null` (not under `errors.importFile`). Row problems have
+          `message` `Validation Failed. Nothing was saved.`
+        - Sales returns are not imported.
+
         Required permission: the menu's permission, `module:<module>.menu:<menu>.permission:create`
         (e.g. `module:customer-manage.menu:customer.permission:create`). `opening-balance` has no
         create permission, so it needs `module:opening.menu:opening-balance.permission:edit`.
@@ -1607,7 +1668,7 @@ paths:
                 menu:
                   type: string
                   maxLength: 255
-                  description: "`customer`, `customer-group`, `supplier`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `product`, `department`, `employee`, `bank`, `account`, `cost-center`, `non-inventory`, `customer-opening`, `inventory-opening` or `opening-balance`."
+                  description: "`customer`, `customer-group`, `supplier`, `supplier-group`, `product-category`, `product-unit`, `product-brand`, `product-type`, `product`, `department`, `employee`, `bank`, `account`, `cost-center`, `non-inventory`, `customer-opening`, `inventory-opening`, `opening-balance` or `sales`."
                   example: customer
                 importFile:
                   type: string
@@ -1765,6 +1826,14 @@ paths:
                     code: 201
                     success: true
                     message: 2 opening balances imported successfully.
+                    data:
+                      imported: 2
+                sales:
+                  summary: "menu sales (`imported` is the number of sales, not rows)"
+                  value:
+                    code: 201
+                    success: true
+                    message: 2 sales imported successfully.
                     data:
                       imported: 2
 
@@ -2266,6 +2335,36 @@ paths:
                       row_5:
                         - The debit or credit must be greater than 0.
                         - The date field is required.
+                headerSales:
+                  summary: "sales: a sheet's first row is not the demo columns (`errors` is null)"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Invalid file format. The Product sheet's first row must be: group id, product name, quantity, unit price, sd amount, rate(%) (see the demo file)."
+                    errors: null
+                rowErrorsSales:
+                  summary: "sales: wrong rows (row numbers are per sheet)"
+                  value:
+                    code: 422
+                    success: false
+                    message: Validation Failed. Nothing was saved.
+                    errors:
+                      row_2:
+                        - The customer "test x" was not found.
+                      row_3:
+                        - The store "test" does not belong to the branch "test 2".
+                        - The quantity must be a number greater than 0.
+                      row_4:
+                        - No sale row with the group id 9 in the Sales sheet.
+                stockSales:
+                  summary: "sales: not enough stock for the whole file"
+                  value:
+                    code: 422
+                    success: false
+                    message: Validation Failed. Nothing was saved.
+                    errors:
+                      stock:
+                        - Not enough stock for product 1, batch 12 (stock 4).
 
         "500":
           description: The file passed validation but saving failed; nothing is saved.
@@ -2296,7 +2395,7 @@ paths:
                     message: Products could not be imported.
                     errors: Server Error
                 saveFailedCustomerOpening:
-                  summary: "customer-opening / inventory-opening / opening-balance: saving failed (the real error is sent only when APP_DEBUG is on)"
+                  summary: "customer-opening / inventory-opening / opening-balance / sales: saving failed (the real error is sent only when APP_DEBUG is on)"
                   value:
                     code: 500
                     success: false
@@ -24717,6 +24816,1333 @@ paths:
                   branch_id:
                     - You do not have access to this branch.
 
+  /sales-quatations:
+    get:
+      tags:
+        - Sales Quotations
+      summary: List sales quotations
+      description: |
+        Paginated list of sales quotations (API version of the web list
+        `admin/sales-transaction-sales-quatation-list`). The path and field names keep the backend's
+        spelling `quatation`.
+
+        - Only the logged-in user's company, dated on or after the **opening date**
+          (general setup `opening_date`) — same rows as the web list.
+        - **Branch limit:** only quotations of the branches the user's roles have a branch access
+          permission for (`module:branch-access.menu:{branch}.permission:view`). Superadmin sees
+          every branch; a user with no branch permission gets an empty list.
+        - `can_edit`: the user has the edit permission and **both** `quatation_status` and
+          `sales_status` are `Pending` (the only case `PUT` accepts).
+        - `can_delete`: the user has the delete permission and **both** statuses are `Pending` (the
+          only case `DELETE` accepts).
+        - `can_show`: the user has the view permission.
+        - `grand_total` is formatted like the web list (general setup `price_decimal_point` and
+          `thousand_separate`).
+        - `sales_status` is `Approved` once a sale has been made from the quotation.
+
+        Required permission: `module:sales-transaction.menu:sales-quotation.permission:view`
+      operationId: listSalesQuatations
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: search
+          in: query
+          description: Partial match on ID, voucher no, quotation date, grand total, note, customer name or branch name.
+          schema:
+            type: string
+          example: SQID
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: customer_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: quatation_status
+          in: query
+          schema:
+            type: string
+            enum: [Approved, Pending, Inactive, Cancel]
+        - name: sales_status
+          in: query
+          description: "`Pending` = no sale made from the quotation yet."
+          schema:
+            type: string
+            enum: [Approved, Pending, Inactive, Cancel]
+        - name: from_date
+          in: query
+          description: "`quatation_date` on or after this date (`Y-m-d`)."
+          schema:
+            type: string
+            format: date
+          example: "2026-12-01"
+        - name: to_date
+          in: query
+          description: "`quatation_date` on or before this date (`Y-m-d`)."
+          schema:
+            type: string
+            format: date
+          example: "2026-12-31"
+        - name: sort_by
+          in: query
+          description: Any other value falls back to `id`.
+          schema:
+            type: string
+            enum: [id, quatation_date, voucher_no, grand_total, quatation_status, sales_status, created_at]
+            default: id
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: per_page
+          in: query
+          description: Rows per page (1–100). Any other value falls back to `10`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+
+      responses:
+        "200":
+          description: Sales quotations
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/SalesQuatationRow"
+                          pagination:
+                            $ref: "#/components/schemas/PaginationMeta"
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - id: 21
+                      voucher_no: SQID00000021
+                      quatation_date: "2026-12-06"
+                      customer:
+                        id: 1
+                        name: test
+                      branch:
+                        id: 1
+                        name: test
+                      bank_id: null
+                      grand_total: "500.0000"
+                      note: null
+                      quatation_status: Pending
+                      sales_status: Pending
+                      can_edit: true
+                      can_delete: true
+                      can_show: true
+                  pagination:
+                    current_page: 1
+                    per_page: 10
+                    total: 1
+                    last_page: 1
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "422":
+          $ref: "#/components/responses/SalesListValidationError"
+
+    post:
+      tags:
+        - Sales Quotations
+      summary: Create sales quotation
+      description: |
+        Creates a sales quotation (API version of the web form
+        `admin/sales-transaction-sales-quatation-create`, saved by
+        `admin/sales-transaction-sales-quatation-store`).
+
+        - **Validation** (`422`, see `SalesQuatationInput`):
+          - `quatation_date` required, `Y-m-d`, on or after the general setup `opening_date` (not
+            checked when it is not set).
+          - `customer_id` required: an `Approved` customer of the company (not deleted).
+          - `branch_id` **required** (the web form does not need it) and one of the user's branch access
+            branches (superadmin: any branch). A quotation without a branch would drop out of every
+            non-superadmin user's list.
+          - At least one product row: `product_id[]` (a product of the company, each product **once**),
+            `quantity[]` (> 0), `unit_price[]` (>= 0), `pack_size[]` and `pack_no[]` optional. Every row
+            array must have one value per product, in the same order.
+          - `discount` optional, 0 or more and not more than the sub total.
+        - `voucher_no` is made automatically (general setup `sales_quatation_prefix` + next number);
+          a `voucher_no` sent is ignored.
+        - `total_price[]` (= `quantity × unit_price`) and `sub_total` (= sum of `total_price`) are
+          calculated by the server; values sent are ignored. `grand_total` = sum of `total_price`
+          (the `discount` is saved but **not** taken off, as on the web). A missing `pack_size` is saved
+          as the row's `quantity`, a missing `pack_no` as `1`.
+        - `quatation_status` and `sales_status` start as `Pending`.
+        - `documents` (optional): only a **path** from `POST /sales-quatations/documents`, the
+          logged-in user's upload from the last 24 hours. A file is **not** accepted (`422`). After the
+          quotation is saved the file is copied to `public/uploads/salesQuatation/{id}/` and set as
+          `documents`.
+        - Everything (quotation, product rows, document) is saved in **one transaction**: if any step
+          fails nothing is saved (`500`).
+        - The response `data` is the same as `GET /sales-quatations/{id}`.
+
+        Required permission: `module:sales-transaction.menu:sales-quotation.permission:create`
+      operationId: createSalesQuatation
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalesQuatationInput"
+            example:
+              quatation_date: "2026-12-06"
+              customer_id: 1
+              branch_id: 1
+              discount: 0
+              note: null
+              product_id: [1]
+              quantity: [10]
+              unit_price: [50]
+              pack_size: [10]
+              pack_no: [1]
+              documents: public/uploads/salesQuatation/tmp/1/9b3e1c52-2f7a-4d0b-9f43-6a1b8f6f2c11.pdf
+
+      responses:
+        "201":
+          description: Sales quotation created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/SalesQuatation"
+              example:
+                code: 201
+                success: true
+                message: Sales quotation created successfully.
+                data: &salesQuatationExample
+                  id: 21
+                  company_id: 1
+                  quatation_date: "2026-12-06"
+                  customer_id: 1
+                  branch_id: 1
+                  account_id: null
+                  bank_id: null
+                  voucher_no: SQID00000021
+                  subtotal: 500
+                  discount: 0
+                  documents: public/uploads/salesQuatation/21/9b3e1c52-2f7a-4d0b-9f43-6a1b8f6f2c11.pdf
+                  grand_total: 500
+                  debit: null
+                  credit: null
+                  note: null
+                  sales_status: Pending
+                  quatation_status: Pending
+                  updated_by: null
+                  created_by: 1
+                  deleted_by: null
+                  approved_by: null
+                  deleted_at: null
+                  created_at: "2026-12-06T10:15:02.000000Z"
+                  updated_at: "2026-12-06T10:15:02.000000Z"
+                  quatation_date_formatted: "2026-12-06"
+                  total_amount: "500.0000"
+                  total_amount_in_word: Five Hundred Only
+                  created_by_name: test
+                  approved_by_name: null
+                  documents_url: http://localhost/storage/uploads/salesQuatation/21/9b3e1c52-2f7a-4d0b-9f43-6a1b8f6f2c11.pdf
+                  can_edit: true
+                  can_approve: true
+                  sales_quatation_details:
+                    - id: 54
+                      sales_quatation_id: 21
+                      branch_id: null
+                      quatation_date: "2026-12-06"
+                      pack_size: 10
+                      pack_no: 1
+                      quantity: 10
+                      unit_price: 50
+                      total_price: 500
+                      company_id: 1
+                      product_id: 1
+                      unit_price_formatted: "50.0000"
+                      amount: "500.0000"
+                      product:
+                        id: 1
+                        code: null
+                        name: test
+                        product_category_id: 7
+                        status: Approved
+                        product_brand_id: 1
+                        company_id: 1
+                  customer:
+                    id: 1
+                    name: test
+                    address: null
+                    phone: "01700000000"
+                    email: null
+                    tax_identification_number: null
+                    contact_person: null
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          $ref: "#/components/responses/SalesQuatationValidationError"
+
+        "500":
+          description: Saving failed; nothing is saved. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Sales quotation could not be saved.
+                errors: Server Error
+
+  /sales-quatations/documents:
+    post:
+      tags:
+        - Sales Quotations
+      summary: Upload sales quotation document
+      description: |
+        Step 1 of the two-step document upload (like the purchases order document). The file is saved
+        in the logged-in user's temporary folder `public/uploads/salesQuatation/tmp/{user_id}/` as
+        `{uuid}.{ext}`, and its `path` is returned. **Nothing is written to the database.**
+
+        - Allowed: `jpg`, `jpeg`, `png`, `webp`, `pdf`, `doc`, `docx`, `xls`, `xlsx`, `csv`; max 5 MB.
+        - The file name's extension is checked. A `jpg` / `jpeg` / `png` / `webp` file must really be an
+          image; it is scaled to fit 500×500 (as the web upload). Any other file is saved as it is.
+
+        Step 2: send the `path` in `documents` to `POST /sales-quatations` or `PUT /sales-quatations/{id}`.
+        The file is then copied to `public/uploads/salesQuatation/{id}/` when the quotation is saved.
+        Temporary files never used are deleted after 24 hours (`uploads:clean-tmp`).
+
+        Required permission: `module:sales-transaction.menu:sales-quotation.permission:create` or
+        `...permission:edit`
+      operationId: uploadSalesQuatationDocument
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [document]
+              properties:
+                document:
+                  type: string
+                  format: binary
+                  description: jpg, jpeg, png, webp, pdf, doc, docx, xls, xlsx or csv; max 5 MB.
+
+      responses:
+        "201":
+          description: Uploaded to the temporary folder.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          path:
+                            type: string
+                            description: Send this in `documents` when saving the quotation (within 24 hours).
+                          url:
+                            type: string
+                            description: Full URL to view / download the file (any file type).
+              example:
+                code: 201
+                success: true
+                message: Document uploaded successfully.
+                data:
+                  path: public/uploads/salesQuatation/tmp/1/9b3e1c52-2f7a-4d0b-9f43-6a1b8f6f2c11.pdf
+                  url: http://localhost/storage/uploads/salesQuatation/tmp/1/9b3e1c52-2f7a-4d0b-9f43-6a1b8f6f2c11.pdf
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          description: "`document` is missing, not one of the allowed types, larger than 5 MB, or named as an image but not an image."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The document is not a valid jpg, png or webp image. "
+                errors:
+                  document:
+                    - The document is not a valid jpg, png or webp image.
+
+  /sales-quatations/{id}:
+    get:
+      tags:
+        - Sales Quotations
+      summary: Get sales quotation
+      description: |
+        One sales quotation with its products (API version of the web page
+        `admin/sales-transaction-sales-quatation-show/{id}`; also the data for the edit form).
+        The data is the same as the web uses (`SalesQuatationService::details()`): every quotation
+        column and `sales_quatation_details` with each product.
+
+        Also what the web show page displays from it:
+
+        - `customer`: the customer details of the page header (name, address, phone, email,
+          tax identification number, contact person).
+        - `quatation_date_formatted` (general setup date format), `sales_quatation_details[].unit_price_formatted`
+          and `.amount` (`unit_price` / `total_price` formatted), `total_amount` (`grand_total`
+          formatted) and `total_amount_in_word` (sum of the rows' `quantity × unit_price` in words).
+        - `created_by_name` / `approved_by_name`: the footer "Prepared By" / "Approved By" (or `null`).
+          `created_by` / `approved_by` stay user IDs.
+        - `documents_url`: full URL of the document (any file type), or `null` when there is none.
+        - `can_edit`: edit permission and **both** `quatation_status` and `sales_status` are `Pending`
+          (the same check `PUT` makes).
+        - `can_approve`: approve permission and `quatation_status` is `Pending` (the web
+          "Approved ?" button).
+
+        An unknown or non-numeric ID, or a quotation of a branch outside the user's branch access,
+        returns `404` (superadmin: every branch).
+
+        Required permission: `module:sales-transaction.menu:sales-quotation.permission:view`
+      operationId: getSalesQuatation
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/SalesQuatationId"
+
+      responses:
+        "200":
+          description: Sales quotation
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/SalesQuatation"
+              example:
+                code: 200
+                success: true
+                message: Detail data
+                data: *salesQuatationExample
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/SalesQuatationNotFound"
+
+    put:
+      tags:
+        - Sales Quotations
+      summary: Update sales quotation
+      description: |
+        Updates a sales quotation (API version of
+        `admin/sales-transaction-sales-quatation-update/{id}`; the form data comes from
+        `GET /sales-quatations/{id}`).
+
+        - Only a quotation whose `quatation_status` **and** `sales_status` are both `Pending`, otherwise
+          `409` (an approved quotation, or one already used by a sale, cannot be changed).
+        - Same fields and validation as create. The quotation's current customer is accepted even if
+          it is no longer `Approved`.
+        - `voucher_no` cannot be changed (a `voucher_no` sent is ignored).
+        - The product rows are replaced by the sent rows; `total_price[]`, `sub_total`, `grand_total`,
+          `subtotal` and `discount` are saved from them. `sales_status` stays `Pending`.
+        - `documents` (only a path, no file — `422`):
+          - not sent, or the quotation's current `documents` — kept;
+          - a new path from `POST /sales-quatations/documents` — replaced;
+          - `null` or empty — removed.
+
+          When the document is replaced or removed the previous file is deleted after the update (only
+          a file in the quotation's own folder `salesQuatation/{id}/`).
+        - Everything is saved in **one transaction**: if any step fails nothing is changed (`500`).
+        - The response `data` is the same as `GET /sales-quatations/{id}`.
+
+        Required permission: `module:sales-transaction.menu:sales-quotation.permission:edit`
+      operationId: updateSalesQuatation
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/SalesQuatationId"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalesQuatationInput"
+            example:
+              quatation_date: "2026-12-06"
+              customer_id: 1
+              branch_id: 1
+              discount: 0
+              note: null
+              product_id: [1]
+              quantity: [12]
+              unit_price: [50]
+              documents: null
+
+      responses:
+        "200":
+          description: Sales quotation updated
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/SalesQuatation"
+              example:
+                code: 200
+                success: true
+                message: Sales quotation updated successfully.
+                data: *salesQuatationExample
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/SalesQuatationNotFound"
+
+        "409":
+          description: "`quatation_status` or `sales_status` is not `Pending`; nothing is changed."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: Only a sales quotation whose quotation status and sales status are both Pending can be updated.
+                errors: null
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          $ref: "#/components/responses/SalesQuatationValidationError"
+
+        "500":
+          description: Saving failed; nothing is changed. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Sales quotation could not be updated.
+                errors: Server Error
+
+    delete:
+      tags:
+        - Sales Quotations
+      summary: Delete sales quotation
+      description: |
+        Deletes a sales quotation and its product rows (soft delete, with the same code as the web
+        `admin/sales-transaction-sales-quatation-delete/{id}`).
+
+        - Only a quotation whose `quatation_status` **and** `sales_status` are both `Pending`, otherwise
+          `409` (the list's `can_delete`).
+        - The quotation's document file is deleted too (only a file in its own folder).
+        - An unknown or non-numeric ID, or a quotation of a branch outside the user's branch access,
+          returns `404`.
+
+        Required permission: `module:sales-transaction.menu:sales-quotation.permission:delete`
+      operationId: deleteSalesQuatation
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/SalesQuatationId"
+
+      responses:
+        "200":
+          description: Deleted (the body's `code` is `204`, as on the web).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Data Deleted
+                data: Deleted Successfully
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/SalesQuatationNotFound"
+
+        "409":
+          description: "`quatation_status` or `sales_status` is not `Pending`; nothing is deleted."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: Only a sales quotation whose quotation status and sales status are both Pending can be deleted.
+                errors: null
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "500":
+          description: Deleting failed; nothing is deleted. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Sales quotation could not be deleted.
+                errors: Server Error
+
+  /sales-quatations/{id}/quatation-status/{status}:
+    patch:
+      tags:
+        - Sales Quotations
+      summary: Change quotation status
+      description: |
+        Sets a quotation's `quatation_status` (API version of
+        `admin/sales-transaction-sales-quatation-approved/{sales_quatation_id}/{status}`, the web show
+        page "Approved ?" button). No request body.
+
+        - `quatation_status` becomes `{status}` and `approved_by` the logged-in user.
+        - `{status}` must be `Approved`, `Inactive`, `Pending` or `Cancel` (`422` otherwise).
+        - `409` when the quotation has been used by a sale (`sales_status` is not `Pending`) or its
+          `quatation_status` is already `{status}`.
+        - The response is the web's `Status Update` body (HTTP 200, `code: 204`, no record data).
+        - An unknown or non-numeric ID, or a quotation of a branch outside the user's branch access,
+          returns `404`.
+
+        Required permission: `module:sales-transaction.menu:sales-quotation.permission:approve`
+      operationId: changeSalesQuatationStatus
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/SalesQuatationId"
+        - name: status
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [Approved, Inactive, Pending, Cancel]
+          example: Approved
+
+      responses:
+        "200":
+          description: Status changed (the body's `code` is `204`, as on the web).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Status Update
+                data: Updata Successfully
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/SalesQuatationNotFound"
+
+        "409":
+          description: The quotation has been used by a sale, or already has this status; nothing is changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                usedBySale:
+                  summary: Used by a sale
+                  value:
+                    code: 409
+                    success: false
+                    message: The quotation status of a sales quotation that has been used by a sale cannot be changed.
+                    errors: null
+                sameStatus:
+                  summary: Already this status
+                  value:
+                    code: 409
+                    success: false
+                    message: The quotation status is already Approved.
+                    errors: null
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          description: "`{status}` is not one of `Approved`, `Inactive`, `Pending`, `Cancel`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected status is invalid. "
+                errors:
+                  status:
+                    - The selected status is invalid.
+
+  /sales:
+    get:
+      tags:
+        - Sales
+      summary: List sales
+      description: |
+        Paginated list of sales invoices (API version of the web list
+        `admin/sales-transaction-sales-list`).
+
+        - Only the logged-in user's company, dated on or after the **opening date**
+          (general setup `opening_date`) — same rows as the web list.
+        - **Branch limit:** only sales of the branches the user's roles have a branch access
+          permission for (`module:branch-access.menu:{branch}.permission:view`). Superadmin sees
+          every branch; a user with no branch permission gets an empty list.
+        - `can_edit` / `can_delete`: the user has the edit / delete permission and `sales_status` is
+          `Pending` (only a `Pending` sale can be deleted). There is no update endpoint yet.
+        - `can_show`: the user has the view permission.
+        - `subtotal`, `total_qty` and `grand_total` are formatted like the web list (general setup
+          `price_decimal_point` and `thousand_separate`); `discount`, `commission`, `paid_amount` and
+          `due_amount` are the stored numbers.
+
+        Required permission: `module:sales-transaction.menu:sales.permission:view`
+      operationId: listSales
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: search
+          in: query
+          description: Partial match on ID, voucher no, sales date, subtotal, grand total, total qty, note, customer name, branch name or store name.
+          schema:
+            type: string
+          example: SLID
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: customer_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: sales_status
+          in: query
+          schema:
+            type: string
+            enum: [Approved, Pending, Inactive, Cancel]
+        - name: challan_status
+          in: query
+          description: Delivery challan status of the sale.
+          schema:
+            type: string
+            enum: [Approved, Pending, Partial Received]
+        - name: from_date
+          in: query
+          description: "`sales_date` on or after this date (`Y-m-d`)."
+          schema:
+            type: string
+            format: date
+          example: "2026-12-01"
+        - name: to_date
+          in: query
+          description: "`sales_date` on or before this date (`Y-m-d`)."
+          schema:
+            type: string
+            format: date
+          example: "2026-12-31"
+        - name: sort_by
+          in: query
+          description: Any other value falls back to `id`.
+          schema:
+            type: string
+            enum: [id, sales_date, voucher_no, subtotal, discount, grand_total, total_qty, paid_amount, due_amount, sales_status, challan_status, created_at]
+            default: id
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: per_page
+          in: query
+          description: Rows per page (1–100). Any other value falls back to `10`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+
+      responses:
+        "200":
+          description: Sales
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/SalesRow"
+                          pagination:
+                            $ref: "#/components/schemas/PaginationMeta"
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - id: 310
+                      sales_date: "2026-12-07"
+                      voucher_no: SLID00000310
+                      customer:
+                        id: 1
+                        name: test
+                      branch:
+                        id: 1
+                        name: test
+                      store:
+                        id: 1
+                        name: test
+                      sr_id: 3
+                      payment_type: Cash
+                      subtotal: "500.0000"
+                      discount: 0
+                      commission: 0
+                      total_qty: "10.0000"
+                      grand_total: "500.0000"
+                      paid_amount: 500
+                      due_amount: 0
+                      challan_status: Approved
+                      sales_status: Approved
+                      can_edit: false
+                      can_delete: false
+                      can_show: true
+                  pagination:
+                    current_page: 1
+                    per_page: 10
+                    total: 1
+                    last_page: 1
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "422":
+          $ref: "#/components/responses/SalesListValidationError"
+
+    post:
+      tags:
+        - Sales
+      summary: Create sale
+      description: |
+        Creates a sales invoice (API version of the web form `admin/sales-transaction-sales-create`,
+        saved by `admin/sales-transaction-sales-store`). The save is the web's own
+        (`SalesService::store()`), so the voucher, customer advance, auto approval and quotation update
+        work exactly as on the web.
+
+        **Checks before saving** (nothing is saved when one fails):
+
+        - **Validation** (`422`, see `SalesInput`). Customer, branch, store, quotations, products and
+          bank must belong to the user's company and not be deleted. `branch_id` is **required** and
+          must be one of the user's branch access branches; `store_id` (optional) must belong to that
+          branch. `sales_date` must be on or after the general setup `opening_date`.
+        - **Payment:** `payment_type` is an `Approved` payment type name.
+          - `Credit`: `paid_amount` not needed.
+          - Any other type: `paid_amount` > 0 and not more than `grand_total`.
+          - `Bank`: also `bank_id` (a posted account under the Bank payment type's ledger),
+            `cheque_number` and `cheque_date` (`Y-m-d`).
+          - Not `Cash` / `Credit` / `Bank`: `account_id[0]` is required, a posted child account of that
+            payment type's ledger (or the ledger itself when it has none).
+        - **Amounts must match the rows** (worked out as the web form does). Each value may differ by
+          one unit of the general setup `price_decimal_point`:
+          - row price = `quantity × unit_price`;
+          - VAT & SD **off**: `total_price[i]` = row price, `sub_total` = sum of `total_price`;
+          - VAT & SD **on** (general setup `is_vat_and_sd`): `supplementary_duty[i]` = price × SD% / 100,
+            `total_vat[i]` = price × VAT% / 100, `total_price[i]` = price + SD + VAT, `sub_total` = sum
+            of the row prices, `total_supplementary_duty` / `grand_total_vat` = the sums;
+          - `grand_total` = sum of `total_price` − `discount`; `discount` not more than the sum of
+            `total_price`.
+        - **Quotations:** every `sales_quatation_id[]` must still have `sales_status` `Pending`,
+          otherwise `409`.
+        - **Stock:** each product's batch must have enough stock for the quantity (rows of the same
+          product and batch are added together), otherwise `422`. The web checks this only in the page.
+          A missing `batch_no` uses the product's batch, as the save does.
+
+        **What the save does:**
+
+        - `voucher_no` is made automatically (general setup `sales_prefix`); a `voucher_no` sent is
+          ignored. `documents` are not accepted here.
+        - `sr_id` is the customer's sales representative; `total_qty` = sum of `quantity`.
+        - `paid_amount` / `due_amount`: a customer advance (negative customer balance) is used first.
+        - **Sales approval `Auto Approval`** (general setup `sales_approval`): the sale is `Approved`
+          at once, with the customer payment, journals and (for `Cash`, `Bank` and other non-`Credit`
+          types) the payment entry. When delivery challan is off, or on with `Auto Approval`, the
+          delivery challan, stock and stock summary are written too and `challan_status` is
+          `Approved`.
+        - Otherwise the sale stays `Pending` (`paid_amount` = the sent amount for non-`Credit` types; a
+          `Bank` sale keeps a temporary pending cheque).
+        - The sent quotations get `sales_status` `Approved`.
+        - Everything is saved in **one transaction** (`500` when it fails; nothing is saved).
+        - The response `data` is the same as `GET /sales/{id}`.
+
+        Required permission: `module:sales-transaction.menu:sales.permission:create`
+      operationId: createSale
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalesInput"
+            examples:
+              cash:
+                summary: Cash sale, VAT & SD off
+                value:
+                  sales_date: "2026-12-07"
+                  customer_id: 1
+                  branch_id: 1
+                  store_id: 1
+                  payment_type: Cash
+                  sales_quatation_id: [21]
+                  product_id: [1]
+                  batch_no: ["12"]
+                  quantity: [10]
+                  unit_price: [50]
+                  total_price: [500]
+                  discount: 0
+                  sub_total: 500
+                  grand_total: 500
+                  paid_amount: 500
+                  note: null
+              bankWithVat:
+                summary: Bank sale, VAT & SD on
+                value:
+                  sales_date: "2026-12-07"
+                  customer_id: 1
+                  branch_id: 1
+                  store_id: 1
+                  payment_type: Bank
+                  bank_id: 45
+                  cheque_number: "CHQ-1001"
+                  cheque_date: "2026-12-10"
+                  product_id: [1]
+                  quantity: [10]
+                  unit_price: [100]
+                  supplementary_duty_percentage: [5]
+                  supplementary_duty: [50]
+                  vat_percentage: [15]
+                  total_vat: [150]
+                  total_price: [1200]
+                  total_supplementary_duty: 50
+                  grand_total_vat: 150
+                  discount: 100
+                  sub_total: 1000
+                  grand_total: 1100
+                  paid_amount: 1100
+
+      responses:
+        "201":
+          description: "Sale created (HTTP 201; the body's `code` is `200` and `message` `Detail data`, as the show)."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Sales"
+              example:
+                code: 200
+                success: true
+                message: Detail data
+                data: &salesExample
+                  id: 310
+                  sales_date: "2026-12-07"
+                  voucher_no: SLID00000310
+                  customer:
+                    id: 1
+                    name: test
+                    address: null
+                  branch:
+                    id: 1
+                    name: test
+                  store:
+                    id: 1
+                    name: test
+                  sr_id: 3
+                  payment_type: Cash
+                  subtotal: "500.0000"
+                  discount: "0.0000"
+                  commission: "0.0000"
+                  commission_return: "0.0000"
+                  total_qty: "10.0000"
+                  total_supplementary_duty: "0.0000"
+                  total_vat: "0.0000"
+                  grand_total: "500.0000"
+                  paid_amount: "500.0000"
+                  due_amount: "0.0000"
+                  note: null
+                  challan_status: Approved
+                  sales_status: Approved
+                  delivery_challan: DCID00000188
+                  created_by: test
+                  updated_by: null
+                  approved_by: test
+                  items:
+                    - id: 702
+                      product:
+                        id: 1
+                        code: null
+                        name: test
+                        brand: test
+                        unit: Pcs
+                      batch: "12"
+                      pack_size: 10
+                      pack_no: 1
+                      quantity: 10
+                      unit_price: "50.0000"
+                      discount: "0.0000"
+                      commission: "0.0000"
+                      supplementary_duty_percentage: null
+                      supplementary_duty: "0.0000"
+                      vat_percentage: null
+                      total_vat: "0.0000"
+                      total_price: "500.0000"
+                  can_edit: false
+                  can_delete: false
+                  can_show: true
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "409":
+          description: A sent quotation is not `Pending` any more (already used by a sale); nothing is saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A sent sales quotation is not pending any more.
+                errors: null
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          description: |
+            A field is wrong, the amounts do not match the rows, or there is not enough stock. Nothing is
+            saved. Unlike most endpoints the validation `message` is only `Validation Failed.` (the
+            field messages are in `errors`); a stock shortage has `errors: null`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                validation:
+                  summary: Field / amount check failed
+                  value:
+                    code: 422
+                    success: false
+                    message: Validation Failed.
+                    errors:
+                      grand_total:
+                        - The grand total must be the sum of total_price - discount (500).
+                bankFields:
+                  summary: Bank payment without cheque details
+                  value:
+                    code: 422
+                    success: false
+                    message: Validation Failed.
+                    errors:
+                      bank_id:
+                        - The bank id field is required when payment type is Bank.
+                      cheque_number:
+                        - The cheque number field is required when payment type is Bank.
+                      cheque_date:
+                        - The cheque date field is required when payment type is Bank.
+                stock:
+                  summary: Not enough stock
+                  value:
+                    code: 422
+                    success: false
+                    message: Not enough stock for product 1, batch 12 (stock 4).
+                    errors: null
+
+        "500":
+          description: Saving failed; nothing is saved. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Sales could not be saved.
+                errors: Server Error
+
+  /sales/{id}:
+    get:
+      tags:
+        - Sales
+      summary: Get sale
+      description: |
+        One sales invoice with its products (API version of the web page
+        `admin/sales-transaction-sales-show/{id}`), from the web's own `SalesService::details()`.
+        Journal entries are not included.
+
+        - Money fields of the invoice and its `items` are formatted like the web (general setup
+          `price_decimal_point` and `thousand_separate`).
+        - `delivery_challan`: the voucher no of the sale's delivery challan, or `null`.
+        - `created_by` / `updated_by` / `approved_by`: the user's **name** (or `null`).
+        - `items[].batch`: the batch name (the batch number when the batch is not found).
+        - `can_edit` / `can_delete`: edit / delete permission and `sales_status` is `Pending`.
+
+        **Errors:** a non-numeric ID returns `422` (body `code` `203`, `Invalid ID`); an unknown ID, a sale
+        of another company or of a branch outside the user's branch access returns `404`.
+
+        Required permission: `module:sales-transaction.menu:sales.permission:view`
+      operationId: getSale
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/SalesId"
+
+      responses:
+        "200":
+          description: Sale
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Sales"
+              example:
+                code: 200
+                success: true
+                message: Detail data
+                data: *salesExample
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/SalesNotFound"
+
+        "422":
+          $ref: "#/components/responses/SalesInvalidId"
+
+    delete:
+      tags:
+        - Sales
+      summary: Delete sale
+      description: |
+        Deletes a sales invoice (API version of `admin/sales-transaction-sales-delete/{id}`, with the
+        web's own `SalesService::destroy()`).
+
+        - Only a sale whose `sales_status` is `Pending`, otherwise `409`.
+        - The sale and its product rows are soft-deleted; its payments, pending cheques, general and
+          ledger entries, stock rows and delivery challans are deleted too (stock summary quantities
+          are given back), all in **one transaction**.
+        - A non-numeric ID returns `422` (body `code` `203`); an unknown ID, a sale of another company
+          or of a branch outside the user's branch access returns `404`.
+        - **Note:** the `409` and `500` bodies are `{ success, message }` only (no `code` / `errors`).
+
+        Required permission: `module:sales-transaction.menu:sales.permission:delete`
+      operationId: deleteSale
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/SalesId"
+
+      responses:
+        "200":
+          description: Deleted (the body's `code` is `204`, as on the web).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Data Deleted
+                data: Deleted Successfully
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/SalesNotFound"
+
+        "409":
+          description: "`sales_status` is not `Pending`; nothing is deleted. No `code` / `errors` in the body."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+              example:
+                success: false
+                message: Only Pending sales can be deleted.
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          $ref: "#/components/responses/SalesInvalidId"
+
+        "500":
+          description: Deleting failed; nothing is deleted. `message` is the error message. No `code` / `errors` in the body.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+              example:
+                success: false
+                message: Sales delete failed.
+
 components:
   securitySchemes:
     sessionCookie:
@@ -25229,6 +26655,28 @@ components:
       schema:
         type: integer
       example: 56
+
+    SalesQuatationId:
+      name: id
+      in: path
+      required: true
+      description: |
+        Sales quotation ID (the `id` of a list row). An unknown or non-numeric ID, or a quotation of a
+        branch outside the user's branch access, returns `404`.
+      schema:
+        type: integer
+      example: 21
+
+    SalesId:
+      name: id
+      in: path
+      required: true
+      description: |
+        Sale ID (the `id` of a list row). A non-numeric ID returns `422`; an unknown ID, or a sale of
+        another company or of a branch outside the user's branch access, returns `404`.
+      schema:
+        type: integer
+      example: 310
 
   requestBodies:
     TmpDocumentUpload:
@@ -30696,6 +32144,556 @@ components:
           description: The company record (page footer).
           additionalProperties: true
 
+    SalesQuatationRow:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 21
+        voucher_no:
+          type: [string, "null"]
+          example: SQID00000021
+        quatation_date:
+          type: [string, "null"]
+          format: date
+          example: "2026-12-06"
+        customer:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        branch:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        bank_id:
+          type: [integer, "null"]
+        grand_total:
+          type: string
+          description: Formatted like the web list.
+          example: "500.0000"
+        note:
+          type: [string, "null"]
+        quatation_status:
+          type: string
+          enum: [Approved, Inactive, Pending, Cancel]
+        sales_status:
+          type: string
+          enum: [Approved, Inactive, Pending, Cancel]
+          description: "`Approved` once a sale has been made from the quotation."
+        can_edit:
+          type: boolean
+        can_delete:
+          type: boolean
+        can_show:
+          type: boolean
+
+    SalesQuatation:
+      type: object
+      description: The web show page data (every quotation column plus the fields below). Also the `data` of create and update.
+      additionalProperties: true
+      properties:
+        id:
+          type: integer
+          example: 21
+        company_id:
+          type: integer
+        quatation_date:
+          type: [string, "null"]
+          format: date
+        customer_id:
+          type: integer
+        branch_id:
+          type: [integer, "null"]
+        voucher_no:
+          type: [string, "null"]
+        subtotal:
+          type: [number, "null"]
+        discount:
+          type: [number, "null"]
+        grand_total:
+          type: [number, "null"]
+          description: Sum of the rows' `total_price` (the discount is not taken off, as on the web).
+        documents:
+          type: [string, "null"]
+          description: Local disk path of the document.
+        note:
+          type: [string, "null"]
+        quatation_status:
+          type: string
+          enum: [Approved, Inactive, Pending, Cancel]
+        sales_status:
+          type: string
+          enum: [Approved, Inactive, Pending, Cancel]
+        created_by:
+          type: [integer, "null"]
+        approved_by:
+          type: [integer, "null"]
+        quatation_date_formatted:
+          type: [string, "null"]
+          description: "`quatation_date` in the general setup date format."
+        total_amount:
+          type: string
+          description: "`grand_total` formatted."
+        total_amount_in_word:
+          type: string
+          description: Sum of the rows' `quantity × unit_price` in words.
+        created_by_name:
+          type: [string, "null"]
+          description: The footer "Prepared By".
+        approved_by_name:
+          type: [string, "null"]
+          description: The footer "Approved By".
+        documents_url:
+          type: [string, "null"]
+        can_edit:
+          type: boolean
+        can_approve:
+          type: boolean
+        sales_quatation_details:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+            properties:
+              id:
+                type: integer
+              sales_quatation_id:
+                type: integer
+              product_id:
+                type: integer
+              pack_size:
+                type: [number, "null"]
+              pack_no:
+                type: [number, "null"]
+              quantity:
+                type: number
+              unit_price:
+                type: number
+              total_price:
+                type: number
+              unit_price_formatted:
+                type: string
+              amount:
+                type: string
+                description: "`total_price` formatted."
+              product:
+                type: [object, "null"]
+                additionalProperties: true
+        customer:
+          type: [object, "null"]
+          description: The page header customer details.
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            address:
+              type: [string, "null"]
+            phone:
+              type: [string, "null"]
+            email:
+              type: [string, "null"]
+            tax_identification_number:
+              type: [string, "null"]
+            contact_person:
+              type: [string, "null"]
+
+    SalesQuatationInput:
+      type: object
+      description: |
+        Create / update body. Send one value per product in every row array, in the same order.
+        `voucher_no`, `total_price[]` and `sub_total` are made by the server (values sent are ignored).
+      required: [quatation_date, customer_id, branch_id, product_id, quantity, unit_price]
+      properties:
+        quatation_date:
+          type: string
+          format: date
+          description: "`Y-m-d`, on or after the general setup `opening_date`."
+          example: "2026-12-06"
+        customer_id:
+          type: integer
+          description: An `Approved` customer of the company (not deleted). On update the quotation's current customer is accepted too.
+          example: 1
+        branch_id:
+          type: integer
+          description: One of the user's branch access branches (superadmin any).
+          example: 1
+        discount:
+          type: [number, "null"]
+          minimum: 0
+          description: Not more than the sub total (sum of `quantity × unit_price`). Saved, but not taken off `grand_total`.
+          example: 0
+        note:
+          type: [string, "null"]
+        documents:
+          type: [string, "null"]
+          description: |
+            A path from `POST /sales-quatations/documents` (the user's upload, within 24 hours). On update
+            also the quotation's current `documents` (kept); `null` / empty removes it; not sent keeps it.
+        product_id:
+          type: array
+          description: At least one; products of the company, each once.
+          items:
+            type: integer
+          example: [1]
+        quantity:
+          type: array
+          description: "> 0."
+          items:
+            type: number
+          example: [10]
+        unit_price:
+          type: array
+          description: ">= 0."
+          items:
+            type: number
+          example: [50]
+        pack_size:
+          type: [array, "null"]
+          description: Optional; a missing value is saved as the row's `quantity`.
+          items:
+            type: [number, "null"]
+        pack_no:
+          type: [array, "null"]
+          description: Optional; a missing value is saved as `1`.
+          items:
+            type: [number, "null"]
+
+    SalesRow:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 310
+        sales_date:
+          type: [string, "null"]
+          format: date
+        voucher_no:
+          type: [string, "null"]
+        customer:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        branch:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        store:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        sr_id:
+          type: [integer, "null"]
+          description: Sales representative (employee) ID.
+        payment_type:
+          type: [string, "null"]
+        subtotal:
+          type: string
+          description: Formatted.
+        discount:
+          type: [number, "null"]
+        commission:
+          type: [number, "null"]
+        total_qty:
+          type: string
+          description: Formatted.
+        grand_total:
+          type: string
+          description: Formatted.
+        paid_amount:
+          type: [number, "null"]
+        due_amount:
+          type: [number, "null"]
+        challan_status:
+          type: string
+          enum: [Approved, Pending, Partial Received]
+        sales_status:
+          type: string
+          enum: [Approved, Inactive, Pending, Cancel]
+        can_edit:
+          type: boolean
+        can_delete:
+          type: boolean
+        can_show:
+          type: boolean
+
+    Sales:
+      type: object
+      description: One invoice (`GET /sales/{id}`, also the `data` of create). Money fields are formatted strings.
+      properties:
+        id:
+          type: integer
+        sales_date:
+          type: [string, "null"]
+          format: date
+        voucher_no:
+          type: [string, "null"]
+        customer:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            address:
+              type: [string, "null"]
+        branch:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        store:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        sr_id:
+          type: [integer, "null"]
+        payment_type:
+          type: [string, "null"]
+        subtotal:
+          type: string
+        discount:
+          type: string
+        commission:
+          type: string
+        commission_return:
+          type: string
+        total_qty:
+          type: string
+        total_supplementary_duty:
+          type: string
+        total_vat:
+          type: string
+        grand_total:
+          type: string
+        paid_amount:
+          type: string
+        due_amount:
+          type: string
+        note:
+          type: [string, "null"]
+        challan_status:
+          type: string
+          enum: [Approved, Pending, Partial Received]
+        sales_status:
+          type: string
+          enum: [Approved, Inactive, Pending, Cancel]
+        delivery_challan:
+          type: [string, "null"]
+          description: Voucher no of the sale's delivery challan.
+        created_by:
+          type: [string, "null"]
+          description: User name.
+        updated_by:
+          type: [string, "null"]
+          description: User name.
+        approved_by:
+          type: [string, "null"]
+          description: User name.
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              product:
+                type: [object, "null"]
+                properties:
+                  id:
+                    type: integer
+                  code:
+                    type: [string, "null"]
+                  name:
+                    type: string
+                  brand:
+                    type: [string, "null"]
+                  unit:
+                    type: [string, "null"]
+              batch:
+                type: [string, "null"]
+                description: Batch name (the batch number when not found).
+              pack_size:
+                type: [number, "null"]
+              pack_no:
+                type: [number, "null"]
+              quantity:
+                type: number
+              unit_price:
+                type: string
+              discount:
+                type: string
+              commission:
+                type: string
+              supplementary_duty_percentage:
+                type: [number, "null"]
+              supplementary_duty:
+                type: string
+              vat_percentage:
+                type: [number, "null"]
+              total_vat:
+                type: string
+              total_price:
+                type: string
+        can_edit:
+          type: boolean
+        can_delete:
+          type: boolean
+        can_show:
+          type: boolean
+
+    SalesInput:
+      type: object
+      description: |
+        Create body. Send one value per product in every row array, in the same order. The amounts are
+        checked against the rows (see `POST /sales`). `voucher_no` is ignored.
+      required: [sales_date, customer_id, branch_id, payment_type, product_id, quantity, unit_price, total_price, sub_total, grand_total]
+      properties:
+        sales_date:
+          type: string
+          format: date
+          description: "`Y-m-d`, on or after the general setup `opening_date`."
+          example: "2026-12-07"
+        customer_id:
+          type: integer
+          description: A customer of the company (not deleted).
+          example: 1
+        branch_id:
+          type: integer
+          description: A branch of the company, one of the user's branch access branches.
+          example: 1
+        store_id:
+          type: [integer, "null"]
+          description: Optional (default store when not sent); must belong to `branch_id`.
+          example: 1
+        payment_type:
+          type: string
+          description: An `Approved` payment type name, e.g. `Cash`, `Credit`, `Bank`.
+          example: Cash
+        bank_id:
+          type: [integer, "null"]
+          description: "`Bank` only (required): a posted chart of account under the Bank payment type's ledger."
+        cheque_number:
+          type: [string, "null"]
+          maxLength: 30
+          description: "`Bank` only (required)."
+        cheque_date:
+          type: [string, "null"]
+          format: date
+          description: "`Bank` only (required), `Y-m-d`."
+        account_id:
+          type: [array, "null"]
+          description: Payment types other than `Cash` / `Credit` / `Bank` need `account_id[0]`, a posted child account of that payment type's ledger.
+          items:
+            type: integer
+        sales_quatation_id:
+          type: [array, "null"]
+          description: Optional quotations of the company with `sales_status` `Pending` (else `409`). They get `sales_status` `Approved`.
+          items:
+            type: integer
+        product_id:
+          type: array
+          description: At least one; products of the company.
+          items:
+            type: integer
+        batch_no:
+          type: [array, "null"]
+          description: Optional batch per row; a missing value uses the product's batch.
+          items:
+            type: [string, "null"]
+        pack_size:
+          type: [array, "null"]
+          items:
+            type: [number, "null"]
+        pack_no:
+          type: [array, "null"]
+          items:
+            type: [number, "null"]
+        quantity:
+          type: array
+          description: "> 0; checked against the batch stock."
+          items:
+            type: number
+        unit_price:
+          type: array
+          description: ">= 0."
+          items:
+            type: number
+        total_price:
+          type: array
+          description: "`quantity × unit_price` (+ SD + VAT when VAT & SD is on)."
+          items:
+            type: number
+        supplementary_duty_percentage:
+          type: array
+          description: Required when VAT & SD is on.
+          items:
+            type: number
+        supplementary_duty:
+          type: array
+          description: Required when VAT & SD is on; price × SD% / 100.
+          items:
+            type: number
+        vat_percentage:
+          type: array
+          description: Required when VAT & SD is on.
+          items:
+            type: number
+        total_vat:
+          type: array
+          description: Required when VAT & SD is on; price × VAT% / 100.
+          items:
+            type: number
+        total_supplementary_duty:
+          type: number
+          description: Required when VAT & SD is on; sum of `supplementary_duty`.
+        grand_total_vat:
+          type: number
+          description: Required when VAT & SD is on; sum of `total_vat`.
+        total_commission:
+          type: [array, "null"]
+          description: Optional commission per row (>= 0).
+          items:
+            type: [number, "null"]
+        grand_total_commission:
+          type: [number, "null"]
+          minimum: 0
+          description: Saved as the sale's `commission`.
+        discount:
+          type: [number, "null"]
+          minimum: 0
+        sub_total:
+          type: number
+          description: Sum of the row prices (VAT & SD off - sum of `total_price`).
+        grand_total:
+          type: number
+          description: Sum of `total_price` − `discount`.
+        paid_amount:
+          type: [number, "null"]
+          description: Required and > 0 unless `payment_type` is `Credit`; not more than `grand_total`.
+        note:
+          type: [string, "null"]
+
   responses:
     SessionUnavailable:
       description: No session for this origin. The origin is missing from `SANCTUM_STATEFUL_DOMAINS`.
@@ -33696,3 +35694,106 @@ components:
             success: false
             message: Purchases MRR could not be saved.
             errors: "SQLSTATE[...]"
+
+    SalesListValidationError:
+      description: A filter has a wrong value (dates must be `Y-m-d`; statuses must be one of the listed values).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ValidationErrorEnvelope"
+          example:
+            code: 422
+            success: false
+            message: "Validation Failed. The from date does not match the format Y-m-d. "
+            errors:
+              from_date:
+                - The from date does not match the format Y-m-d.
+
+    SalesQuatationNotFound:
+      description: No quotation with this ID, a non-numeric ID, or a quotation of a branch outside the user's branch access.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 404
+            success: false
+            message: Not Found
+            errors: Data Not Found
+
+    SalesQuatationValidationError:
+      description: A field is missing or wrong (see `SalesQuatationInput`); nothing is saved.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ValidationErrorEnvelope"
+          examples:
+            openingDate:
+              summary: Date before the opening date
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The quatation date must be on or after the opening date (2024-01-01). "
+                errors:
+                  quatation_date:
+                    - The quatation date must be on or after the opening date (2024-01-01).
+            branch:
+              summary: Branch outside the user's branch access
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. You do not have access to this branch. "
+                errors:
+                  branch_id:
+                    - You do not have access to this branch.
+            duplicateProduct:
+              summary: The same product twice
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. A product can be added only once. "
+                errors:
+                  product_id.1:
+                    - A product can be added only once.
+            discount:
+              summary: Discount more than the sub total
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The discount may not be greater than the sub total (500). "
+                errors:
+                  discount:
+                    - The discount may not be greater than the sub total (500).
+            documents:
+              summary: documents is not an upload path
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The documents must be a path from POST /sales-quatations/documents (uploaded within 24 hours). "
+                errors:
+                  documents:
+                    - The documents must be a path from POST /sales-quatations/documents (uploaded within 24 hours).
+
+    SalesNotFound:
+      description: No sale with this ID, or a sale of another company or of a branch outside the user's branch access.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 404
+            success: false
+            message: Not Found
+            errors: Data Not Found
+
+    SalesInvalidId:
+      description: The ID is not numeric (HTTP 422; the body's `code` is `203`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 203
+            success: false
+            message: Invalid ID
+            errors: abc
