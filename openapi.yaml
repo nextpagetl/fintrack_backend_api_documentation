@@ -11358,6 +11358,12 @@ paths:
           schema:
             type: string
           example: Bank
+        - name: status
+          in: query
+          description: Exact match on status (for example `Approved` to list only the active payment types).
+          schema:
+            type: string
+          example: Approved
         - name: per_page
           in: query
           description: Items per page (1–100). Any other value falls back to `10`.
@@ -22549,8 +22555,9 @@ paths:
         `admin/inventory-transaction-purchases-mrr-create`, saved by
         `admin/inventory-transaction-purchases-mrr-store`). Works like the web form:
 
-        - Required: `order_date`, `voucher_no`, `purchases_id` (only checked as present, as on the web).
-          `voucher_no` **is** saved as sent. `store_id` is **required** and must be an existing store
+        - Required: `order_date`, `purchases_id` (only checked as present, as on the web).
+          `voucher_no` is **generated** (general setup `purchases_mrr_prefix` + next number), as for the
+          MRR made on purchase approval; a `voucher_no` sent is ignored. `store_id` is **required** and must be an existing store
           (API only; the web form does not require it). `branch_id` is optional (default when not sent)
           and must be one of the user's branch access branches, otherwise `422`.
         - The product rows are **not** validated, as on the web server. Send one value per product in the
@@ -22590,7 +22597,6 @@ paths:
               $ref: "#/components/schemas/PurchasesMrrInput"
             example:
               order_date: "2026-11-16"
-              voucher_no: PMID00000492
               purchases_id: 445
               branch_id: 1
               store_id: 1
@@ -22869,7 +22875,8 @@ paths:
         form data comes from `GET /purchases-mrrs/{id}`). Same fields and rules as create, and works like
         the web:
 
-        - **No status check.** `voucher_no` is saved as sent.
+        - **No status check.** `voucher_no` cannot be changed: the MRR keeps its own voucher no (a
+          `voucher_no` sent is ignored).
         - **`purchases_id` cannot be changed:** a different purchase gets `409`.
         - **Stock check:** when taking the old received quantity off would make the stock negative (the
           stock was already used), the update gets `409` and nothing is changed.
@@ -22907,7 +22914,6 @@ paths:
               $ref: "#/components/schemas/PurchasesMrrInput"
             example:
               order_date: "2026-10-27"
-              voucher_no: PMID00000488
               purchases_id: 436
               branch_id: 1
               store_id: 1
@@ -31942,11 +31948,11 @@ components:
     PurchasesMrrInput:
       type: object
       description: |
-        Create / update body. `order_date`, `voucher_no` and `purchases_id` are checked (as present), `store_id`
+        Create / update body. `order_date` and `purchases_id` are checked (as present), `store_id`
         is required and must be an existing store (API only), `branch_id` is checked against the user's
         branch access, and `documents`; the product rows are not validated, as on the web server. Send one
         value per product in the same order; a row is saved only when it has an `approved_quantity`.
-      required: [order_date, voucher_no, purchases_id, store_id]
+      required: [order_date, purchases_id, store_id]
       properties:
         order_date:
           type: string
@@ -31955,7 +31961,8 @@ components:
           example: "2026-11-16"
         voucher_no:
           type: string
-          description: Saved as sent.
+          readOnly: true
+          description: Not taken from the body (ignored if sent). Generated on create (`purchases_mrr_prefix`), kept on update.
           example: PMID00000492
         purchases_id:
           type: integer
