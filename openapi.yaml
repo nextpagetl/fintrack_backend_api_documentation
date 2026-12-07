@@ -211,6 +211,8 @@ tags:
     description: Sales invoices (Sales Transaction → Sales)
   - name: Delivery Challans
     description: Delivery challans of approved sales — stock out of the delivered quantity (Sales Transaction → Delivery Challan)
+  - name: Sales Pending Cheques
+    description: Customer cheques waiting to be cleared — list, receipt and Cheque Clear / Cancel (Sales Transaction → Pending Cheque)
 
 paths:
   /csrf-token:
@@ -933,6 +935,7 @@ paths:
         | `purchases-manage` | `inventory-adjustment` | `GET /inventory-adjustments` | `id` (SL), `status` (Adjustment Status), `date` (Adjustment Date), `voucher_no` (Voucher No.), `branch` (Branch), `store` (Store), `adjustment_type` (Adjustment Type), `reason` (Reason), `subtotal` (Subtotal), `total_qty` (Total Quantity), `grand_total` (Total), `note` (Note) |
         | `sales-transaction` | `sales` | `GET /sales` | `id` (Serial), `sales_status` (Sales Status), `challan_status` (Challan Status), `sales_date` (Sales Date), `voucher_no` (Voucher No.), `customer` (Customer), `branch` (Branch), `store` (Store), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `subtotal` (Subtotal), `total_qty` (Total Quantity), `grand_total` (Total), `note` (Note) |
         | `sales-transaction` | `delivery-challan` | `GET /delivery-challans` | `id` (Serial), `receive_status` (Status), `challan_date` (Challan Date), `voucher_no` (Voucher No.), `customer` (Customer), `branch` (Branch), `store` (Store), `delivery_location` (Delivery Location), `total_qty` (Challan Qty), `note` (Note) |
+        | `sales-transaction` | `pending-cheque` | `GET /sales-pending-cheques` | `id` (Serial), `status` (Payment Status), `receive_date` (Receive Date), `cheque_date` (Cheque Date), `voucher_no` (Voucher No.), `customer` (Customer), `bank` (Bank), `cheque_number` (Cheque Number), `payment` (Payment), `note` (Note) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -1019,6 +1022,13 @@ paths:
         `to_date` can be sent too. `customer`, `branch` and `store` are exported as the names;
         `voucher_no` is the challan's own voucher no; `total_qty` is formatted like the list. The `id`
         column's heading is `Serial` (not `SL`).
+
+        **Menu `pending-cheque`:** one row per pending cheque, the same rows as the list (the user's
+        company, status `Pending`, received on or after the opening date, the sale payment in the
+        user's branch access branches). The list's filters `customer_id`, `bank_id`, `from_date` and
+        `to_date` can be sent too. `customer` and `bank` are exported as the names; `voucher_no` is
+        the sale payment's voucher no; `payment` is formatted like the list. The `id` column's heading
+        is `Serial` (not `SL`).
 
         Required permission: `module:<module>.menu:<menu>.permission:view`
         (e.g. `module:customer-manage.menu:customer-group.permission:view`).
@@ -26919,6 +26929,335 @@ paths:
                 message: Delivery challan delete failed.
                 errors: Server Error
 
+  /sales-pending-cheques:
+    get:
+      tags:
+        - Sales Pending Cheques
+      summary: List sales pending cheques
+      description: |
+        Paginated list of customer cheques waiting to be cleared (API version of the web list
+        `admin/sales-transaction-sale-pending-cheque-list`).
+
+        - Only the logged-in user's company, status `Pending`, received on or after the **opening
+          date** (general setup `opening_date`) — same rows as the web list.
+        - **Branch limit:** only cheques whose sale payment is in a branch the user's roles have a
+          branch access permission for (`module:branch-access.menu:{branch}.permission:view`).
+          Superadmin sees every branch; a user with no branch permission gets an empty list.
+        - `voucher_no` is the **sale payment's** voucher no (as the web list shows).
+        - `payment` is formatted like the web list (general setup `price_decimal_point` and
+          `thousand_separate`).
+        - `can_show` / `can_approve`: the user has the view / approve permission.
+        - A pending cheque is made by a cheque payment of a sale or a sale payment; there is no
+          create endpoint.
+
+        Required permission: `module:sales-transaction.menu:pending-cheque.permission:view`
+      operationId: listSalesPendingCheques
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: search
+          in: query
+          description: Partial match on ID, receive / cheque / deposit date, cheque voucher no, cheque number, payment, note, bank name, sale payment voucher no or customer name.
+          schema:
+            type: string
+          example: test
+        - name: customer_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: bank_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: from_date
+          in: query
+          description: "`receive_date` on or after this date (`Y-m-d`)."
+          schema:
+            type: string
+            format: date
+          example: "2026-12-01"
+        - name: to_date
+          in: query
+          description: "`receive_date` on or before this date (`Y-m-d`)."
+          schema:
+            type: string
+            format: date
+          example: "2026-12-31"
+        - name: sort_by
+          in: query
+          description: Any other value falls back to `id`.
+          schema:
+            type: string
+            enum: [id, receive_date, cheque_date, deposit_date, cheque_number, payment, created_at]
+            default: id
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: per_page
+          in: query
+          description: Rows per page (1–100). Any other value falls back to `10`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+
+      responses:
+        "200":
+          description: Sales pending cheques
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/SalesPendingChequeRow"
+                          pagination:
+                            $ref: "#/components/schemas/PaginationMeta"
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - id: 45
+                      voucher_no: SPID00000045
+                      receive_date: "2026-12-07"
+                      cheque_date: "2026-12-10"
+                      deposit_date: "2026-12-10"
+                      customer:
+                        id: 1
+                        name: test
+                      bank:
+                        id: 1
+                        name: test
+                      cheque_number: "123456"
+                      payment: "5,000.0000"
+                      note: Cheque Payment
+                      status: Pending
+                      can_show: true
+                      can_approve: true
+                  pagination:
+                    current_page: 1
+                    per_page: 10
+                    total: 1
+                    last_page: 1
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "422":
+          $ref: "#/components/responses/SalesPendingChequeListValidationError"
+
+  /sales-pending-cheques/{id}:
+    get:
+      tags:
+        - Sales Pending Cheques
+      summary: Get sales pending cheque
+      description: |
+        One cheque as on the web receipt (API version of the web page
+        `admin/sales-transaction-sale-pending-cheque-show/{id}`), from the web's own
+        `SalesPendingChequeService::details()`.
+
+        - Any status is shown (`Pending`, `Approved`, `Cancel` …), as on the web.
+        - `voucher_no` is the sale payment's voucher no; `payment_type` is always `Cheque`.
+        - `payment` is formatted like the web; `amount_in_words` is the web's "Amount Of Taka" text.
+        - `can_approve` follows the web "Cheque Clear" button: status `Pending` and the approve
+          permission.
+
+        **Errors:** a non-numeric ID returns `422` (body `code` `203`, `Invalid ID`); an unknown ID, a
+        cheque of another company, or a cheque whose sale payment is in a branch outside the user's
+        branch access (or that has no sale payment, except for superadmin) returns `404`.
+
+        Required permission: `module:sales-transaction.menu:pending-cheque.permission:view`
+      operationId: getSalesPendingCheque
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/SalesPendingChequeId"
+
+      responses:
+        "200":
+          description: Sales pending cheque
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/SalesPendingCheque"
+              example:
+                code: 200
+                success: true
+                message: Detail data
+                data:
+                  id: 45
+                  voucher_no: SPID00000045
+                  receive_date: "2026-12-07"
+                  cheque_date: "2026-12-10"
+                  deposit_date: "2026-12-10"
+                  customer:
+                    id: 1
+                    name: test
+                    phone: "01700000000"
+                  payment_type: Cheque
+                  bank:
+                    id: 1
+                    name: test
+                  cheque_number: "123456"
+                  payment: "5,000.0000"
+                  amount_in_words: Five Thousand  Taka & Zero Poisa Only
+                  note: Cheque Payment
+                  status: Pending
+                  can_approve: true
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/SalesPendingChequeNotFound"
+
+        "422":
+          $ref: "#/components/responses/SalesPendingChequeInvalidId"
+
+  /sales-pending-cheques/{id}/status:
+    put:
+      tags:
+        - Sales Pending Cheques
+      summary: Clear or cancel sales pending cheque
+      description: |
+        Clears (`Approved`) or cancels (`Cancel`) a pending cheque (API version of
+        `admin/sales-transaction-sale-pending-cheque-approved/{id}/{status}`, the web "Cheque Clear"
+        popup on the show page). The save is the web's own
+        (`SalesPendingChequeService::approvedCheque()`).
+
+        **Body** (as the popup):
+
+        - `status`: `Approved` or `Cancel`.
+        - `account_id`: required when `Approved` — the deposit account; must be one of the general
+          setup `cheque_clearance_accounts` (the popup dropdown).
+        - `date_picker`: required when `Approved` — the deposit (clearing) date, `Y-m-d`, on or after
+          the cheque's `receive_date`. Optional for `Cancel` (today when not sent; not checked
+          against `receive_date`).
+
+        **Checks before saving** (nothing is saved when one fails):
+
+        - A non-numeric ID returns `422` (body `code` `203`); an unknown ID, a cheque of another
+          company or of a branch outside the user's branch access returns `404`.
+        - Validation of the body (`422`).
+        - The cheque must be `Pending` (the web shows the button only then) and must have its sale
+          payment (`422`).
+
+        **What the save does** (in **one transaction**; `500` when it fails, also on a PHP error —
+        the transaction is rolled back and nothing is saved):
+
+        - The cheque's `status` and `deposit_date` are set (`approved_by` is the logged-in user).
+        - The sale payment and its rows get the same status; when `Approved` the sale payment's
+          `account_id` is the deposit account.
+        - **Approved:** the bank journal is written per payment row — deposit account debit, general
+          setup `cheque_in_hand` credit, on `date_picker`.
+        - **Cancel:** the fail journal is written per payment row — general setup
+          `accounts_receivable` debit, `cheque_in_hand` credit.
+        - The response is the web's `Status Update` body (HTTP 200, `code: 204`, no record data).
+
+        Required permission: `module:sales-transaction.menu:pending-cheque.permission:approve`
+      operationId: changeSalesPendingChequeStatus
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/SalesPendingChequeId"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalesPendingChequeStatusInput"
+            examples:
+              approved:
+                summary: Cheque clear
+                value:
+                  status: Approved
+                  account_id: 12
+                  date_picker: "2026-12-10"
+              cancel:
+                summary: Cancel
+                value:
+                  status: Cancel
+
+      responses:
+        "200":
+          description: Status changed (the body's `code` is `204`, as on the web).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Status Update
+                data: Updata Successfully
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/SalesPendingChequeNotFound"
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          $ref: "#/components/responses/SalesPendingChequeStatusValidationError"
+
+        "500":
+          description: Saving failed; nothing is saved. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Pending cheque status could not be updated.
+                errors: Server Error
+
 components:
   securitySchemes:
     sessionCookie:
@@ -27464,6 +27803,18 @@ components:
       schema:
         type: integer
       example: 188
+
+    SalesPendingChequeId:
+      name: id
+      in: path
+      required: true
+      description: |
+        Sales pending cheque ID (the `id` of a list row). A non-numeric ID returns `422`; an unknown
+        ID, or a cheque of another company or whose sale payment is in a branch outside the user's
+        branch access, returns `404`.
+      schema:
+        type: integer
+      example: 45
 
   requestBodies:
     TmpDocumentUpload:
@@ -33484,6 +33835,127 @@ components:
         note:
           type: [string, "null"]
 
+    SalesPendingChequeRow:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 45
+        voucher_no:
+          type: string
+          description: The sale payment's voucher no (empty string when there is none).
+        receive_date:
+          type: [string, "null"]
+          format: date
+        cheque_date:
+          type: [string, "null"]
+          format: date
+        deposit_date:
+          type: [string, "null"]
+          format: date
+        customer:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        bank:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        cheque_number:
+          type: [string, "null"]
+        payment:
+          type: string
+          description: Cheque amount, formatted like the web list.
+          example: "5,000.0000"
+        note:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [Pending]
+        can_show:
+          type: boolean
+        can_approve:
+          type: boolean
+
+    SalesPendingCheque:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 45
+        voucher_no:
+          type: string
+          description: The sale payment's voucher no (empty string when there is none).
+        receive_date:
+          type: [string, "null"]
+          format: date
+        cheque_date:
+          type: [string, "null"]
+          format: date
+        deposit_date:
+          type: [string, "null"]
+          format: date
+        customer:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            phone:
+              type: [string, "null"]
+        payment_type:
+          type: string
+          enum: [Cheque]
+        bank:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        cheque_number:
+          type: [string, "null"]
+        payment:
+          type: string
+          description: Cheque amount, formatted like the web.
+          example: "5,000.0000"
+        amount_in_words:
+          type: string
+          description: The amount in words (the web receipt's "Amount Of Taka").
+          example: Five Thousand  Taka & Zero Poisa Only
+        note:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [Approved, Dishonoured, Pending, Cancel]
+        can_approve:
+          type: boolean
+          description: Status `Pending` and the user has the approve permission.
+
+    SalesPendingChequeStatusInput:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [Approved, Cancel]
+        account_id:
+          type: [integer, "null"]
+          description: Deposit account (chart of account ID). Required when `Approved`; one of the general setup `cheque_clearance_accounts`.
+          example: 12
+        date_picker:
+          type: [string, "null"]
+          format: date
+          description: Deposit (clearing) date. Required when `Approved`, on or after the cheque's `receive_date`. Optional for `Cancel` (today when not sent).
+          example: "2026-12-10"
+
     DeliveryChallanRow:
       type: object
       properties:
@@ -36939,3 +37411,92 @@ components:
             success: false
             message: Invalid ID
             errors: abc
+
+    SalesPendingChequeListValidationError:
+      description: A filter has a wrong value (dates must be `Y-m-d`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ValidationErrorEnvelope"
+          example:
+            code: 422
+            success: false
+            message: "Validation Failed. The from date does not match the format Y-m-d. "
+            errors:
+              from_date:
+                - The from date does not match the format Y-m-d.
+
+    SalesPendingChequeNotFound:
+      description: No pending cheque with this ID, or a cheque of another company or whose sale payment is in a branch outside the user's branch access.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 404
+            success: false
+            message: Not Found
+            errors: Data Not Found
+
+    SalesPendingChequeInvalidId:
+      description: The ID is not numeric (HTTP 422; the body's `code` is `203`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 203
+            success: false
+            message: Invalid ID
+            errors: abc
+
+    SalesPendingChequeStatusValidationError:
+      description: The ID is not numeric (body `code` `203`), a field is wrong, the cheque is not `Pending` or has no sale payment; nothing is saved.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          examples:
+            invalidId:
+              summary: Non-numeric ID
+              value:
+                code: 203
+                success: false
+                message: Invalid ID
+                errors: abc
+            account:
+              summary: Deposit account missing or not a cheque clearance account
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected account id is invalid. "
+                errors:
+                  account_id:
+                    - The selected account id is invalid.
+            depositDate:
+              summary: Deposit date before the receive date
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The deposit date must be on or after the cheque receive date (2026-12-07). "
+                errors:
+                  date_picker:
+                    - The deposit date must be on or after the cheque receive date (2026-12-07).
+            notPending:
+              summary: Cheque already cleared or cancelled
+              value:
+                code: 422
+                success: false
+                message: Only a Pending cheque can be cleared or cancelled.
+                errors:
+                  status:
+                    - Only a Pending cheque can be cleared or cancelled.
+            noSalePayment:
+              summary: Cheque without its sale payment
+              value:
+                code: 422
+                success: false
+                message: The sale payment of this cheque was not found.
+                errors:
+                  id:
+                    - The sale payment of this cheque was not found.
