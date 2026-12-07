@@ -213,6 +213,8 @@ tags:
     description: Delivery challans of approved sales — stock out of the delivered quantity (Sales Transaction → Delivery Challan)
   - name: Sales Pending Cheques
     description: Customer cheques waiting to be cleared — list, receipt and Cheque Clear / Cancel (Sales Transaction → Pending Cheque)
+  - name: Sales Payments
+    description: Customer payments against sales (Sales Transaction → Receive Sales Payment)
 
 paths:
   /csrf-token:
@@ -936,6 +938,7 @@ paths:
         | `sales-transaction` | `sales` | `GET /sales` | `id` (Serial), `sales_status` (Sales Status), `challan_status` (Challan Status), `sales_date` (Sales Date), `voucher_no` (Voucher No.), `customer` (Customer), `branch` (Branch), `store` (Store), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `subtotal` (Subtotal), `total_qty` (Total Quantity), `grand_total` (Total), `note` (Note) |
         | `sales-transaction` | `delivery-challan` | `GET /delivery-challans` | `id` (Serial), `receive_status` (Status), `challan_date` (Challan Date), `voucher_no` (Voucher No.), `customer` (Customer), `branch` (Branch), `store` (Store), `delivery_location` (Delivery Location), `total_qty` (Challan Qty), `note` (Note) |
         | `sales-transaction` | `pending-cheque` | `GET /sales-pending-cheques` | `id` (Serial), `status` (Payment Status), `receive_date` (Receive Date), `cheque_date` (Cheque Date), `voucher_no` (Voucher No.), `customer` (Customer), `bank` (Bank), `cheque_number` (Cheque Number), `payment` (Payment), `note` (Note) |
+        | `sales-transaction` | `receive-sales-payment` | `GET /sales-payments` | `id` (Serial), `status` (Payment Status), `date` (Payment Date), `voucher_no` (Voucher No.), `customer` (Customer), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `branch` (Branch), `credit` (Total Payment) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -27258,6 +27261,690 @@ paths:
                 message: Pending cheque status could not be updated.
                 errors: Server Error
 
+  /sales-payments:
+    get:
+      tags:
+        - Sales Payments
+      summary: List sales payments
+      description: |
+        Paginated list of customer payments (API version of the web list
+        `admin/sales-transaction-sale-payment-list`).
+
+        - Same rows as the web list: the logged-in user's company, `credit` above 0, dated on or after the
+          **opening date** (general setup `opening_date`), and no payment row of form 6, 2, 3, 21 or 23 (payments
+          made by Sales Return, Payment / Receive Voucher, Credit Note and Sales Return Without Reference are
+          handled there, not here).
+        - **Branch limit:** only payments of a branch the user's roles have a branch access permission for
+          (`module:branch-access.menu:{branch}.permission:view`). Superadmin sees every branch.
+        - `credit` (the web "Payment" column) is formatted like the web list (general setup
+          `price_decimal_point` and `thousand_separate`); `date` is `Y-m-d`.
+        - `pending_cheque_id` is set for a cheque payment; open it with `GET /sales-pending-cheques/{id}`.
+        - `can_edit` / `can_delete` / `can_show`: the user has the edit / delete / view permission.
+
+        Required permission: `module:sales-transaction.menu:receive-sales-payment.permission:view`
+      operationId: listSalesPayments
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: search
+          in: query
+          description: Partial match on ID, date, voucher no, payment type, cheque number, cheque date, credit, customer name, branch name or bank name.
+          schema:
+            type: string
+          example: test
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: customer_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: bank_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: payment_type
+          in: query
+          description: Exact payment type, e.g. `Cash` or `Bank`.
+          schema:
+            type: string
+          example: Cash
+        - name: from_date
+          in: query
+          description: "`date` on or after this date (`Y-m-d`)."
+          schema:
+            type: string
+            format: date
+          example: "2026-12-01"
+        - name: to_date
+          in: query
+          description: "`date` on or before this date (`Y-m-d`)."
+          schema:
+            type: string
+            format: date
+          example: "2026-12-31"
+        - name: sort_by
+          in: query
+          description: Any other value falls back to `id`.
+          schema:
+            type: string
+            enum: [id, date, voucher_no, credit, created_at]
+            default: id
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: per_page
+          in: query
+          description: Rows per page (1–100). Any other value falls back to `10`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+
+      responses:
+        "200":
+          description: Sales payments
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/SalesPaymentRow"
+                          pagination:
+                            $ref: "#/components/schemas/PaginationMeta"
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - id: 21689
+                      voucher_no: SAIP00021689
+                      date: "2026-10-28"
+                      customer:
+                        id: 1
+                        name: test
+                      payment_type: Bank
+                      bank:
+                        id: 1
+                        name: test
+                      cheque_number: "1502350"
+                      cheque_date: "2026-11-16"
+                      branch:
+                        id: 1
+                        name: test
+                      credit: "3,500.0000"
+                      status: Pending
+                      pending_cheque_id: 3659
+                      can_edit: true
+                      can_delete: true
+                      can_show: true
+                    - id: 21869
+                      voucher_no: SAIP00021869
+                      date: "2026-11-02"
+                      customer:
+                        id: 2
+                        name: test
+                      payment_type: Cash
+                      bank: null
+                      cheque_number: null
+                      cheque_date: null
+                      branch:
+                        id: 1
+                        name: test
+                      credit: "150.0000"
+                      status: Approved
+                      pending_cheque_id: null
+                      can_edit: true
+                      can_delete: true
+                      can_show: true
+                  pagination:
+                    current_page: 1
+                    per_page: 10
+                    total: 2
+                    last_page: 1
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "422":
+          $ref: "#/components/responses/SalesPaymentListValidationError"
+
+    post:
+      tags:
+        - Sales Payments
+      summary: Create sales payment
+      description: |
+        Saves a customer payment (API version of the web form `admin/sales-transaction-sale-payment-create`,
+        saved by `admin/sales-transaction-sale-payment-store`). Saving uses the existing web code unchanged
+        (`SalesPaymentService::store()`), so it works like the web:
+
+        - Send each paid voucher's `voucher_id` / `form_id` in `sale_voucher_id[]` / `sale_form_id[]` and the
+          amount paid now in `credit[]` (same order). Rows with an empty or `0` `credit` are skipped.
+          `form_id` is `5` for a sale, `17` for a POS sale, `19` for a customer opening.
+        - The voucher no is generated (a sent `voucher_no` is not used).
+        - The payment's `credit` is `credit_total`, or the sum of `credit[]` when `credit_total` is not sent.
+          A `credit_total` above the sum saves the rest as an advance row (`form_id` 8). With no voucher rows the
+          whole `credit_total` is an advance.
+        - For each paid row: a payment detail row, the sale's (or POS sale's) `paid_amount` / `due_amount`, and
+          the journal — debit the general setup `default_cash_in_hand` for `Cash`, `cheque_in_hand` for `Bank`,
+          `account_id` for any other type; credit `accounts_receivable`.
+        - **Cash** (and other types): the payment is `Approved`. **Bank:** a pending cheque is made (see
+          `GET /sales-pending-cheques/{id}`) and the payment and its rows are `Pending` until the cheque is
+          cleared with `PUT /sales-pending-cheques/{id}/status`.
+        - Everything is saved in **one transaction**; when it fails (also on a PHP error) nothing is saved and
+          the API returns `500`.
+
+        **Checks before saving (API only — the web checks these only in the browser or not at all);** nothing is
+        saved when one fails (`422`):
+
+        - The body rules of `SalesPaymentInput` (date format and opening date, customer, payment type and its
+          account, bank and cheque for `Bank`, branch access, no negative amounts).
+        - The payment amount (as saved, see above) must be above 0.
+        - `credit_total`, when sent with voucher rows, can't be less than the sum of `credit[]`.
+        - Each row's `credit` can't be more than that voucher's due after returns (the customer's advance
+          balance already taken off the oldest dues, as the web form shows them).
+
+        Required permission: `module:sales-transaction.menu:receive-sales-payment.permission:create`
+      operationId: createSalesPayment
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalesPaymentInput"
+            examples:
+              cash:
+                summary: Cash, against a sale
+                value:
+                  date: "2026-12-07"
+                  customer_id: 1
+                  branch_id: 1
+                  payment_type: Cash
+                  sale_voucher_id: [10855]
+                  sale_form_id: [5]
+                  credit: [100]
+              cashWithAdvance:
+                summary: Cash, 100 against a sale and 50 advance
+                value:
+                  date: "2026-12-07"
+                  customer_id: 1
+                  branch_id: 1
+                  payment_type: Cash
+                  credit_total: 150
+                  sale_voucher_id: [10855]
+                  sale_form_id: [5]
+                  credit: [100]
+              bank:
+                summary: Bank cheque (pending until cleared)
+                value:
+                  date: "2026-12-07"
+                  customer_id: 1
+                  branch_id: 1
+                  payment_type: Bank
+                  bank_id: 1
+                  cheque_number: "1502350"
+                  cheque_date: "2026-12-10"
+                  sale_voucher_id: [10855]
+                  sale_form_id: [5]
+                  credit: [100]
+              otherType:
+                summary: Other payment type (account required)
+                value:
+                  date: "2026-12-07"
+                  customer_id: 1
+                  branch_id: 1
+                  payment_type: Mobile Banking
+                  account_id: 58
+                  sale_voucher_id: [10855]
+                  sale_form_id: [5]
+                  credit: [100]
+              advance:
+                summary: Advance (no vouchers)
+                value:
+                  date: "2026-12-07"
+                  customer_id: 1
+                  branch_id: 1
+                  payment_type: Cash
+                  credit_total: 50
+
+      responses:
+        "201":
+          description: Sales payment created (`SalesPaymentService::details()` of the new payment).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/SalesPayment"
+              example:
+                code: 201
+                success: true
+                message: Sales payment created successfully.
+                data:
+                  id: 21991
+                  company_id: 1
+                  voucher_no: SAIP00021895
+                  branch_id: 1
+                  customer_id: 1
+                  date: "2026-12-07"
+                  payment_type: Cash
+                  cheque_number: null
+                  cheque_id: null
+                  cheque_date: null
+                  account_id: null
+                  bank_id: null
+                  credit: "150.000000"
+                  note: Cash sale payment
+                  user_note: null
+                  status: Approved
+                  sale_payment_details:
+                    - id: 29899
+                      voucher_id: 10855
+                      sale_payment_id: 21991
+                      form_id: 5
+                      credit: "100.000000"
+                      status: Approved
+                    - id: 29900
+                      voucher_id: 21991
+                      sale_payment_id: 21991
+                      form_id: 8
+                      credit: "50.000000"
+                      status: Approved
+                  customer:
+                    id: 1
+                    name: test
+                  branch:
+                    id: 1
+                    name: test
+                  pending_cheque: null
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          $ref: "#/components/responses/SalesPaymentValidationError"
+
+        "500":
+          description: Saving failed; nothing is saved (the transaction is rolled back). `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Sales payment could not be saved.
+                errors: Server Error
+
+  /sales-payments/{id}:
+    get:
+      tags:
+        - Sales Payments
+      summary: Get sales payment
+      description: |
+        One customer payment — the web "Payment Receipt" (`admin/sales-transaction-sale-payment-show/{id}`).
+
+        - `details`: the existing `SalesPaymentService::details()` unchanged — every payment column,
+          `sale_payment_details` (how the payment is split over the vouchers, each with its `sale`),
+          `customer`, `branch` and `pending_cheque`. Also the data for `PUT`.
+        - What the page works out, with the same helpers: `date_formatted` (the page's "Date"),
+          `amount_in_word` ("Amount Of Taka"), `paid_by` (`Cash` for payment type Cash, otherwise `Bank`),
+          `payment_date` (`cheque_date`, or `date`), `purpose_voucher_no` ("For the purpose of" — the sale's
+          voucher no) and `credit_formatted` ("Taka").
+        - `pending_cheque_id` and `can_approve` follow the page's "Cheque Clear" button: the payment and its
+          pending cheque are `Pending` and the user has
+          `module:sales-transaction.menu:pending-cheque.permission:approve`. Clear it with
+          `PUT /sales-pending-cheques/{pending_cheque_id}/status`.
+        - `company_info`: the company record (page header).
+
+        Only payments the list shows can be opened (see `SalesPaymentId`); any other returns `404`.
+
+        Required permission: `module:sales-transaction.menu:receive-sales-payment.permission:view`
+      operationId: getSalesPayment
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/SalesPaymentId"
+
+      responses:
+        "200":
+          description: Sales payment
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          details:
+                            allOf:
+                              - $ref: "#/components/schemas/SalesPayment"
+                              - type: object
+                                properties:
+                                  date_formatted:
+                                    type: string
+                                    description: "`date` in the general setup date format (the page's \"Date\")."
+                                  amount_in_word:
+                                    type: string
+                                  paid_by:
+                                    type: string
+                                    enum: [Cash, Bank]
+                                  payment_date:
+                                    type: string
+                                    description: "`cheque_date`, or `date`, in the general setup date format."
+                                  purpose_voucher_no:
+                                    type: string
+                                    description: The sale's voucher no (the page's "For the purpose of"); empty when none.
+                                  credit_formatted:
+                                    type: string
+                                  pending_cheque_id:
+                                    type: [integer, "null"]
+                                  can_approve:
+                                    type: boolean
+                                  sale:
+                                    type: [object, "null"]
+                                    additionalProperties: true
+                                    description: The full sale record behind `purpose_voucher_no`.
+                          company_info:
+                            type: object
+                            additionalProperties: true
+              example:
+                code: 200
+                success: true
+                message: Detail data
+                data:
+                  details:
+                    id: 21689
+                    company_id: 1
+                    voucher_no: SAIP00021689
+                    branch_id: 1
+                    customer_id: 1
+                    date: "2026-10-28"
+                    documents: null
+                    collection_type: null
+                    payment_type: Bank
+                    cheque_number: "1502350"
+                    cheque_id: 3659
+                    cheque_date: "2026-11-16"
+                    account_id: null
+                    bank_id: 1
+                    debit: "0.000000"
+                    credit: "3500.000000"
+                    note: Cheque sale payment
+                    user_note: null
+                    status: Pending
+                    date_formatted: "2026-10-28"
+                    amount_in_word: Three Thousand Five Hundred Taka & Zero Poisa Only
+                    paid_by: Bank
+                    payment_date: "2026-11-16"
+                    purpose_voucher_no: SAID00010116
+                    credit_formatted: "3,500.0000"
+                    pending_cheque_id: 3659
+                    can_approve: true
+                    sale_payment_details:
+                      - id: 29523
+                        voucher_id: 10116
+                        sale_payment_id: 21689
+                        form_id: 5
+                        credit: "491.400000"
+                        status: Pending
+                        sale:
+                          id: 10116
+                          voucher_no: SAID00010116
+                    customer:
+                      id: 1
+                      name: test
+                    branch:
+                      id: 1
+                      name: test
+                    pending_cheque:
+                      id: 3659
+                      status: Pending
+                  company_info:
+                    id: 1
+                    name: test
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/SalesPaymentNotFound"
+
+    put:
+      tags:
+        - Sales Payments
+      summary: Update sales payment
+      description: |
+        Updates a customer payment (API version of the web form `admin/sales-transaction-sale-payment-edit/{id}`,
+        saved by `admin/sales-transaction-sale-payment-update/{id}`). Body, checks and results are as
+        `POST /sales-payments`; the payment's own saved amounts are counted back into each voucher's due for
+        the over-payment check. Use `GET /sales-payments/{id}` (`details.sale_payment_details`) to fill the
+        form. **No status check** (as on the web).
+
+        Saving uses the existing `SalesPaymentService::update()` unchanged, in **one transaction**:
+
+        - `cleanUp()` removes the payment's pending cheque, journals and detail rows and takes its old
+          amounts off the sales' `paid_amount` / `due_amount`.
+        - The same payment row is then written again as in create (the voucher no is kept). A Bank payment
+          gets a new pending cheque and is `Pending` again.
+        - When it fails (also on a PHP error) nothing is changed and the API returns `500`.
+
+        Only payments the list shows can be updated (see `SalesPaymentId`); any other returns `404`.
+
+        Required permission: `module:sales-transaction.menu:receive-sales-payment.permission:edit`
+      operationId: updateSalesPayment
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/SalesPaymentId"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalesPaymentInput"
+            example:
+              date: "2026-12-07"
+              customer_id: 1
+              branch_id: 1
+              payment_type: Cash
+              user_note: test
+              sale_voucher_id: [10855]
+              sale_form_id: [5]
+              credit: [190]
+
+      responses:
+        "200":
+          description: Sales payment updated (`SalesPaymentService::details()`).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/SalesPayment"
+              example:
+                code: 200
+                success: true
+                message: Sales payment updated successfully.
+                data:
+                  id: 21993
+                  company_id: 1
+                  voucher_no: SAIP00021895
+                  branch_id: 1
+                  customer_id: 1
+                  date: "2026-12-07"
+                  payment_type: Cash
+                  credit: "190.000000"
+                  note: Cash sale payment
+                  user_note: test
+                  status: Approved
+                  sale_payment_details:
+                    - id: 29902
+                      voucher_id: 10855
+                      sale_payment_id: 21993
+                      form_id: 5
+                      credit: "190.000000"
+                      status: Approved
+                  customer:
+                    id: 1
+                    name: test
+                  branch:
+                    id: 1
+                    name: test
+                  pending_cheque: null
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/SalesPaymentNotFound"
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          $ref: "#/components/responses/SalesPaymentValidationError"
+
+        "500":
+          description: Saving failed; nothing is changed (the transaction is rolled back). `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Sales payment could not be updated.
+                errors: Server Error
+
+    delete:
+      tags:
+        - Sales Payments
+      summary: Delete sales payment
+      description: |
+        Deletes a customer payment with the existing service code (`SalesPaymentService::destroy()`, as the web
+        `admin/sales-transaction-sale-payment-delete/{id}`), in **one transaction**. **No status check.**
+
+        - The payment's pending cheque, journals (general and general ledger), detail rows and the payment are
+          soft-deleted, and its amounts are taken off the sales' `paid_amount` / `due_amount`.
+        - `200` with `code: 204` "Data Deleted" — deleted.
+        - `422` "Invalid ID": the ID is not numeric.
+        - `404` "Not Found": no payment with this ID, a payment outside the user's branch access, or a payment
+          the list does not show (see `SalesPaymentId`).
+        - `500`: the delete failed; nothing is deleted (the transaction is rolled back).
+
+        Required permission: `module:sales-transaction.menu:receive-sales-payment.permission:delete`
+      operationId: deleteSalesPayment
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/SalesPaymentId"
+
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Data Deleted
+                data: Deleted Successfully
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/SalesPaymentNotFound"
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          $ref: "#/components/responses/SalesPaymentInvalidId"
+
+        "500":
+          description: The delete failed; nothing is deleted. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Sales payment could not be deleted.
+                errors: Server Error
+
 components:
   securitySchemes:
     sessionCookie:
@@ -27815,6 +28502,20 @@ components:
       schema:
         type: integer
       example: 45
+    SalesPaymentId:
+      name: id
+      in: path
+      required: true
+      description: |
+        Sales payment ID (the `id` of a list row). Only payments the list shows can be used: `404` for an
+        unknown ID, a payment of another company or of a branch outside the user's branch access, `credit`
+        not above 0 (sales invoice "Debit" rows, opening balances), dated before the opening date, or with a
+        payment row of form 6, 2, 3, 21 or 23 (made by Sales Return, Payment / Receive Voucher, Credit Note or
+        Sales Return Without Reference). A non-numeric ID returns `404` for `GET` / `PUT` and `422`
+        ("Invalid ID") for `DELETE`.
+      schema:
+        type: integer
+      example: 21689
 
   requestBodies:
     TmpDocumentUpload:
@@ -33939,6 +34640,272 @@ components:
           type: boolean
           description: Status `Pending` and the user has the approve permission.
 
+    SalesPaymentRow:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 21689
+        voucher_no:
+          type: [string, "null"]
+          example: SAIP00021689
+        date:
+          type: [string, "null"]
+          format: date
+          example: "2026-10-28"
+        customer:
+          $ref: "#/components/schemas/NamedRef"
+        payment_type:
+          type: [string, "null"]
+          example: Bank
+        bank:
+          $ref: "#/components/schemas/NamedRef"
+          description: The bank (`banks` table, `bank_name`), or `null`.
+        cheque_number:
+          type: [string, "null"]
+          example: "1502350"
+        cheque_date:
+          type: [string, "null"]
+          example: "2026-11-16"
+        branch:
+          $ref: "#/components/schemas/NamedRef"
+        credit:
+          type: string
+          description: The paid amount (the web list "Payment" column), formatted like the web list.
+          example: "3,500.0000"
+        status:
+          type: string
+          example: Pending
+        pending_cheque_id:
+          type: [integer, "null"]
+          description: The payment's pending cheque (`GET /sales-pending-cheques/{id}`), or `null`.
+          example: 3659
+        can_edit:
+          type: boolean
+          description: Edit permission.
+          example: true
+        can_delete:
+          type: boolean
+          description: Delete permission.
+          example: true
+        can_show:
+          type: boolean
+          description: View permission.
+          example: true
+
+    SalesPayment:
+      type: object
+      description: |
+        `SalesPaymentService::details()` — every payment column plus `sale_payment_details` (each with its
+        `sale`), `customer`, `branch` and `pending_cheque` (full records, as the web page gets them).
+      additionalProperties: true
+      properties:
+        id:
+          type: integer
+          example: 21689
+        company_id:
+          type: integer
+          example: 1
+        voucher_no:
+          type: [string, "null"]
+          example: SAIP00021689
+        branch_id:
+          type: [integer, "null"]
+          example: 1
+        customer_id:
+          type: [integer, "null"]
+          example: 1
+        date:
+          type: [string, "null"]
+          format: date
+          example: "2026-10-28"
+        documents:
+          type: [string, "null"]
+          description: Never set by the existing code.
+        collection_type:
+          type: [string, "null"]
+        payment_type:
+          type: [string, "null"]
+          example: Bank
+        cheque_number:
+          type: [string, "null"]
+          example: "1502350"
+        cheque_id:
+          type: [integer, "null"]
+          description: Pending cheque ID (Bank payments).
+          example: 3659
+        cheque_date:
+          type: [string, "null"]
+          example: "2026-11-16"
+        account_id:
+          type: [integer, "null"]
+          description: Journal account for payment types other than Cash and Bank (and the deposit account once a cheque is cleared).
+        bank_id:
+          type: [integer, "null"]
+          example: 1
+        debit:
+          $ref: "#/components/schemas/Decimal"
+        credit:
+          $ref: "#/components/schemas/Decimal"
+        note:
+          type: [string, "null"]
+          example: Cheque sale payment
+        user_note:
+          type: [string, "null"]
+        status:
+          type: string
+          description: "`Approved`, or `Pending` for a Bank payment until its cheque is cleared (`Cancel` when the cheque is cancelled)."
+          example: Pending
+        updated_by:
+          type: [integer, "null"]
+        created_by:
+          type: [integer, "null"]
+        deleted_by:
+          type: [integer, "null"]
+        deleted_at:
+          type: [string, "null"]
+        created_at:
+          type: [string, "null"]
+          format: date-time
+        updated_at:
+          type: [string, "null"]
+          format: date-time
+        sale_payment_details:
+          type: array
+          description: |
+            How the payment is split over the customer's vouchers. `voucher_id` is the sale ID for `form_id` 5,
+            the POS sale ID for 17, the payment's own ID for 8 (advance). These rows give `sale_voucher_id[]`,
+            `sale_form_id[]` and `credit[]` for `PUT /sales-payments/{id}`.
+          items:
+            type: object
+            additionalProperties: true
+            properties:
+              id:
+                type: integer
+                example: 29523
+              voucher_id:
+                type: [integer, "null"]
+                example: 10116
+              sale_payment_id:
+                type: integer
+                example: 21689
+              form_id:
+                type: integer
+                example: 5
+              credit:
+                $ref: "#/components/schemas/Decimal"
+              status:
+                type: string
+                example: Pending
+              sale:
+                type: [object, "null"]
+                additionalProperties: true
+                description: The full sales record whose ID is `voucher_id` (meaningful for `form_id` 5), or `null`.
+        customer:
+          type: [object, "null"]
+          additionalProperties: true
+          description: The full customer record.
+        branch:
+          type: [object, "null"]
+          additionalProperties: true
+          description: The full branch record.
+        pending_cheque:
+          type: [object, "null"]
+          additionalProperties: true
+          description: The full pending cheque record (Bank payments), else `null`.
+
+    SalesPaymentInput:
+      type: object
+      description: |
+        Create / update body. Web form rules plus API checks (nothing is saved when one fails, `422`):
+        `date` (`Y-m-d`, on or after the general setup `opening_date`), `customer_id` (must exist) and
+        `payment_type` are required; `branch_id` must be one of the user's branch access branches; amounts
+        can't be negative.
+      required: [date, customer_id, payment_type]
+      properties:
+        date:
+          type: string
+          format: date
+          description: "`Y-m-d`, on or after the general setup `opening_date` (the list shows only payments from then)."
+          example: "2026-12-07"
+        customer_id:
+          type: integer
+          example: 1
+        payment_type:
+          type: string
+          description: |
+            One of the web dropdown's payment types (`Cash`, `Bank` and the other payment types of
+            `GET /pay-head-configs`, not `Credit`). The journal's debit account is the general setup
+            `default_cash_in_hand` for `Cash`, `cheque_in_hand` for `Bank`, `account_id` for any other type.
+          example: Cash
+        account_id:
+          type: [integer, "null"]
+          description: |
+            Required for payment types other than `Cash` and `Bank`: one of that payment type's ledger accounts
+            (as the web "Account Head" dropdown), otherwise `422` "The selected account does not belong to this
+            payment type.". Not used for `Cash` / `Bank`.
+          example: 58
+        bank_id:
+          type: [integer, "null"]
+          description: Required for `Bank`. An `Approved` bank of the company (`banks` table, `GET /bank-accounts`).
+          example: 1
+        cheque_number:
+          type: [string, "null"]
+          maxLength: 25
+          description: Required for `Bank`.
+          example: "1502350"
+        cheque_date:
+          type: [string, "null"]
+          format: date
+          description: Required for `Bank`, `Y-m-d`.
+          example: "2026-12-10"
+        deposit_date:
+          type: [string, "null"]
+          format: date
+          description: Optional, `Y-m-d` — saved on the pending cheque of a Bank payment.
+        branch_id:
+          type: [integer, "null"]
+          description: Must be one of the user's branch access branches.
+          example: 1
+        sr_id:
+          type: [integer, "null"]
+          description: Accepted (web form field) but not saved.
+        user_note:
+          type: [string, "null"]
+          example: test
+        voucher_no:
+          type: [string, "null"]
+          description: Accepted but not used — the voucher no is always generated.
+        credit_total:
+          type: [number, "null"]
+          minimum: 0
+          description: |
+            The payment amount (the web "Payment Now Total"). With voucher rows it can't be less than the sum of
+            `credit[]`; above the sum, the rest is an advance (`form_id` 8). With no voucher rows the whole amount
+            is an advance. When not sent, the sum of `credit[]` is used. The payment amount must be above 0.
+          example: 150
+        sale_voucher_id:
+          type: array
+          description: "`voucher_id` of each paid voucher (a sale ID for `form_id` 5)."
+          items:
+            type: integer
+          example: [10855]
+        sale_form_id:
+          type: array
+          description: "`form_id` of each row, same order (`5` sale, `17` POS sale, `19` customer opening)."
+          items:
+            type: integer
+          example: [5]
+        credit:
+          type: array
+          description: |
+            Amount paid now for each row, same order (`0` or more). Rows with an empty or `0` value are skipped.
+            A row can't be more than that voucher's due after returns.
+          items:
+            type: [number, "null"]
+            minimum: 0
+          example: [100]
+
     SalesPendingChequeStatusInput:
       type: object
       required: [status]
@@ -37500,3 +38467,101 @@ components:
                 errors:
                   id:
                     - The sale payment of this cheque was not found.
+
+    SalesPaymentListValidationError:
+      description: A filter has a wrong value (dates must be `Y-m-d`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ValidationErrorEnvelope"
+          example:
+            code: 422
+            success: false
+            message: "Validation Failed. The from date does not match the format Y-m-d. "
+            errors:
+              from_date:
+                - The from date does not match the format Y-m-d.
+
+    SalesPaymentNotFound:
+      description: No payment with this ID, a payment of another company or of a branch outside the user's branch access, or a payment the list does not show (see `SalesPaymentId`). For `GET` / `PUT` also a non-numeric ID.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 404
+            success: false
+            message: Not Found
+            errors: Data Not Found
+
+    SalesPaymentInvalidId:
+      description: The ID is not numeric (HTTP 422; the body's `code` is `203`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 203
+            success: false
+            message: Invalid ID
+            errors: abc
+
+    SalesPaymentValidationError:
+      description: A body rule or an API check failed (see `POST /sales-payments`); nothing is saved.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          examples:
+            required:
+              summary: Required field missing
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The bank id field is required when payment type is Bank. "
+                errors:
+                  bank_id:
+                    - The bank id field is required when payment type is Bank.
+            openingDate:
+              summary: Date before the opening date
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The payment date must be on or after the opening date (2024-12-31). "
+                errors:
+                  date:
+                    - The payment date must be on or after the opening date (2024-12-31).
+            account:
+              summary: Account not of the payment type
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected account does not belong to this payment type. "
+                errors:
+                  account_id:
+                    - The selected account does not belong to this payment type.
+            noAmount:
+              summary: No payment amount
+              value:
+                code: 422
+                success: false
+                message: Validation Failed. The payment amount must be greater than 0.
+                errors:
+                  credit_total:
+                    - The payment amount must be greater than 0.
+            totalBelowRows:
+              summary: credit_total less than the rows
+              value:
+                code: 422
+                success: false
+                message: Validation Failed. The total payment can't be less than the sum of the voucher payments (100).
+                errors:
+                  credit_total:
+                    - The total payment can't be less than the sum of the voucher payments (100).
+            overDue:
+              summary: A row more than its due
+              value:
+                message: The given data was invalid.
+                errors:
+                  credit:
+                    - Payment for voucher 10855 is more than its due.
