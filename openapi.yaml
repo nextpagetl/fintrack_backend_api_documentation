@@ -23695,38 +23695,35 @@ paths:
                 errors: abc
         "404":
           $ref: "#/components/responses/PurchasesPaymentNotFound"
-        "500":
-          description: The delete failed; nothing was deleted and the change was rolled back.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 500
-                success: false
-                message: Purchases payment could not be deleted.
-                errors: test error
-
         "401":
           $ref: "#/components/responses/Unauthorized"
-
         "403":
           $ref: "#/components/responses/Forbidden"
-
         "419":
           $ref: "#/components/responses/CsrfMismatch"
-
         "500":
-          description: A payment detail row has no journal; nothing is deleted (the web fails the same way).
+          description: |
+            The delete failed (for example a payment detail row has no journal — the web fails the same way).
+            Nothing was deleted and the change was rolled back.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 500
-                success: false
-                message: Purchases payment could not be deleted.
-                errors: Call to a member function delete() on null
+              examples:
+                deleteFailed:
+                  summary: Delete failed
+                  value:
+                    code: 500
+                    success: false
+                    message: Purchases payment could not be deleted.
+                    errors: test error
+                missingJournal:
+                  summary: A payment detail row has no journal
+                  value:
+                    code: 500
+                    success: false
+                    message: Purchases payment could not be deleted.
+                    errors: Call to a member function delete() on null
 
   /inventory-adjustments:
     get:
