@@ -209,6 +209,8 @@ tags:
     description: Sales quotations (Sales Transaction → Sales Quotation). Paths and fields keep the backend spelling `quatation`.
   - name: Sales
     description: Sales invoices (Sales Transaction → Sales)
+  - name: Delivery Challans
+    description: Delivery challans of approved sales — stock out of the delivered quantity (Sales Transaction → Delivery Challan)
 
 paths:
   /csrf-token:
@@ -930,6 +932,7 @@ paths:
         | `purchases-manage` | `purchases-payment` | `GET /purchases-payments` | `id` (SL), `status` (Payment Status), `date` (Payment Date), `voucher_no` (Voucher No.), `supplier` (Supplier), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `branch` (Branch), `credit` (Total Payment) |
         | `purchases-manage` | `inventory-adjustment` | `GET /inventory-adjustments` | `id` (SL), `status` (Adjustment Status), `date` (Adjustment Date), `voucher_no` (Voucher No.), `branch` (Branch), `store` (Store), `adjustment_type` (Adjustment Type), `reason` (Reason), `subtotal` (Subtotal), `total_qty` (Total Quantity), `grand_total` (Total), `note` (Note) |
         | `sales-transaction` | `sales` | `GET /sales` | `id` (Serial), `sales_status` (Sales Status), `challan_status` (Challan Status), `sales_date` (Sales Date), `voucher_no` (Voucher No.), `customer` (Customer), `branch` (Branch), `store` (Store), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `subtotal` (Subtotal), `total_qty` (Total Quantity), `grand_total` (Total), `note` (Note) |
+        | `sales-transaction` | `delivery-challan` | `GET /delivery-challans` | `id` (Serial), `receive_status` (Status), `challan_date` (Challan Date), `voucher_no` (Voucher No.), `customer` (Customer), `branch` (Branch), `store` (Store), `delivery_location` (Delivery Location), `total_qty` (Challan Qty), `note` (Note) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -1009,6 +1012,13 @@ paths:
         can be sent too. `customer`, `branch`, `store` and `bank` are exported as the names;
         `subtotal`, `total_qty` and `grand_total` are formatted like the list. The `id` column's
         heading is `Serial` (not `SL`).
+
+        **Menu `delivery-challan`:** one row per challan, the same rows as the list (the user's
+        company, dated on or after the opening date, the user's branch access branches). The list's
+        filters `branch_id`, `store_id`, `customer_id`, `sales_id`, `receive_status`, `from_date` and
+        `to_date` can be sent too. `customer`, `branch` and `store` are exported as the names;
+        `voucher_no` is the challan's own voucher no; `total_qty` is formatted like the list. The `id`
+        column's heading is `Serial` (not `SL`).
 
         Required permission: `module:<module>.menu:<menu>.permission:view`
         (e.g. `module:customer-manage.menu:customer-group.permission:view`).
@@ -26318,6 +26328,597 @@ paths:
                 message: Sales delete failed.
                 errors: Server Error
 
+  /delivery-challans:
+    get:
+      tags:
+        - Delivery Challans
+      summary: List delivery challans
+      description: |
+        Paginated list of delivery challans (API version of the web list
+        `admin/sales-transaction-delivery-challan-list`).
+
+        - Only the logged-in user's company, dated on or after the **opening date**
+          (general setup `opening_date`) — same rows as the web list.
+        - **Branch limit:** only challans of the branches the user's roles have a branch access
+          permission for (`module:branch-access.menu:{branch}.permission:view`). Superadmin sees
+          every branch; a user with no branch permission gets an empty list.
+        - `can_edit` / `can_delete` / `can_show`: the user has the edit / delete / view permission
+          (no status rule, same as the web).
+        - `total_qty` is formatted like the web list (general setup `price_decimal_point` and
+          `thousand_separate`).
+
+        Required permission: `module:sales-transaction.menu:delivery-challan.permission:view`
+      operationId: listDeliveryChallans
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: search
+          in: query
+          description: Partial match on ID, voucher no, challan date, note, total qty, customer name, branch name or store name.
+          schema:
+            type: string
+          example: DCID
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: store_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: customer_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: sales_id
+          in: query
+          description: Challans of this sale.
+          schema:
+            type: integer
+          example: 310
+        - name: receive_status
+          in: query
+          schema:
+            type: string
+            enum: [Approved, Inactive, Pending, Cancel, Partial Received]
+        - name: from_date
+          in: query
+          description: "`challan_date` on or after this date (`Y-m-d`)."
+          schema:
+            type: string
+            format: date
+          example: "2026-12-01"
+        - name: to_date
+          in: query
+          description: "`challan_date` on or before this date (`Y-m-d`)."
+          schema:
+            type: string
+            format: date
+          example: "2026-12-31"
+        - name: sort_by
+          in: query
+          description: Any other value falls back to `id`.
+          schema:
+            type: string
+            enum: [id, challan_date, voucher_no, total_qty, receive_status, created_at]
+            default: id
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: per_page
+          in: query
+          description: Rows per page (1–100). Any other value falls back to `10`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+
+      responses:
+        "200":
+          description: Delivery challans
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/DeliveryChallanRow"
+                          pagination:
+                            $ref: "#/components/schemas/PaginationMeta"
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - id: 188
+                      challan_date: "2026-12-07"
+                      voucher_no: DCID00000188
+                      customer:
+                        id: 1
+                        name: test
+                      branch:
+                        id: 1
+                        name: test
+                      store:
+                        id: 1
+                        name: test
+                      sales:
+                        id: 310
+                        voucher_no: SLID00000310
+                      delivery_location: test
+                      total_qty: "6.0000"
+                      note: null
+                      receive_status: Approved
+                      can_edit: true
+                      can_delete: true
+                      can_show: true
+                  pagination:
+                    current_page: 1
+                    per_page: 10
+                    total: 1
+                    last_page: 1
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "422":
+          $ref: "#/components/responses/DeliveryChallanListValidationError"
+
+    post:
+      tags:
+        - Delivery Challans
+      summary: Create delivery challan
+      description: |
+        Creates a delivery challan for an approved sale (API version of the web form
+        `admin/sales-transaction-delivery-challan-create`, saved by
+        `admin/sales-transaction-delivery-challan-store`). The save is the web's own
+        (`DeliveryChallanService::store()`).
+
+        **Checks before saving** (nothing is saved when one fails, `422`):
+
+        - **Validation** (see `DeliveryChallanInput`). `challan_date` must be `Y-m-d` and on or after
+          the general setup `opening_date`. The row arrays must have one value per `product_id`.
+        - **Sale:** `sales_id` must be a sale of the user's company with `sales_status` `Approved` and
+          `challan_status` `Pending` or `Partial Received` (waiting for delivery), in one of the
+          user's branch access branches — the same sales as the web form's dropdown.
+        - **Product and batch:** every row's `product_id` + `batch_no` must be a row of that sale.
+          A sale may have the same product in more than one batch; each challan row is saved against
+          the sales row of its own product and batch.
+        - **Quantity:** at least one `approved_quantity` above 0, and the `approved_quantity` of each
+          product + batch (rows added up) not more than its remaining quantity (sales `quantity` −
+          already delivered `approved_quantity`).
+
+        **What the save does:**
+
+        - `voucher_no` is made automatically (general setup `delivery_challans_prefix`); a
+          `voucher_no` sent is ignored.
+        - Customer, branch and store are the sale's. `receive_status` is `Approved`;
+          `total_qty` = sum of `approved_quantity`; `created_by` is the logged-in user.
+        - Rows with `approved_quantity` 0 are not saved.
+        - The sales rows' delivered quantity goes up, a stock **out** row is written per product
+          (price, VAT / SD and cost of goods from the sales row) and the stock summary goes down.
+        - The sale's `challan_status` is set from **all** its rows: nothing remaining → `Approved`,
+          some delivered and some remaining → `Partial Received`. A `Partial Received` sale can get
+          another challan for the rest.
+        - Everything is saved in **one transaction** (`500` when it fails, also on a PHP error; the
+          transaction is rolled back and nothing is saved). A sale without its payment journal fails
+          here (`500`), as on the web.
+        - The response `data` is the same as `GET /delivery-challans/{id}`.
+
+        Required permission: `module:sales-transaction.menu:delivery-challan.permission:create`
+      operationId: createDeliveryChallan
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeliveryChallanInput"
+            example:
+              challan_date: "2026-12-07"
+              sales_id: 310
+              delivery_location: test
+              note: null
+              product_id: [1, 2]
+              batch_no: [12, 14]
+              pack_size: [10, null]
+              pack_no: [1, null]
+              quantity: [10, 5]
+              approved_quantity: [4, 2]
+
+      responses:
+        "201":
+          description: Delivery challan created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/DeliveryChallan"
+              example:
+                code: 201
+                success: true
+                message: Delivery challan created successfully.
+                data: &deliveryChallanExample
+                  id: 188
+                  challan_date: "2026-12-07"
+                  voucher_no: DCID00000188
+                  customer:
+                    id: 1
+                    name: test
+                  branch:
+                    id: 1
+                    name: test
+                  store:
+                    id: 1
+                    name: test
+                  sales:
+                    id: 310
+                    voucher_no: SLID00000310
+                  delivery_location: test
+                  total_qty: "6.0000"
+                  note: null
+                  receive_status: Approved
+                  created_by:
+                    id: 1
+                    name: test
+                  updated_by: null
+                  approved_by: null
+                  created_at: "2026-12-07T06:15:20.000000Z"
+                  updated_at: "2026-12-07T06:15:20.000000Z"
+                  details:
+                    - id: 501
+                      date: "2026-12-07"
+                      product:
+                        id: 1
+                        code: null
+                        name: test
+                      batch:
+                        id: 12
+                        name: test
+                      pack_size: 10
+                      pack_no: 1
+                      quantity: 10
+                      approved_quantity: 4
+                      sales_quantity: 10
+                      remaining_quantity: 6
+                    - id: 502
+                      date: "2026-12-07"
+                      product:
+                        id: 2
+                        code: null
+                        name: test
+                      batch:
+                        id: 14
+                        name: test
+                      pack_size: null
+                      pack_no: null
+                      quantity: 5
+                      approved_quantity: 2
+                      sales_quantity: 5
+                      remaining_quantity: 3
+                  total_pack_no: 1
+                  total_approved_quantity: 6
+                  can_edit: true
+                  can_delete: true
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          $ref: "#/components/responses/DeliveryChallanValidationError"
+
+        "500":
+          description: Saving failed; nothing is saved. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Delivery challan could not be saved.
+                errors: Server Error
+
+  /delivery-challans/{id}:
+    get:
+      tags:
+        - Delivery Challans
+      summary: Get delivery challan
+      description: |
+        One delivery challan with its rows (API version of the web page
+        `admin/sales-transaction-delivery-challan-show/{id}`), from the web's own
+        `DeliveryChallanService::details()`.
+
+        - `created_by` / `updated_by` / `approved_by`: `{id, name}` of the user (or `null`).
+          `updated_by` is the user who last updated the challan.
+        - `details[].sales_quantity` / `remaining_quantity`: the quantity of the challan row's sales
+          row (same product and batch) and what is still not delivered of it (`null` when the sales
+          row is not found).
+        - `total_qty` is formatted like the web; `total_pack_no` / `total_approved_quantity` are the
+          sums of the rows.
+
+        **Errors:** a non-numeric ID returns `422` (body `code` `203`, `Invalid ID`); an unknown ID, a
+        challan of another company or of a branch outside the user's branch access returns `404`.
+
+        Required permission: `module:sales-transaction.menu:delivery-challan.permission:view`
+      operationId: getDeliveryChallan
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/DeliveryChallanId"
+
+      responses:
+        "200":
+          description: Delivery challan
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/DeliveryChallan"
+              example:
+                code: 200
+                success: true
+                message: Detail data
+                data: *deliveryChallanExample
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/DeliveryChallanNotFound"
+
+        "422":
+          $ref: "#/components/responses/DeliveryChallanInvalidId"
+
+    put:
+      tags:
+        - Delivery Challans
+      summary: Update delivery challan
+      description: |
+        Updates a delivery challan (API version of the web form
+        `admin/sales-transaction-delivery-challan-edit/{id}`, saved by
+        `admin/sales-transaction-delivery-challan-update/{id}`). Load the form data with
+        `GET /delivery-challans/{id}`. The save is the web's own (`DeliveryChallanService::update()`).
+
+        **Body:** as `POST /delivery-challans`. `sales_id` and `voucher_no` are **not** taken from the
+        body: the challan keeps its own sale and voucher no.
+
+        **Checks before saving** (nothing is saved when one fails):
+
+        - A non-numeric ID returns `422` (body `code` `203`); an unknown ID, a challan of another
+          company or of a branch outside the user's branch access returns `404`.
+        - The body is checked as in `POST /delivery-challans` (`422`), except that the sale may
+          already be fully delivered, and the limit of each product + batch is its remaining quantity
+          **plus this challan's own delivered quantity** of it (the update gives that back first).
+
+        **What the save does:**
+
+        - The challan's old stock rows are removed and its old quantity is given back to the sales
+          rows and the stock summary; then the challan, its rows, the sales rows' delivered quantity,
+          the stock rows and the stock summary are written again from the body (as in
+          `POST /delivery-challans`).
+        - `updated_by` is the logged-in user (`created_by` is kept).
+        - The sale's `challan_status` is set again from all its rows (`Pending`, `Partial Received` or
+          `Approved`).
+        - Everything is saved in **one transaction** (`500` when it fails, also on a PHP error; the
+          transaction is rolled back and nothing is saved).
+        - The response `data` is the same as `GET /delivery-challans/{id}`.
+
+        Required permission: `module:sales-transaction.menu:delivery-challan.permission:edit`
+      operationId: updateDeliveryChallan
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/DeliveryChallanId"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeliveryChallanInput"
+            example:
+              challan_date: "2026-12-07"
+              delivery_location: test
+              note: test
+              product_id: [1, 2]
+              batch_no: [12, 14]
+              pack_size: [10, null]
+              pack_no: [1, null]
+              quantity: [10, 5]
+              approved_quantity: [5, 2]
+
+      responses:
+        "200":
+          description: Delivery challan updated (same `data` as `GET /delivery-challans/{id}`).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/DeliveryChallan"
+              example:
+                code: 200
+                success: true
+                message: Delivery challan updated successfully.
+                data: *deliveryChallanExample
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/DeliveryChallanNotFound"
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          description: |
+            Non-numeric ID (body `code` `203`, `Invalid ID`), or a field / product / batch / quantity
+            check failed (see `POST /delivery-challans`). Nothing is saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                quantity:
+                  summary: More than the remaining quantity + this challan's quantity
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The delivery quantity of product 1 (batch 12) is more than the remaining quantity (10). "
+                    errors:
+                      approved_quantity:
+                        - The delivery quantity of product 1 (batch 12) is more than the remaining quantity (10).
+                invalidId:
+                  summary: Non-numeric ID
+                  value:
+                    code: 203
+                    success: false
+                    message: Invalid ID
+                    errors: abc
+
+        "500":
+          description: Saving failed; nothing is saved. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Delivery challan could not be updated.
+                errors: Server Error
+
+    delete:
+      tags:
+        - Delivery Challans
+      summary: Delete delivery challan
+      description: |
+        Deletes a delivery challan (API version of
+        `admin/sales-transaction-delivery-challan-delete/{id}`, with the web's own
+        `DeliveryChallanService::destroy()`).
+
+        - No status rule, same as the web.
+        - The challan's stock rows are removed, its delivered quantity is given back to the sales rows
+          and the stock summary, and the challan and its rows are soft-deleted.
+        - The sale's `challan_status` is set again from all its rows (e.g. a fully delivered sale goes
+          back to `Partial Received` or `Pending`), so the sale can get a new challan.
+        - All in **one transaction**: on a failed delete (also a PHP error) the transaction is rolled
+          back and nothing is deleted (`500`).
+        - A non-numeric ID returns `422` (body `code` `203`); an unknown ID, a challan of another
+          company or of a branch outside the user's branch access returns `404`.
+
+        Required permission: `module:sales-transaction.menu:delivery-challan.permission:delete`
+      operationId: deleteDeliveryChallan
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/DeliveryChallanId"
+
+      responses:
+        "200":
+          description: Deleted (the body's `code` is `204`, as on the web).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Data Deleted
+                data: Deleted Successfully
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/DeliveryChallanNotFound"
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          $ref: "#/components/responses/DeliveryChallanInvalidId"
+
+        "500":
+          description: Deleting failed; nothing is deleted. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Delivery challan delete failed.
+                errors: Server Error
+
 components:
   securitySchemes:
     sessionCookie:
@@ -26852,6 +27453,17 @@ components:
       schema:
         type: integer
       example: 310
+
+    DeliveryChallanId:
+      name: id
+      in: path
+      required: true
+      description: |
+        Delivery challan ID (the `id` of a list row). A non-numeric ID returns `422`; an unknown ID,
+        or a challan of another company or of a branch outside the user's branch access, returns `404`.
+      schema:
+        type: integer
+      example: 188
 
   requestBodies:
     TmpDocumentUpload:
@@ -32872,6 +33484,258 @@ components:
         note:
           type: [string, "null"]
 
+    DeliveryChallanRow:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 188
+        challan_date:
+          type: [string, "null"]
+          format: date
+        voucher_no:
+          type: [string, "null"]
+          description: The challan's own voucher no.
+        customer:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        branch:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        store:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        sales:
+          type: [object, "null"]
+          description: The challan's sale.
+          properties:
+            id:
+              type: integer
+            voucher_no:
+              type: [string, "null"]
+        delivery_location:
+          type: [string, "null"]
+        total_qty:
+          type: string
+          description: Sum of `approved_quantity`, formatted like the web list.
+          example: "6.0000"
+        note:
+          type: [string, "null"]
+        receive_status:
+          type: string
+          enum: [Approved, Inactive, Pending, Cancel, Partial Received]
+        can_edit:
+          type: boolean
+        can_delete:
+          type: boolean
+        can_show:
+          type: boolean
+
+    DeliveryChallan:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 188
+        challan_date:
+          type: [string, "null"]
+          format: date
+        voucher_no:
+          type: [string, "null"]
+        customer:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        branch:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        store:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        sales:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            voucher_no:
+              type: [string, "null"]
+        delivery_location:
+          type: [string, "null"]
+        total_qty:
+          type: string
+          description: Formatted like the web.
+        note:
+          type: [string, "null"]
+        receive_status:
+          type: string
+          enum: [Approved, Inactive, Pending, Cancel, Partial Received]
+        created_by:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        updated_by:
+          type: [object, "null"]
+          description: The user who last updated the challan (`null` when never updated).
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        approved_by:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        created_at:
+          type: [string, "null"]
+          format: date-time
+        updated_at:
+          type: [string, "null"]
+          format: date-time
+        details:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              date:
+                type: [string, "null"]
+                format: date
+              product:
+                type: [object, "null"]
+                properties:
+                  id:
+                    type: integer
+                  code:
+                    type: [string, "null"]
+                  name:
+                    type: string
+              batch:
+                type: [object, "null"]
+                properties:
+                  id:
+                    type: integer
+                  name:
+                    type: string
+              pack_size:
+                type: [number, "null"]
+              pack_no:
+                type: [number, "null"]
+              quantity:
+                type: [number, "null"]
+              approved_quantity:
+                type: number
+                description: Delivered quantity of this row.
+              sales_quantity:
+                type: [number, "null"]
+                description: Quantity of the sales row of the same product and batch.
+              remaining_quantity:
+                type: [number, "null"]
+                description: Not yet delivered quantity of that sales row (all its challans).
+        total_pack_no:
+          type: number
+        total_approved_quantity:
+          type: number
+        can_edit:
+          type: boolean
+        can_delete:
+          type: boolean
+
+    DeliveryChallanInput:
+      type: object
+      description: |
+        Create / update body. Send one value per product row in every row array, in the same order.
+        `voucher_no` is ignored. `PUT /delivery-challans/{id}` ignores `sales_id` (the challan keeps
+        its own sale).
+      required: [challan_date, sales_id, product_id, batch_no, pack_size, pack_no, quantity, approved_quantity]
+      properties:
+        challan_date:
+          type: string
+          format: date
+          description: "`Y-m-d`, on or after the general setup `opening_date`."
+          example: "2026-12-07"
+        sales_id:
+          type: integer
+          description: |
+            Create only: an `Approved` sale of the company with `challan_status` `Pending` or
+            `Partial Received`, in one of the user's branch access branches.
+          example: 310
+        delivery_location:
+          type: [string, "null"]
+          maxLength: 100
+          example: test
+        note:
+          type: [string, "null"]
+        product_id:
+          type: array
+          minItems: 1
+          description: Products of the sale.
+          items:
+            type: integer
+          example: [1, 2]
+        batch_no:
+          type: array
+          description: |
+            Batch ID of each row (may be `null`). `product_id` + `batch_no` must be a row of the sale;
+            the row's delivered quantity and stock are taken from that sales row.
+          items:
+            type: [integer, "null"]
+          example: [12, 14]
+        pack_size:
+          type: array
+          items:
+            type: [number, "null"]
+            minimum: 0
+        pack_no:
+          type: array
+          items:
+            type: [number, "null"]
+            minimum: 0
+        quantity:
+          type: array
+          description: Sales quantity of the row (saved on the challan row as is).
+          items:
+            type: [number, "null"]
+            minimum: 0
+        approved_quantity:
+          type: array
+          description: |
+            Delivery quantity of each row (`0` = row not saved). At least one above 0; per product +
+            batch not more than its remaining quantity (on update plus this challan's own quantity).
+          items:
+            type: number
+            minimum: 0
+          example: [4, 2]
+
   responses:
     SessionUnavailable:
       description: No session for this origin. The origin is missing from `SANCTUM_STATEFUL_DOMAINS`.
@@ -35965,6 +36829,106 @@ components:
             errors: Data Not Found
 
     SalesInvalidId:
+      description: The ID is not numeric (HTTP 422; the body's `code` is `203`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 203
+            success: false
+            message: Invalid ID
+            errors: abc
+
+    DeliveryChallanListValidationError:
+      description: A filter has a wrong value (dates must be `Y-m-d`; `receive_status` must be one of the listed values).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ValidationErrorEnvelope"
+          example:
+            code: 422
+            success: false
+            message: "Validation Failed. The from date does not match the format Y-m-d. "
+            errors:
+              from_date:
+                - The from date does not match the format Y-m-d.
+
+    DeliveryChallanValidationError:
+      description: A field, the sale, a product / batch or a quantity check failed (see `POST /delivery-challans`); nothing is saved.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ValidationErrorEnvelope"
+          examples:
+            openingDate:
+              summary: Date before the opening date
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The challan date must be a date after or equal to 2024-01-01. "
+                errors:
+                  challan_date:
+                    - The challan date must be a date after or equal to 2024-01-01.
+            sale:
+              summary: Sale not waiting for a delivery challan
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The sale must be an approved sale of your branches that is waiting for a delivery challan. "
+                errors:
+                  sales_id:
+                    - The sale must be an approved sale of your branches that is waiting for a delivery challan.
+            batch:
+              summary: Product in the sale, but not with this batch
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The product 1 with batch 13 is not in this sale. "
+                errors:
+                  product_id.0:
+                    - The product 1 with batch 13 is not in this sale.
+            product:
+              summary: Product not in the sale
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The product 5 is not in this sale. "
+                errors:
+                  product_id.0:
+                    - The product 5 is not in this sale.
+            quantity:
+              summary: More than the remaining quantity
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The delivery quantity of product 1 (batch 12) is more than the remaining quantity (6). "
+                errors:
+                  approved_quantity:
+                    - The delivery quantity of product 1 (batch 12) is more than the remaining quantity (6).
+            rows:
+              summary: Row arrays of different length
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The batch_no must have one value per product_id. "
+                errors:
+                  batch_no:
+                    - The batch_no must have one value per product_id.
+
+    DeliveryChallanNotFound:
+      description: No delivery challan with this ID, or a challan of another company or of a branch outside the user's branch access.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 404
+            success: false
+            message: Not Found
+            errors: Data Not Found
+
+    DeliveryChallanInvalidId:
       description: The ID is not numeric (HTTP 422; the body's `code` is `203`).
       content:
         application/json:
