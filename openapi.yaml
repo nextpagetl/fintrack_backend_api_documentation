@@ -21365,7 +21365,7 @@ paths:
           only then).
         - `purchases_order` is `null` when the purchase has no order, or was made from several
           orders (`purchases_order_id` then holds comma-separated IDs; the web shows nothing either).
-        - `date` is `Y-m-d` (the web list shows it in the general setup date format).
+        - `purchase_date` is `Y-m-d` (the web list shows it in the general setup date format).
 
         Required permission: `module:purchases-manage.menu:purchases.permission:view`
       operationId: listPurchases
@@ -21377,7 +21377,7 @@ paths:
         - name: search
           in: query
           description: |
-            Partial match, same fields as the web list search: ID, purchases status, MRR status, date,
+            Partial match, same fields as the web list search: ID, purchases status, MRR status, purchase date,
             voucher no, voucher reference, payment type, cheque number, cheque date, subtotal, discount,
             grand total, total qty, paid amount, due amount (the stored value), supplier name, branch
             name, store name, bank name or purchases order voucher no.
@@ -21407,12 +21407,14 @@ paths:
           example: Credit
         - name: from_date
           in: query
+          description: "`purchase_date` on or after this date (`Y-m-d`)."
           schema:
             type: string
             format: date
           example: "2026-11-01"
         - name: to_date
           in: query
+          description: "`purchase_date` on or before this date (`Y-m-d`)."
           schema:
             type: string
             format: date
@@ -21422,7 +21424,7 @@ paths:
           description: Any other value falls back to `id`.
           schema:
             type: string
-            enum: [id, date, voucher_no, subtotal, discount, grand_total, total_qty, paid_amount, due_amount, purchases_status, created_at]
+            enum: [id, purchase_date, voucher_no, subtotal, discount, grand_total, total_qty, paid_amount, due_amount, purchases_status, created_at]
             default: id
         - name: sort_dir
           in: query
@@ -21472,7 +21474,7 @@ paths:
                   items:
                     - id: 438
                       voucher_no: PUID00000438
-                      date: "2026-11-02"
+                      purchase_date: "2026-11-02"
                       supplier:
                         id: 4
                         name: test
@@ -21520,9 +21522,10 @@ paths:
         `admin/inventory-transaction-purchases-create`, saved by
         `admin/inventory-transaction-purchases-store`). Works like the web form:
 
-        - Required: `date`, `voucher_no`, `supplier_id`, `payment_type` (only checked as present, as
-          on the web). `voucher_no` is **not** used: the voucher no is generated (general setup
-          `purchases_prefix`). `date` is saved as `Y-m-d` (the web's `mysql_date()`), so send `Y-m-d`.
+        - Required: `purchase_date`, `supplier_id`, `payment_type`. `purchase_date` must be `Y-m-d` and
+          on or after the general setup `opening_date` (not checked when it is not set), otherwise `422`
+          ("The purchase date must be on or after the opening date (…)."). `voucher_no` is **not** taken
+          from the body: the voucher no is generated (general setup `purchases_prefix`).
         - `branch_id` is optional (default branch when not sent); when sent it must be one of the
           user's branch access branches (superadmin: any branch), otherwise `422`.
         - `purchases_order_id` and `account_id` must be **arrays** (as the web form sends them),
@@ -21575,7 +21578,7 @@ paths:
             schema:
               $ref: "#/components/schemas/PurchasesInput"
             example:
-              date: "2026-11-16"
+              purchase_date: "2026-11-16"
               voucher_no: PUID00000446
               supplier_id: 1
               payment_type: Credit
@@ -21619,7 +21622,7 @@ paths:
                 data:
                   id: 446
                   company_id: 1
-                  date: "2026-11-16"
+                  purchase_date: "2026-11-16"
                   supplier_id: 1
                   branch_id: 1
                   store_id: 1
@@ -21651,7 +21654,7 @@ paths:
                     - id: 806
                       purchases_id: 446
                       branch_id: 1
-                      date: "2026-11-16"
+                      purchase_date: "2026-11-16"
                       pack_size: "1.000000"
                       pack_no: "2.000000"
                       quantity: "2.000000"
@@ -21781,7 +21784,7 @@ paths:
         `purchase` also carries what the web show page works out, with the same helpers:
 
         - `supplier`: the page header supplier details.
-        - `date_formatted` (general setup date format).
+        - `date_formatted`: `purchase_date` in the general setup date format.
         - Each `purchases_details` row: `unit_price_formatted`, `total_price_formatted`; with VAT
           & SD on also `total_exc_vat` (`total_price - (supplementary_duty + total_vat)`),
           `supplementary_duty_formatted`, `total_vat_formatted`.
@@ -21827,7 +21830,7 @@ paths:
                   purchase:
                     id: 438
                     company_id: 1
-                    date: "2026-11-02"
+                    purchase_date: "2026-11-02"
                     form_id: 4
                     supplier_id: 4
                     branch_id: 1
@@ -21875,7 +21878,7 @@ paths:
                       - id: 801
                         purchases_id: 438
                         branch_id: 1
-                        date: "2026-11-02"
+                        purchase_date: "2026-11-02"
                         pack_size: "50.000000"
                         pack_no: "54.000000"
                         quantity: "2700.000000"
@@ -21992,7 +21995,7 @@ paths:
             schema:
               $ref: "#/components/schemas/PurchasesInput"
             example:
-              date: "2026-11-02"
+              purchase_date: "2026-11-02"
               voucher_no: PUID00000439
               supplier_id: 1
               payment_type: Credit
@@ -22303,7 +22306,7 @@ paths:
           for. Superadmin sees every branch.
         - `can_edit`, `can_delete` and `can_show` come from the permissions only, with no status check
           (as the web list buttons).
-        - `total_qty` is formatted like the web list. `date` is `Y-m-d`; `status` is the plain value.
+        - `total_qty` is formatted like the web list. `order_date` is `Y-m-d`; `status` is the plain value.
 
         Required permission: `module:purchases-manage.menu:purchases-mrr.permission:view`
       operationId: listPurchasesMrrs
@@ -22314,7 +22317,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: "Partial match, same fields as the web list search: ID, status, date, voucher no, total qty, note, branch name, purchase voucher no or store name."
+          description: "Partial match, same fields as the web list search: ID, status, order date, voucher no, total qty, note, branch name, purchase voucher no or store name."
           schema:
             type: string
           example: PMID
@@ -22340,12 +22343,14 @@ paths:
             enum: [Approved, Pending, Inactive, Cancel]
         - name: from_date
           in: query
+          description: "`order_date` on or after this date (`Y-m-d`)."
           schema:
             type: string
             format: date
           example: "2026-11-01"
         - name: to_date
           in: query
+          description: "`order_date` on or before this date (`Y-m-d`)."
           schema:
             type: string
             format: date
@@ -22355,7 +22360,7 @@ paths:
           description: Any other value falls back to `id`.
           schema:
             type: string
-            enum: [id, date, voucher_no, total_qty, status, created_at]
+            enum: [id, order_date, voucher_no, total_qty, status, created_at]
             default: id
         - name: sort_dir
           in: query
@@ -22405,7 +22410,7 @@ paths:
                   items:
                     - id: 490
                       voucher_no: PMID00000490
-                      date: "2026-11-02"
+                      order_date: "2026-11-02"
                       branch:
                         id: 1
                         name: test
@@ -22445,7 +22450,7 @@ paths:
         `admin/inventory-transaction-purchases-mrr-create`, saved by
         `admin/inventory-transaction-purchases-mrr-store`). Works like the web form:
 
-        - Required: `date`, `voucher_no`, `purchases_id` (only checked as present, as on the web).
+        - Required: `order_date`, `voucher_no`, `purchases_id` (only checked as present, as on the web).
           `voucher_no` **is** saved as sent. `store_id` is **required** and must be an existing store
           (API only; the web form does not require it). `branch_id` is optional (default when not sent)
           and must be one of the user's branch access branches, otherwise `422`.
@@ -22485,7 +22490,7 @@ paths:
             schema:
               $ref: "#/components/schemas/PurchasesMrrInput"
             example:
-              date: "2026-11-16"
+              order_date: "2026-11-16"
               voucher_no: PMID00000492
               purchases_id: 445
               branch_id: 1
@@ -22528,7 +22533,7 @@ paths:
                 data:
                   id: 492
                   company_id: 1
-                  date: "2026-11-16"
+                  order_date: "2026-11-16"
                   purchases_id: 445
                   branch_id: 1
                   store_id: 1
@@ -22544,7 +22549,7 @@ paths:
                       product_id: 1
                       store_id: 1
                       batch_no: 887
-                      date: "2026-11-16"
+                      order_date: "2026-11-16"
                       pack_size: "1.000000"
                       pack_no: "1.000000"
                       quantity: "1.000000"
@@ -22694,7 +22699,7 @@ paths:
                   mrr:
                     id: 490
                     company_id: 1
-                    date: "2026-11-02"
+                    order_date: "2026-11-02"
                     purchases_id: 438
                     branch_id: 1
                     store_id: 1
@@ -22738,7 +22743,7 @@ paths:
                     purchases:
                       id: 438
                       voucher_no: PUID00000438
-                      date: "2026-11-02"
+                      purchase_date: "2026-11-02"
                       supplier:
                         id: 4
                         name: test 5
@@ -22802,7 +22807,7 @@ paths:
             schema:
               $ref: "#/components/schemas/PurchasesMrrInput"
             example:
-              date: "2026-10-27"
+              order_date: "2026-10-27"
               voucher_no: PMID00000488
               purchases_id: 436
               branch_id: 1
@@ -29351,7 +29356,7 @@ components:
         voucher_no:
           type: [string, "null"]
           example: PUID00000438
-        date:
+        purchase_date:
           type: [string, "null"]
           format: date
           example: "2026-11-02"
@@ -29436,20 +29441,21 @@ components:
     PurchasesInput:
       type: object
       description: |
-        Create / update body (same rules as the web form). Only `date`, `voucher_no`, `supplier_id`
-        and `payment_type` are checked (as present), `branch_id` against the user's branch access,
-        and `purchases_order_id` / `account_id` as arrays; everything else is not validated, as on the
-        web. Send one value per product in the same order.
-      required: [date, voucher_no, supplier_id, payment_type]
+        Create / update body (same rules as the web form). `purchase_date`, `supplier_id` and
+        `payment_type` are required; `purchase_date` must be `Y-m-d` and on or after the general setup
+        `opening_date` (not checked when it is not set). `voucher_no` is not taken from the body. `branch_id`
+        is checked against the user's branch access, and `purchases_order_id` / `account_id` as arrays;
+        everything else is not validated, as on the web. Send one value per product in the same order.
+      required: [purchase_date, supplier_id, payment_type]
       properties:
-        date:
+        purchase_date:
           type: string
           format: date
-          description: Saved as `Y-m-d`.
+          description: "`Y-m-d`, on or after the general setup `opening_date` (not checked when it is not set)."
           example: "2026-11-16"
         voucher_no:
           type: string
-          description: Create ignores it (the voucher no is generated); update saves it.
+          description: Not taken from the body; the voucher no is generated on create and kept on update.
           example: PUID00000438
         supplier_id:
           type: integer
@@ -29583,7 +29589,7 @@ components:
         company_id:
           type: integer
           example: 1
-        date:
+        purchase_date:
           type: [string, "null"]
           format: date
           example: "2026-11-02"
@@ -29733,7 +29739,7 @@ components:
                       type: [string, "null"]
                 date_formatted:
                   type: string
-                  description: "`date` in the general setup date format."
+                  description: "`purchase_date` in the general setup date format."
                 discount_formatted:
                   type: [string, "null"]
                   description: "`discount` formatted; `null` when there is no discount."
@@ -30443,7 +30449,7 @@ components:
         voucher_no:
           type: [string, "null"]
           example: PMID00000490
-        date:
+        order_date:
           type: [string, "null"]
           format: date
           example: "2026-11-02"
@@ -30488,13 +30494,13 @@ components:
     PurchasesMrrInput:
       type: object
       description: |
-        Create / update body. `date`, `voucher_no` and `purchases_id` are checked (as present), `store_id`
+        Create / update body. `order_date`, `voucher_no` and `purchases_id` are checked (as present), `store_id`
         is required and must be an existing store (API only), `branch_id` is checked against the user's
         branch access, and `documents`; the product rows are not validated, as on the web server. Send one
         value per product in the same order; a row is saved only when it has an `approved_quantity`.
-      required: [date, voucher_no, purchases_id, store_id]
+      required: [order_date, voucher_no, purchases_id, store_id]
       properties:
-        date:
+        order_date:
           type: string
           format: date
           description: Saved as `Y-m-d`.
@@ -30577,7 +30583,7 @@ components:
         company_id:
           type: integer
           example: 1
-        date:
+        order_date:
           type: [string, "null"]
           format: date
           example: "2026-11-02"
@@ -30666,7 +30672,7 @@ components:
                   $ref: "#/components/schemas/NamedRef"
                 date_formatted:
                   type: string
-                  description: "`date` in the general setup date format."
+                  description: "`order_date` in the general setup date format."
                 total_pack_size:
                   type: string
                   description: Sub-Total of the rows' pack size, formatted.
@@ -33547,7 +33553,7 @@ components:
             errors: null
 
     PurchasesValidationError:
-      description: "`date`, `voucher_no`, `supplier_id` or `payment_type` is missing, `branch_id` is not a branch or is outside the user's branch access, `purchases_order_id` / `account_id` is not an array, or `documents` is neither an image file nor the user's upload path from the last 24 hours."
+      description: "`purchase_date`, `supplier_id` or `payment_type` is missing, `purchase_date` is not `Y-m-d` or is before the opening date, `branch_id` is not a branch or is outside the user's branch access, `purchases_order_id` / `account_id` is not an array, or `documents` is neither an image file nor the user's upload path from the last 24 hours."
       content:
         application/json:
           schema:
@@ -33662,7 +33668,7 @@ components:
             errors: Data Not Found
 
     PurchasesMrrValidationError:
-      description: "`date`, `voucher_no` or `purchases_id` is missing, `store_id` is missing or not an existing store, `branch_id` is not a branch or is outside the user's branch access, or `documents` is neither an image file nor the user's upload path from the last 24 hours."
+      description: "`order_date`, `voucher_no` or `purchases_id` is missing, `store_id` is missing or not an existing store, `branch_id` is not a branch or is outside the user's branch access, or `documents` is neither an image file nor the user's upload path from the last 24 hours."
       content:
         application/json:
           schema:
