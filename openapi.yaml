@@ -1625,14 +1625,21 @@ paths:
         - `Quantity`: required, > 0. `Unit Price`: required, 0 or more.
         - `SD Amount`, `Rate(%)` (the VAT rate): 0 or more (empty = 0). Only when VAT & SD is on
           (general setup `is_vat_and_sd`); otherwise they must be 0.
+        - **Batch:** the file has no batch column. Each product row gets the product's oldest batch that
+          has stock in the sale's **branch and store**; when the store has no stock of the product the
+          row gets `The product "<name>" has no stock in the store "<store>".`
+        - **Amounts** (price = Quantity × Unit Price, VAT, SD, totals) are rounded to the general setup
+          `price_decimal_point` places, the same as `POST /sales` checks them, so fractional quantities
+          and prices (e.g. `1.5` × `10.333`) are accepted.
         - Each sale must also pass the same checks as `POST /sales` (customer, branch access, store,
           product, amounts). Those messages are under the sale's row as `Group <id>: <message>`.
-        - **Stock:** the quantities of the whole file (rows of the same product added together) must be
-          covered by each product's batch stock, otherwise `422` with `errors.stock`.
+        - **Stock:** the quantities of the whole file (rows of the same branch, store, product and batch
+          added together, also across sales) must be covered by the stock of that batch **in that
+          store**, otherwise `422` with `errors.stock`.
         - At most **1000** rows on the two sheets together. `row_<N>` is the Excel row number on the sheet
           the problem is in (both sheets use the same `row_<N>` keys).
         - **Each sale is saved like `POST /sales`** (same voucher numbers, approval, journals, stock and
-          challan) as a `Credit` sale: `paid_amount` 0, no discount or commission, the product's batch,
+          challan) as a `Credit` sale: `paid_amount` 0, no discount or commission, the batch chosen above,
           `note` = `Imported from Excel (group <id>)`. All sales are saved in **one transaction**.
         - **Different error format:** a wrong header, no sale rows or too many rows return `422` with the
           problem in `message` and `errors: null` (not under `errors.importFile`). Row problems have
@@ -2356,6 +2363,8 @@ paths:
                         - The quantity must be a number greater than 0.
                       row_4:
                         - No sale row with the group id 9 in the Sales sheet.
+                      row_5:
+                        - The product "test" has no stock in the store "test".
                 stockSales:
                   summary: "sales: not enough stock for the whole file"
                   value:
@@ -2364,7 +2373,7 @@ paths:
                     message: Validation Failed. Nothing was saved.
                     errors:
                       stock:
-                        - Not enough stock for product 1, batch 12 (stock 4).
+                        - Not enough stock for product 1, batch 12 in store 1 (stock 4).
 
         "500":
           description: The file passed validation but saving failed; nothing is saved.
@@ -25596,7 +25605,7 @@ paths:
           permission for (`module:branch-access.menu:{branch}.permission:view`). Superadmin sees
           every branch; a user with no branch permission gets an empty list.
         - `can_edit` / `can_delete`: the user has the edit / delete permission and `sales_status` is
-          `Pending` (only a `Pending` sale can be deleted). There is no update endpoint yet.
+          `Pending` (only a `Pending` sale can be updated or deleted).
         - `can_show`: the user has the view permission.
         - `subtotal`, `total_qty` and `grand_total` are formatted like the web list (general setup
           `price_decimal_point` and `thousand_separate`); `discount`, `commission`, `paid_amount` and
@@ -25778,9 +25787,14 @@ paths:
             `total_price`.
         - **Quotations:** every `sales_quatation_id[]` must still have `sales_status` `Pending`,
           otherwise `409`.
-        - **Stock:** each product's batch must have enough stock for the quantity (rows of the same
-          product and batch are added together), otherwise `422`. The web checks this only in the page.
-          A missing `batch_no` uses the product's batch, as the save does.
+        - **Batch:** `batch_no[]` is **required**, one batch per product row (`422` when it is missing or
+          the count does not match `product_id`).
+        - **Stock:** the stock is checked **in the sale's own branch and store** (`store_id`, or the
+          default store when it is not sent): the stock summary of company + branch + store + product +
+          batch, the same row the save takes the stock from. Rows of the same product and batch are
+          added together. Not enough stock: `422`, e.g. `Not enough stock for product 1, batch 12 in
+          store 1 (stock 4).` Stock of the same batch in another store does not count. The web checks
+          stock only in the page.
 
         **What the save does:**
 
@@ -25796,7 +25810,8 @@ paths:
         - Otherwise the sale stays `Pending` (`paid_amount` = the sent amount for non-`Credit` types; a
           `Bank` sale keeps a temporary pending cheque).
         - The sent quotations get `sales_status` `Approved`.
-        - Everything is saved in **one transaction** (`500` when it fails; nothing is saved).
+        - Everything is saved in **one transaction** (`500` when it fails, also on a PHP error; the
+          transaction is rolled back and nothing is saved).
         - The response `data` is the same as `GET /sales/{id}`.
 
         Required permission: `module:sales-transaction.menu:sales.permission:create`
@@ -25846,6 +25861,7 @@ paths:
                   cheque_number: "CHQ-1001"
                   cheque_date: "2026-12-10"
                   product_id: [1]
+                  batch_no: ["12"]
                   quantity: [10]
                   unit_price: [100]
                   supplementary_duty_percentage: [5]
@@ -25986,12 +26002,21 @@ paths:
                         - The cheque number field is required when payment type is Bank.
                       cheque_date:
                         - The cheque date field is required when payment type is Bank.
-                stock:
-                  summary: Not enough stock
+                batch:
+                  summary: Batch not sent
                   value:
                     code: 422
                     success: false
-                    message: Not enough stock for product 1, batch 12 (stock 4).
+                    message: Validation Failed.
+                    errors:
+                      batch_no:
+                        - The batch no field is required.
+                stock:
+                  summary: Not enough stock in the sale's store
+                  value:
+                    code: 422
+                    success: false
+                    message: Not enough stock for product 1, batch 12 in store 1 (stock 4).
                     errors: null
 
         "500":
@@ -26065,6 +26090,155 @@ paths:
         "422":
           $ref: "#/components/responses/SalesInvalidId"
 
+    put:
+      tags:
+        - Sales
+      summary: Update sale
+      description: |
+        Updates a sales invoice (API version of the web form `admin/sales-transaction-sales-edit/{id}`,
+        saved by `admin/sales-transaction-sales-update/{id}`). Load the form data with
+        `GET /sales/{id}`. The save is the web's own (`SalesService::update()`).
+
+        **Checks before saving** (nothing is saved when one fails):
+
+        - A non-numeric ID returns `422` (body `code` `203`); an unknown ID, a sale of another company
+          or of a branch outside the user's branch access returns `404`.
+        - Only a sale whose `sales_status` is `Pending`, otherwise `409` (the web shows Edit only for
+          `Pending` sales).
+        - The body is checked exactly as in `POST /sales` (validation, payment, amounts, required
+          `batch_no[]`, and the stock **in the sale's branch and store**; see `SalesInput`), except that
+          **`sales_quatation_id` is not accepted** (`422`): the web edit form has no quotation, and the
+          sale keeps its quotations. A `Pending` sale has taken no stock yet, so the whole quantity is
+          checked.
+
+        **What the save does:**
+
+        - The sale's old payments, pending cheques, general and ledger entries, stock rows and delivery
+          challans are removed, and its product rows are replaced by the sent ones.
+        - `voucher_no` is kept; `updated_by` is the logged-in user. `documents` are not accepted here.
+        - `sr_id`, `total_qty`, `paid_amount` / `due_amount` (customer advance first) are worked out as
+          in `POST /sales`.
+        - **Sales approval `Auto Approval`**: the sale is `Approved` again at once, with the payment,
+          journals and (as in `POST /sales`) the delivery challan and stock. Otherwise it is `Pending`.
+        - Everything is saved in **one transaction** (`500` when it fails, also on a PHP error; the
+          transaction is rolled back and nothing is saved).
+        - The response `data` is the same as `GET /sales/{id}`.
+
+        Required permission: `module:sales-transaction.menu:sales.permission:edit`
+      operationId: updateSale
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/SalesId"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalesInput"
+            example:
+              sales_date: "2026-12-07"
+              customer_id: 1
+              branch_id: 1
+              store_id: 1
+              payment_type: Cash
+              product_id: [1]
+              batch_no: ["12"]
+              quantity: [12]
+              unit_price: [50]
+              total_price: [600]
+              discount: 0
+              sub_total: 600
+              grand_total: 600
+              paid_amount: 600
+              note: test
+
+      responses:
+        "200":
+          description: Sale updated (same body as `GET /sales/{id}`).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Sales"
+              example:
+                code: 200
+                success: true
+                message: Detail data
+                data: *salesExample
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/SalesNotFound"
+
+        "409":
+          description: The sale is not `Pending`; nothing is saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: Only Pending sales can be updated.
+                errors: null
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          description: |
+            Non-numeric ID (body `code` `203`, `Invalid ID`), a wrong field, amounts that do not match the
+            rows, `batch_no` missing, `sales_quatation_id` sent, or not enough stock in the sale's store.
+            Nothing is saved. As in `POST /sales` the validation `message` is only `Validation Failed.`;
+            a stock shortage has `errors: null`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                quotation:
+                  summary: Quotation sent
+                  value:
+                    code: 422
+                    success: false
+                    message: Validation Failed.
+                    errors:
+                      sales_quatation_id:
+                        - The sales quatation id field is prohibited.
+                stock:
+                  summary: Not enough stock in the sale's store
+                  value:
+                    code: 422
+                    success: false
+                    message: Not enough stock for product 1, batch 12 in store 1 (stock 4).
+                    errors: null
+
+        "500":
+          description: Saving failed; nothing is saved. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Sales could not be updated.
+                errors: Server Error
+
     delete:
       tags:
         - Sales
@@ -26079,7 +26253,8 @@ paths:
           are given back), all in **one transaction**.
         - A non-numeric ID returns `422` (body `code` `203`); an unknown ID, a sale of another company
           or of a branch outside the user's branch access returns `404`.
-        - **Note:** the `409` and `500` bodies are `{ success, message }` only (no `code` / `errors`).
+        - `409` and `500` use the usual error body (`code`, `success`, `message`, `errors`). On a failed
+          delete (also a PHP error) the transaction is rolled back and nothing is deleted.
 
         Required permission: `module:sales-transaction.menu:sales.permission:delete`
       operationId: deleteSale
@@ -26114,19 +26289,16 @@ paths:
           $ref: "#/components/responses/SalesNotFound"
 
         "409":
-          description: "`sales_status` is not `Pending`; nothing is deleted. No `code` / `errors` in the body."
+          description: "`sales_status` is not `Pending`; nothing is deleted."
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                  message:
-                    type: string
+                $ref: "#/components/schemas/ErrorEnvelope"
               example:
+                code: 409
                 success: false
                 message: Only Pending sales can be deleted.
+                errors: null
 
         "419":
           $ref: "#/components/responses/CsrfMismatch"
@@ -26135,19 +26307,16 @@ paths:
           $ref: "#/components/responses/SalesInvalidId"
 
         "500":
-          description: Deleting failed; nothing is deleted. `message` is the error message. No `code` / `errors` in the body.
+          description: Deleting failed; nothing is deleted. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                  message:
-                    type: string
+                $ref: "#/components/schemas/ErrorEnvelope"
               example:
+                code: 500
                 success: false
                 message: Sales delete failed.
+                errors: Server Error
 
 components:
   securitySchemes:
@@ -32572,9 +32741,10 @@ components:
     SalesInput:
       type: object
       description: |
-        Create body. Send one value per product in every row array, in the same order. The amounts are
-        checked against the rows (see `POST /sales`). `voucher_no` is ignored.
-      required: [sales_date, customer_id, branch_id, payment_type, product_id, quantity, unit_price, total_price, sub_total, grand_total]
+        Create / update body. Send one value per product in every row array, in the same order. The
+        amounts are checked against the rows (see `POST /sales`). `voucher_no` is ignored.
+        `PUT /sales/{id}` does not accept `sales_quatation_id`.
+      required: [sales_date, customer_id, branch_id, payment_type, product_id, batch_no, quantity, unit_price, total_price, sub_total, grand_total]
       properties:
         sales_date:
           type: string
@@ -32624,10 +32794,11 @@ components:
           items:
             type: integer
         batch_no:
-          type: [array, "null"]
-          description: Optional batch per row; a missing value uses the product's batch.
+          type: array
+          description: Required, one batch per product row (1–50 characters, text or number). The stock of this batch is checked in the sale's branch and store.
           items:
-            type: [string, "null"]
+            type: [string, number]
+          example: ["12"]
         pack_size:
           type: [array, "null"]
           items:
@@ -32638,7 +32809,7 @@ components:
             type: [number, "null"]
         quantity:
           type: array
-          description: "> 0; checked against the batch stock."
+          description: "> 0; checked against the batch stock in the sale's store."
           items:
             type: number
         unit_price:
