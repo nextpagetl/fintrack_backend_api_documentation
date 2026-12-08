@@ -24738,15 +24738,19 @@ paths:
         (`ProductService::productStock()`) with the same query values.
 
         - `branch_id` is **required** and must be one of the user's branch access branches
-          (superadmin: any branch); otherwise `422`. The other query values are not validated,
-          as on the web.
+          (superadmin: any branch); otherwise `422`.
+        - `store_id` is **required**, must be a store of the company (not deleted) and must
+          belong to the sent `branch_id`; otherwise `422`. The other query values are not
+          validated, as on the web.
+        - The stock is always the stock of the sent branch and store, whether Purchases MRR is
+          on or off: the same stock row the sales stock check reads.
         - When general setup **Purchases MRR** (`purchases_mrr`) is `Yes`: stock rows of the
-          branch (and `store_id` / `batch_no` when sent), quantity summed per product (and per
+          branch and store (and `batch_no` when sent), quantity summed per product (and per
           batch when `product_id` is sent). Without `zero_quantity=1` only rows with
           `quantity > 0` are returned. `data` is a **list** (can be empty).
-        - When it is not `Yes`: only the first stock row of `product_id` with `quantity > 0`;
-          `branch_id`, `store_id` and `zero_quantity` are not used, and `data` is **one object**
-          (or the "not found" body when `product_id` is not sent or has no stock).
+        - When it is not `Yes`: only the first stock row of `product_id` in the branch and store
+          with `quantity > 0`; `batch_no` and `zero_quantity` are not used, and `data` is
+          **one object** (or the "not found" body when `product_id` is not sent or has no stock).
         - Nothing found returns HTTP **200** with the "not found" body (`code: 404`), as on the web.
 
         Required permission: `module:stock-manage.menu:stock.permission:view`
@@ -24769,6 +24773,8 @@ paths:
           example: 2
         - name: store_id
           in: query
+          required: true
+          description: A store of the company that belongs to `branch_id`.
           schema:
             type: integer
           example: 1
@@ -24841,18 +24847,41 @@ paths:
           $ref: "#/components/responses/Forbidden"
 
         "422":
-          description: "`branch_id` is missing, not a branch, or outside the user's branch access."
+          description: >-
+            `branch_id` is missing, not a branch, or outside the user's branch access; or
+            `store_id` is missing, not a store of the company, or not a store of `branch_id`.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ValidationErrorEnvelope"
-              example:
-                code: 422
-                success: false
-                message: "Validation Failed. You do not have access to this branch. "
-                errors:
-                  branch_id:
-                    - You do not have access to this branch.
+              examples:
+                branchAccess:
+                  summary: Branch outside the user's branch access
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. You do not have access to this branch. "
+                    errors:
+                      branch_id:
+                        - You do not have access to this branch.
+                storeMissing:
+                  summary: store_id not sent
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The store id field is required. "
+                    errors:
+                      store_id:
+                        - The store id field is required.
+                storeOtherBranch:
+                  summary: Store of another branch
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The store does not belong to the selected branch. "
+                    errors:
+                      store_id:
+                        - The store does not belong to the selected branch.
 
   /sales-quatations:
     get:
