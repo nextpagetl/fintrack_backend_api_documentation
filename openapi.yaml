@@ -1896,7 +1896,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ValidationErrorEnvelope"
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationErrorEnvelope"
+                  - $ref: "#/components/schemas/ErrorEnvelope"
               examples:
                 missingParams:
                   summary: module / menu missing
@@ -2406,32 +2408,18 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelope"
               examples:
                 saveFailed:
-                  summary: Saving failed (other menus)
-                  value:
-                    code: 500
-                    success: false
-                    message: "SQLSTATE[HY000]: General error"
-                    errors: []
-                saveFailedDepartmentBank:
-                  summary: "department / employee / bank / cost-center / non-inventory: saving failed (the real error is not sent)"
+                  summary: "Every menu except product: saving failed (`errors` is `Server Error` when `APP_DEBUG` is off; the error details when it is on)"
                   value:
                     code: 500
                     success: false
                     message: Import failed. Nothing was saved. Please try again.
-                    errors: []
+                    errors: Server Error
                 saveFailedProduct:
                   summary: "product: saving failed (the real error is written to the server log)"
                   value:
                     code: 500
                     success: false
                     message: Products could not be imported.
-                    errors: Server Error
-                saveFailedCustomerOpening:
-                  summary: "customer-opening / inventory-opening / opening-balance / sales: saving failed (the real error is sent only when APP_DEBUG is on)"
-                  value:
-                    code: 500
-                    success: false
-                    message: Import failed. Nothing was saved. Please try again.
                     errors: Server Error
 
   /dashboard:
@@ -18431,14 +18419,14 @@ paths:
                       company_id: 1
                       name: test
                       currency_symbol: $
-                      exchange_rate: 122.5
+                      exchange_rate: "122.500000"
                       status: Approved
                       created_at: "2026-11-14T10:20:00.000000Z"
                     - id: 1
                       company_id: 1
                       name: test 2
                       currency_symbol: ৳
-                      exchange_rate: 1
+                      exchange_rate: "1.000000"
                       status: Approved
                       created_at: "2026-11-14T10:15:00.000000Z"
                   pagination:
@@ -18505,7 +18493,7 @@ paths:
                   company_id: 1
                   name: test 3
                   currency_symbol: €
-                  exchange_rate: 133.25
+                  exchange_rate: "133.250000"
                   status: Approved
                   created_at: "2026-11-14T10:30:00.000000Z"
 
@@ -18584,7 +18572,7 @@ paths:
                   company_id: 1
                   name: test
                   currency_symbol: $
-                  exchange_rate: 121.75
+                  exchange_rate: "121.750000"
                   status: Approved
                   created_at: "2026-11-14T10:20:00.000000Z"
 
@@ -18728,7 +18716,7 @@ paths:
                   company_id: 1
                   name: test
                   currency_symbol: $
-                  exchange_rate: 122.5
+                  exchange_rate: "122.500000"
                   status: Inactive
                   created_at: "2026-11-14T10:20:00.000000Z"
 
@@ -20294,9 +20282,9 @@ paths:
                         id: 2
                         code: null
                         name: test
-                        category_id: 5
+                        product_category_id: 5
                         status: Approved
-                        brand_id: 1
+                        product_brand_id: 1
                         company_id: 1
 
         "401":
@@ -20397,9 +20385,9 @@ paths:
                         id: 2
                         code: null
                         name: test
-                        category_id: 5
+                        product_category_id: 5
                         status: Approved
-                        brand_id: 1
+                        product_brand_id: 1
                         company_id: 1
                   total_quantity: "1.0000"
                   total_pack_size: "1.0000"
@@ -21804,9 +21792,9 @@ paths:
                         id: 1
                         code: null
                         name: test 4
-                        category_id: 1
+                        product_category_id: 1
                         status: Approved
-                        brand_id: 1
+                        product_brand_id: 1
                         company_id: 1
                   general:
                     id: 42157
@@ -22030,9 +22018,9 @@ paths:
                           id: 77
                           code: null
                           name: test 2
-                          category_id: 1
+                          product_category_id: 1
                           status: Approved
-                          brand_id: 4
+                          product_brand_id: 4
                           company_id: 1
                     general:
                       id: 42061
@@ -23520,6 +23508,20 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+        "422":
+          description: "`supplier_id` is missing or not an existing (not deleted) supplier."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The supplier id field is required. "
+                errors:
+                  supplier_id:
+                    - The supplier id field is required.
+
   /purchases-payments/{id}:
     get:
       tags:
@@ -24177,9 +24179,9 @@ paths:
                         id: 159
                         code: null
                         name: test
-                        category_id: 7
+                        product_category_id: 7
                         status: Approved
-                        brand_id: 1
+                        product_brand_id: 1
                         company_id: 1
                       batch:
                         id: 49
@@ -24394,9 +24396,9 @@ paths:
                           id: 2
                           code: null
                           name: test 2
-                          category_id: 5
+                          product_category_id: 5
                           status: Approved
-                          brand_id: 1
+                          product_brand_id: 1
                           company_id: 1
                         batch:
                           id: 773
@@ -24706,7 +24708,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ValidationErrorEnvelope"
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationErrorEnvelope"
+                  - $ref: "#/components/schemas/ErrorEnvelope"
               example:
                 code: 422
                 success: false
@@ -25128,10 +25132,10 @@ paths:
                   account_id: null
                   bank_id: null
                   voucher_no: SQID00000021
-                  subtotal: 500
-                  discount: 0
+                  subtotal: "500.000000"
+                  discount: "0.000000"
                   documents: public/uploads/salesQuatation/21/9b3e1c52-2f7a-4d0b-9f43-6a1b8f6f2c11.pdf
-                  grand_total: 500
+                  grand_total: "500.000000"
                   debit: null
                   credit: null
                   note: null
@@ -25157,11 +25161,11 @@ paths:
                       sales_quatation_id: 21
                       branch_id: null
                       quatation_date: "2026-12-06"
-                      pack_size: 10
-                      pack_no: 1
-                      quantity: 10
-                      unit_price: 50
-                      total_price: 500
+                      pack_size: "10.000000"
+                      pack_no: "1.000000"
+                      quantity: "10.000000"
+                      unit_price: "50.000000"
+                      total_price: "500.000000"
                       company_id: 1
                       product_id: 1
                       unit_price_formatted: "50.0000"
@@ -25779,12 +25783,12 @@ paths:
                       sr_id: 3
                       payment_type: Cash
                       subtotal: "500.0000"
-                      discount: 0
-                      commission: 0
+                      discount: "0.000000"
+                      commission: "0.000000"
                       total_qty: "10.0000"
                       grand_total: "500.0000"
-                      paid_amount: 500
-                      due_amount: 0
+                      paid_amount: "500.000000"
+                      due_amount: "0.000000"
                       challan_status: Approved
                       sales_status: Approved
                       can_edit: false
@@ -25986,9 +25990,9 @@ paths:
                         brand: test
                         unit: Pcs
                       batch: "12"
-                      pack_size: 10
-                      pack_no: 1
-                      quantity: 10
+                      pack_size: "10.000000"
+                      pack_no: "1.000000"
+                      quantity: "10.000000"
                       unit_price: "50.0000"
                       discount: "0.0000"
                       commission: "0.0000"
@@ -26030,8 +26034,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ValidationErrorEnvelope"
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationErrorEnvelope"
+                  - $ref: "#/components/schemas/ErrorEnvelope"
               examples:
+                stockShortage:
+                  summary: Not enough stock in the sale's store (`errors` is `null`)
+                  value:
+                    code: 422
+                    success: false
+                    message: "Not enough stock for product 1, batch 12 in store 1 (stock 0)."
+                    errors: null
                 validation:
                   summary: Field / amount check failed
                   value:
@@ -26260,8 +26273,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ValidationErrorEnvelope"
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationErrorEnvelope"
+                  - $ref: "#/components/schemas/ErrorEnvelope"
               examples:
+                stockShortage:
+                  summary: Not enough stock in the sale's store (`errors` is `null`)
+                  value:
+                    code: 422
+                    success: false
+                    message: "Not enough stock for product 1, batch 12 in store 1 (stock 0)."
+                    errors: null
                 quotation:
                   summary: Quotation sent
                   value:
@@ -26653,11 +26675,11 @@ paths:
                       batch:
                         id: 12
                         name: test
-                      pack_size: 10
-                      pack_no: 1
-                      quantity: 10
-                      approved_quantity: 4
-                      sales_quantity: 10
+                      pack_size: "10.000000"
+                      pack_no: "1.000000"
+                      quantity: "10.000000"
+                      approved_quantity: "4.000000"
+                      sales_quantity: "10.000000"
                       remaining_quantity: 6
                     - id: 502
                       date: "2026-12-07"
@@ -26670,9 +26692,9 @@ paths:
                         name: test
                       pack_size: null
                       pack_no: null
-                      quantity: 5
-                      approved_quantity: 2
-                      sales_quantity: 5
+                      quantity: "5.000000"
+                      approved_quantity: "2.000000"
+                      sales_quantity: "5.000000"
                       remaining_quantity: 3
                   total_pack_no: 1
                   total_approved_quantity: 6
@@ -26720,6 +26742,10 @@ paths:
           row is not found).
         - `total_qty` is formatted like the web; `total_pack_no` / `total_approved_quantity` are the
           sums of the rows.
+        - **Types:** the rows' `pack_size`, `pack_no`, `quantity`, `approved_quantity` and
+          `sales_quantity` are decimal **strings** as stored (e.g. `"10.000000"`, or `null`);
+          `remaining_quantity`, `total_pack_no` and `total_approved_quantity` are calculated, so
+          they are **numbers**.
 
         **Errors:** a non-numeric ID returns `422` (body `code` `203`, `Invalid ID`); an unknown ID, a
         challan of another company or of a branch outside the user's branch access returns `404`.
@@ -26861,7 +26887,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ValidationErrorEnvelope"
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationErrorEnvelope"
+                  - $ref: "#/components/schemas/ErrorEnvelope"
               examples:
                 quantity:
                   summary: More than the remaining quantity + this challan's quantity
@@ -26872,6 +26900,15 @@ paths:
                     errors:
                       approved_quantity:
                         - The delivery quantity of product 1 (batch 12) is more than the remaining quantity (10).
+                saleNotFound:
+                  summary: The challan's sale no longer exists
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The challan's sale was not found. "
+                    errors:
+                      sales_id:
+                        - The challan's sale was not found.
                 invalidId:
                   summary: Non-numeric ID
                   value:
@@ -31639,9 +31676,9 @@ components:
           type: [string, "null"]
           example: $
         exchange_rate:
-          type: [number, "null"]
-          description: Stored with 2 decimals.
-          example: 122.5
+          type: [string, "null"]
+          description: 'Decimal string as stored (e.g. `"122.500000"`).'
+          example: "122.500000"
         status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel]
@@ -31782,10 +31819,10 @@ components:
           example: 5
         sr_ids:
           type: array
-          description: Sales representative employee IDs.
+          description: Sales representative employee IDs as stored (strings, or integers right after a create / update).
           items:
-            type: integer
-          example: [7, 8]
+            type: [string, integer]
+          example: ["7", "8"]
         status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel]
@@ -32221,13 +32258,13 @@ components:
                   name:
                     type: string
                     example: test
-                  category_id:
+                  product_category_id:
                     type: [integer, "null"]
                     example: 5
                   status:
                     type: [string, "null"]
                     example: Approved
-                  brand_id:
+                  product_brand_id:
                     type: [integer, "null"]
                     example: 1
                   company_id:
@@ -32732,6 +32769,9 @@ components:
           type: string
           description: "`grand_total - paid_amount`, formatted like the web list."
           example: "4,105.0000"
+        pending_payment:
+          type: [number, "null"]
+          description: 'Pending (cheque) payment amount.'
         purchases_status:
           type: string
           enum: [Approved, Inactive, Pending, Cancel]
@@ -32919,8 +32959,8 @@ components:
           type: [integer, "null"]
           example: 1
         purchases_order_id:
-          type: [string, "null"]
-          description: Purchases order ID(s), comma-separated.
+          type: [integer, "null"]
+          description: 'Purchases order ID.'
           example: null
         voucher_no:
           type: [string, "null"]
@@ -33035,6 +33075,38 @@ components:
             - $ref: "#/components/schemas/Purchases"
             - type: object
               properties:
+                form_id:
+                  type: integer
+                  description: 'Form ID of the purchase (4).'
+                  example: 4
+                debit:
+                  type: [string, "null"]
+                  description: 'Decimal string as stored.'
+                credit:
+                  type: [string, "null"]
+                  description: 'Decimal string as stored.'
+                cost_of_goods:
+                  type: [string, "null"]
+                  description: 'Decimal string as stored.'
+                loder:
+                  type: [integer, "null"]
+                  description: 'Loader cost, as stored.'
+                note:
+                  type: [string, "null"]
+                transportation:
+                  type: [integer, "null"]
+                  description: 'Transportation cost, as stored.'
+                pending_payment:
+                  type: [number, "null"]
+                  description: 'Pending (cheque) payment amount.'
+                deleted_by:
+                  type: [integer, "null"]
+                deleted_at:
+                  type: [string, "null"]
+                created_at:
+                  type: [string, "null"]
+                updated_at:
+                  type: [string, "null"]
                 supplier:
                   type: [object, "null"]
                   description: The supplier details of the page header.
@@ -33625,11 +33697,11 @@ components:
                     type: [string, "null"]
                   name:
                     type: string
-                  category_id:
+                  product_category_id:
                     type: [integer, "null"]
                   status:
                     type: [string, "null"]
-                  brand_id:
+                  product_brand_id:
                     type: [integer, "null"]
                   company_id:
                     type: [integer, "null"]
@@ -33983,6 +34055,23 @@ components:
             - $ref: "#/components/schemas/PurchasesMrr"
             - type: object
               properties:
+                payment_type:
+                  type: [integer, "null"]
+                  description: 'As stored.'
+                updated_by:
+                  type: [integer, "null"]
+                  description: 'ID of the user who last updated the MRR.'
+                deleted_by:
+                  type: [integer, "null"]
+                approved_at:
+                  type: [integer, "null"]
+                  description: 'As stored (an integer column).'
+                deleted_at:
+                  type: [string, "null"]
+                created_at:
+                  type: [string, "null"]
+                updated_at:
+                  type: [string, "null"]
                 created_by:
                   $ref: "#/components/schemas/NamedRef"
                 approved_by:
@@ -34082,12 +34171,14 @@ components:
         voucher_no:
           type: [string, "null"]
         subtotal:
-          type: [number, "null"]
+          type: [string, "null"]
+          description: 'Decimal string as stored (e.g. `"10.000000"`).'
         discount:
-          type: [number, "null"]
+          type: [string, "null"]
+          description: 'Decimal string as stored (e.g. `"10.000000"`).'
         grand_total:
-          type: [number, "null"]
-          description: Sum of the rows' `total_price` (the discount is not taken off, as on the web).
+          type: [string, "null"]
+          description: 'Decimal string as stored (e.g. `"10.000000"`).'
         documents:
           type: [string, "null"]
           description: Local disk path of the document.
@@ -34137,15 +34228,20 @@ components:
               product_id:
                 type: integer
               pack_size:
-                type: [number, "null"]
+                type: [string, "null"]
+                description: 'Decimal string as stored (e.g. `"10.000000"`).'
               pack_no:
-                type: [number, "null"]
+                type: [string, "null"]
+                description: 'Decimal string as stored (e.g. `"10.000000"`).'
               quantity:
-                type: number
+                type: string
+                description: 'Decimal string as stored (e.g. `"10.000000"`).'
               unit_price:
-                type: number
+                type: string
+                description: 'Decimal string as stored (e.g. `"10.000000"`).'
               total_price:
-                type: number
+                type: string
+                description: 'Decimal string as stored (e.g. `"10.000000"`).'
               unit_price_formatted:
                 type: string
               amount:
@@ -34275,9 +34371,11 @@ components:
           type: string
           description: Formatted.
         discount:
-          type: [number, "null"]
+          type: [string, "null"]
+          description: 'Decimal string as stored (e.g. `"10.000000"`).'
         commission:
-          type: [number, "null"]
+          type: [string, "null"]
+          description: 'Decimal string as stored (e.g. `"10.000000"`).'
         total_qty:
           type: string
           description: Formatted.
@@ -34285,9 +34383,11 @@ components:
           type: string
           description: Formatted.
         paid_amount:
-          type: [number, "null"]
+          type: [string, "null"]
+          description: 'Decimal string as stored (e.g. `"10.000000"`).'
         due_amount:
-          type: [number, "null"]
+          type: [string, "null"]
+          description: 'Decimal string as stored (e.g. `"10.000000"`).'
         challan_status:
           type: string
           enum: [Approved, Pending, Partial Received]
@@ -34403,11 +34503,14 @@ components:
                 type: [string, "null"]
                 description: Batch name (the batch number when not found).
               pack_size:
-                type: [number, "null"]
+                type: [string, "null"]
+                description: 'Decimal string as stored (e.g. `"10.000000"`).'
               pack_no:
-                type: [number, "null"]
+                type: [string, "null"]
+                description: 'Decimal string as stored (e.g. `"10.000000"`).'
               quantity:
-                type: number
+                type: string
+                description: 'Decimal string as stored (e.g. `"10.000000"`).'
               unit_price:
                 type: string
               discount:
@@ -35115,24 +35218,29 @@ components:
                   name:
                     type: string
               pack_size:
-                type: [number, "null"]
+                type: [string, "null"]
+                description: Decimal string as stored (e.g. `"10.000000"`).
               pack_no:
-                type: [number, "null"]
+                type: [string, "null"]
+                description: Decimal string as stored.
               quantity:
-                type: [number, "null"]
+                type: [string, "null"]
+                description: Decimal string as stored.
               approved_quantity:
-                type: number
-                description: Delivered quantity of this row.
+                type: [string, "null"]
+                description: Delivered quantity of this row; decimal string as stored.
               sales_quantity:
-                type: [number, "null"]
-                description: Quantity of the sales row of the same product and batch.
+                type: [string, "null"]
+                description: Quantity of the sales row of the same product and batch; decimal string as stored.
               remaining_quantity:
                 type: [number, "null"]
-                description: Not yet delivered quantity of that sales row (all its challans).
+                description: Not yet delivered quantity of that sales row (all its challans); calculated, so a number.
         total_pack_no:
           type: number
+          description: Sum of the rows' `pack_no`; calculated, so a number.
         total_approved_quantity:
           type: number
+          description: Sum of the rows' `approved_quantity`; calculated, so a number.
         can_edit:
           type: boolean
         can_delete:
@@ -38118,11 +38226,25 @@ components:
             errors: Data Not Found
 
     PurchasesPaymentValidationError:
-      description: "`date`, `supplier_id` or `payment_type` is missing, `bank_id` is missing for `Bank`, `branch_id` is not a branch or is outside the user's branch access, or a voucher row's `credit` is more than its due (API only)."
+      description: "`date`, `supplier_id` or `payment_type` is missing, `bank_id` is missing for `Bank`, `branch_id` is not a branch or is outside the user's branch access, or a voucher row's `credit` is more than its due (API only; that check sends only `message` and `errors`)."
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ValidationErrorEnvelope"
+            oneOf:
+                - $ref: "#/components/schemas/ValidationErrorEnvelope"
+                - type: object
+                  description: "The over-due check: only `message` and `errors` (no `code` / `success`)."
+                  required: [message, errors]
+                  properties:
+                    message:
+                      type: string
+                      example: The given data was invalid.
+                    errors:
+                      type: object
+                      additionalProperties:
+                        type: array
+                        items:
+                          type: string
           example:
             code: 422
             success: false
@@ -38374,6 +38496,15 @@ components:
                 errors:
                   approved_quantity:
                     - The delivery quantity of product 1 (batch 12) is more than the remaining quantity (6).
+            noQuantity:
+              summary: Every delivery quantity is 0
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. At least one delivery quantity must be more than 0. "
+                errors:
+                  approved_quantity:
+                    - At least one delivery quantity must be more than 0.
             rows:
               summary: Row arrays of different length
               value:
@@ -38536,11 +38667,25 @@ components:
             errors: abc
 
     SalesPaymentValidationError:
-      description: A body rule or an API check failed (see `POST /sales-payments`); nothing is saved.
+      description: A body rule or an API check failed (see `POST /sales-payments`); nothing is saved. The over-due check (a row's `credit` more than its due) sends only `message` and `errors`.
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
+            oneOf:
+                - $ref: "#/components/schemas/ErrorEnvelope"
+                - type: object
+                  description: "The over-due check: only `message` and `errors` (no `code` / `success`)."
+                  required: [message, errors]
+                  properties:
+                    message:
+                      type: string
+                      example: The given data was invalid.
+                    errors:
+                      type: object
+                      additionalProperties:
+                        type: array
+                        items:
+                          type: string
           examples:
             required:
               summary: Required field missing
