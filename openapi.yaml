@@ -20195,8 +20195,8 @@ paths:
         - `voucher_no` is made automatically like the web form (general setup
           `purchases_requisition_prefix` + the next number, e.g. `PRID00000005`); a `voucher_no`
           sent in the request is ignored.
-        - `branch_id` is optional (default branch when not sent); when sent it must be one of the
-          user's branch access branches (superadmin: any branch), otherwise `422`.
+        - `branch_id` is required (missing is `422`); it must be one of the user's branch access
+          branches (superadmin: any branch), otherwise `422`.
         - Product rows: `product_id[]` and `quantity[]` are required (at least one row). Each
           `product_id` must be an active product of the user's company; each `quantity` a number
           above `0`. `pack_size[]` and `pack_no[]` are optional; when sent, numbers `0` or more.
@@ -32286,7 +32286,7 @@ components:
     PurchasesRequisitionInput:
       type: object
       description: Create / update body. Send one value per product in the same order. `voucher_no` is not part of the body (made automatically on create, kept on update; a sent value is ignored).
-      required: [requisition_date, department_id, product_id, quantity]
+      required: [requisition_date, department_id, branch_id, product_id, quantity]
       properties:
         requisition_date:
           type: string
@@ -32298,8 +32298,8 @@ components:
           description: Required. An active (`Approved`, not deleted) department of the user's company.
           example: 22
         branch_id:
-          type: [integer, "null"]
-          description: Optional; default branch when not sent. Must be one of the user's branch access branches.
+          type: integer
+          description: Required. Must be one of the user's branch access branches.
           example: 1
         note:
           type: [string, "null"]
@@ -38056,7 +38056,7 @@ components:
         missing or not an active department; `product_id[]` / `quantity[]` missing or empty; a
         product not active; a `quantity` not a number above `0`; `pack_size` / `pack_no` not
         numbers `0` or more; `quantity[]`, `pack_size[]` or `pack_no[]` not one value per product;
-        or `branch_id` not a branch or outside the user's branch access.
+        or `branch_id` missing, not a branch or outside the user's branch access.
       content:
         application/json:
           schema:
