@@ -25790,8 +25790,8 @@ paths:
 
         - **Validation** (`422`, see `SalesInput`). Customer, branch, store, quotations, products and
           bank must belong to the user's company and not be deleted. `branch_id` is **required** and
-          must be one of the user's branch access branches; `store_id` (optional) must belong to that
-          branch. `sales_date` must be on or after the general setup `opening_date`.
+          must be one of the user's branch access branches; `store_id` is **required** and must belong
+          to that branch. `sales_date` must be on or after the general setup `opening_date`.
         - **Payment:** `payment_type` is an `Approved` payment type name.
           - `Credit`: `paid_amount` not needed.
           - Any other type: `paid_amount` > 0 and not more than `grand_total`.
@@ -25812,8 +25812,8 @@ paths:
           otherwise `409`.
         - **Batch:** `batch_no[]` is **required**, one batch per product row (`422` when it is missing or
           the count does not match `product_id`).
-        - **Stock:** the stock is checked **in the sale's own branch and store** (`store_id`, or the
-          default store when it is not sent): the stock summary of company + branch + store + product +
+        - **Stock:** the stock is checked **in the sale's own branch and store** (`store_id`): the
+          stock summary of company + branch + store + product +
           batch, the same row the save takes the stock from. Rows of the same product and batch are
           added together. Not enough stock: `422`, e.g. `Not enough stock for product 1, batch 12 in
           store 1 (stock 4).` Stock of the same batch in another store does not count. The web checks
@@ -34408,7 +34408,7 @@ components:
         Create / update body. Send one value per product in every row array, in the same order. The
         amounts are checked against the rows (see `POST /sales`). `voucher_no` is ignored.
         `PUT /sales/{id}` does not accept `sales_quatation_id`.
-      required: [sales_date, customer_id, branch_id, payment_type, product_id, batch_no, quantity, unit_price, total_price, sub_total, grand_total]
+      required: [sales_date, customer_id, branch_id, store_id, payment_type, product_id, batch_no, quantity, unit_price, total_price, sub_total, grand_total]
       properties:
         sales_date:
           type: string
@@ -34424,8 +34424,8 @@ components:
           description: A branch of the company, one of the user's branch access branches.
           example: 1
         store_id:
-          type: [integer, "null"]
-          description: Optional (default store when not sent); must belong to `branch_id`.
+          type: integer
+          description: Required. A store of the company (not deleted) that belongs to `branch_id`.
           example: 1
         payment_type:
           type: string
