@@ -25666,6 +25666,7 @@ paths:
         - `subtotal`, `total_qty` and `grand_total` are formatted like the web list (general setup
           `price_decimal_point` and `thousand_separate`); `discount`, `commission`, `paid_amount` and
           `due_amount` are the stored numbers.
+        - `transaction_summary`: the JSON saved by `POST` / `PUT /sales`, or `null`.
 
         Required permission: `module:sales-transaction.menu:sales.permission:view`
       operationId: listSales
@@ -25789,6 +25790,11 @@ paths:
                       grand_total: "500.0000"
                       paid_amount: "500.000000"
                       due_amount: "0.000000"
+                      transaction_summary:
+                        received_amount: 1000
+                        paid_amount: 500
+                        due_amount: 0
+                        change_amount: 500
                       challan_status: Approved
                       sales_status: Approved
                       can_edit: false
@@ -25866,6 +25872,8 @@ paths:
         - Otherwise the sale stays `Pending` (`paid_amount` = the sent amount for non-`Credit` types; a
           `Bank` sale keeps a temporary pending cheque).
         - The sent quotations get `sales_status` `Approved`.
+        - `transaction_summary` (optional) is saved as JSON with only its keys `received_amount`,
+          `paid_amount`, `due_amount` and `change_amount`; it is not checked against the amounts.
         - Everything is saved in **one transaction** (`500` when it fails, also on a PHP error; the
           transaction is rolled back and nothing is saved).
         - The response `data` is the same as `GET /sales/{id}`.
@@ -25905,6 +25913,11 @@ paths:
                   grand_total: 500
                   paid_amount: 500
                   note: null
+                  transaction_summary:
+                    received_amount: 1000
+                    paid_amount: 500
+                    due_amount: 0
+                    change_amount: 500
               bankWithVat:
                 summary: Bank sale, VAT & SD on
                 value:
@@ -25975,6 +25988,11 @@ paths:
                   paid_amount: "500.0000"
                   due_amount: "0.0000"
                   note: null
+                  transaction_summary:
+                    received_amount: 1000
+                    paid_amount: 500
+                    due_amount: 0
+                    change_amount: 500
                   challan_status: Approved
                   sales_status: Approved
                   delivery_challan: DCID00000188
@@ -26111,6 +26129,7 @@ paths:
         - `delivery_challan`: the voucher no of the sale's delivery challan, or `null`.
         - `created_by` / `updated_by` / `approved_by`: the user's **name** (or `null`).
         - `items[].batch`: the batch name (the batch number when the batch is not found).
+        - `transaction_summary`: the JSON saved by `POST` / `PUT /sales`, or `null`.
         - `can_edit` / `can_delete`: edit / delete permission and `sales_status` is `Pending`.
 
         **Errors:** a non-numeric ID returns `422` (body `code` `203`, `Invalid ID`); an unknown ID, a sale
@@ -26185,6 +26204,8 @@ paths:
           in `POST /sales`.
         - **Sales approval `Auto Approval`**: the sale is `Approved` again at once, with the payment,
           journals and (as in `POST /sales`) the delivery challan and stock. Otherwise it is `Pending`.
+        - `transaction_summary`: saved as in `POST /sales` when sent; when not sent the saved value is
+          kept; `null` clears it.
         - Everything is saved in **one transaction** (`500` when it fails, also on a PHP error; the
           transaction is rolled back and nothing is saved).
         - The response `data` is the same as `GET /sales/{id}`.
@@ -26221,6 +26242,11 @@ paths:
               grand_total: 600
               paid_amount: 600
               note: test
+              transaction_summary:
+                received_amount: 1000
+                paid_amount: 600
+                due_amount: 0
+                change_amount: 400
 
       responses:
         "200":
@@ -34388,6 +34414,11 @@ components:
         due_amount:
           type: [string, "null"]
           description: 'Decimal string as stored (e.g. `"10.000000"`).'
+        transaction_summary:
+          description: The saved transaction summary, or `null` when none was sent.
+          oneOf:
+            - $ref: "#/components/schemas/SalesTransactionSummary"
+            - type: "null"
         challan_status:
           type: string
           enum: [Approved, Pending, Partial Received]
@@ -34461,6 +34492,11 @@ components:
           type: string
         note:
           type: [string, "null"]
+        transaction_summary:
+          description: The saved transaction summary, or `null` when none was sent.
+          oneOf:
+            - $ref: "#/components/schemas/SalesTransactionSummary"
+            - type: "null"
         challan_status:
           type: string
           enum: [Approved, Pending, Partial Received]
@@ -34667,6 +34703,32 @@ components:
           description: Required and > 0 unless `payment_type` is `Credit`; not more than `grand_total`.
         note:
           type: [string, "null"]
+        transaction_summary:
+          description: |
+            Optional. Saved as JSON in the sale's `transaction_summary` column and returned by
+            `GET /sales` and `GET /sales/{id}`. Only the four keys below are saved (other keys are
+            dropped). Not sent: the saved value is kept (also on `PUT`). `null`: the saved value is
+            cleared. The values are not checked against `grand_total` / `paid_amount`.
+          oneOf:
+            - $ref: "#/components/schemas/SalesTransactionSummary"
+            - type: "null"
+
+    SalesTransactionSummary:
+      type: object
+      description: Payment summary of a sale, as entered on the frontend. Every key is optional; any number (also negative) is accepted.
+      properties:
+        received_amount:
+          type: [number, "null"]
+          example: 1000
+        paid_amount:
+          type: [number, "null"]
+          example: 500
+        due_amount:
+          type: [number, "null"]
+          example: 0
+        change_amount:
+          type: [number, "null"]
+          example: 500
 
     SalesPendingChequeRow:
       type: object
