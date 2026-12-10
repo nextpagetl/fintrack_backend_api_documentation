@@ -5918,7 +5918,7 @@ paths:
           are not soft-deleted.
         - `designation` (optional): at most 100 characters. `address` (optional): at most 200
           characters.
-        - `branch_id` (optional): an existing, not soft-deleted, `Approved` branch.
+        - `branch_id` (required): an existing, not soft-deleted, `Approved` branch.
         - `parent_id` (optional): the supervisor — an existing, not soft-deleted, `Approved`
           employee of the logged-in user's company.
         - `status` is optional: `Approved` when not sent; when sent it must be `Approved`,
@@ -5947,6 +5947,7 @@ paths:
                   required:
                     - name
                     - phone
+                    - branch_id
             example:
               name: test
               phone: "01700000002"
@@ -7713,7 +7714,7 @@ paths:
         - **`code` is made by the backend** (same as the web create form): the General Setup
           `customer_prefix` + the next customer number, padded to `voucher_length` digits
           (e.g. `CUID00001739`). Do not send it; a sent `code` is ignored.
-        - `branch_id` defaults to the company's default branch when not sent.
+        - `branch_id` is required: an existing, not soft-deleted branch.
         - **Location is not used by the API:** `division_id`, `district_id`, `upazila_id` and
           `union_id` are saved empty, even when sent (no error).
         - `status` is optional: `Approved` when not sent; when sent it must be `Approved`,
@@ -7743,7 +7744,9 @@ paths:
                   required:
                     - name
                     - customer_group_id
+                    - branch_id
             example:
+              branch_id: 1
               name: test
               customer_group_id: 1
               phone: "01700000012"
@@ -7823,9 +7826,8 @@ paths:
         This is a **partial update**:
 
         - A field that is **not sent** keeps its current value.
-        - A field sent **empty** (`""` or `null`) is saved as `null`. `name` and `customer_group_id`
-          are required, so sending them empty returns `422`. An empty `branch_id` becomes the
-          company's default branch (same as the web form).
+        - A field sent **empty** (`""` or `null`) is saved as `null`. `name`, `customer_group_id`
+          and `branch_id` are required, so sending them empty returns `422`.
         - Sent fields use the same rules as create. One exception: `customer_group_id`,
           `customer_media_id` and `sr_id` may also be the customer's **current** one even if it is
           no longer `Approved` (so it can be kept); a different one must be `Approved`.
@@ -8704,6 +8706,7 @@ paths:
                     - name
                     - supplier_group_id
                     - phone
+                    - branch_id
             example:
               name: test
               supplier_group_id: 1
@@ -14186,7 +14189,7 @@ paths:
         - `name` is required, 2–255 characters. Names do not have to be unique.
         - `account_type_id` is required and must be an existing account type that is not
           soft-deleted (`1` Assets, `2` Liability, `3` Owner's Equity, `4` Income, `5` Expense).
-        - `branch_id` is optional; it is saved as sent (`null` when not sent).
+        - `branch_id` is required: a branch that exists and is not deleted.
         - `parent_id` is set from the account type's root account (general setup values
           `assets`, `liability`, `owners_equity`, `income`, `expense`).
         - `account_code` is generated from the last account group under that root account.
@@ -14209,6 +14212,7 @@ paths:
             schema:
               $ref: "#/components/schemas/AccountGroupRequest"
             example:
+              branch_id: 1
               name: test 2
               account_type_id: 1
 
@@ -14305,6 +14309,7 @@ paths:
                       enum: [Approved, Inactive, Pending]
                       example: Inactive
             example:
+              branch_id: 1
               name: test
               account_type_id: 1
               status: Inactive
@@ -14785,7 +14790,7 @@ paths:
           A level 3 account cannot be a parent (there is no level 4).
         - `is_posted` (optional): `true` / `1` / `"on"` creates a ledger account; anything else
           (or not sent) a parent account.
-        - `branch_id` (optional): `null`, or a branch that exists and is not deleted.
+        - `branch_id` (required): a branch that exists and is not deleted.
         - The account type comes from the parent (or group).
         - `account_code` is generated and is **always unique** (soft-deleted accounts included): the
           first account under a parent gets `AC` + the parent code's digits + `1`
@@ -14816,11 +14821,13 @@ paths:
               parentAccount:
                 summary: A parent account (level 2) under a group
                 value:
+                  branch_id: 1
                   name: test
                   group_id: 2
               ledger:
                 summary: A ledger (level 3) under a parent account
                 value:
+                  branch_id: 1
                   name: test
                   group_id: 2
                   parent_id: 29
@@ -14828,6 +14835,7 @@ paths:
               ledgerUnderLedger:
                 summary: A ledger (level 3) under a ledger (level 2) — both are ledgers
                 value:
+                  branch_id: 1
                   name: test
                   group_id: 2
                   parent_id: 31
@@ -14908,7 +14916,7 @@ paths:
           and its children can all be ledgers.
         - `is_posted` is set to 1 only when sent as `true` / `1` / `"on"`; **not sending it saves
           0** (a ledger becomes a parent account).
-        - `branch_id` is saved as sent (`null` when not sent).
+        - `branch_id` is required: a branch that exists and is not deleted.
         - `status` is always set to `Approved`; use `PATCH /chart-of-accounts/{id}/status` to
           change it.
         - `company_id` is set to the logged-in user's company.
@@ -14935,6 +14943,7 @@ paths:
                     - name
                     - group_id
             example:
+              branch_id: 1
               name: test
               group_id: 2
               parent_id: 29
@@ -20862,7 +20871,7 @@ paths:
         - **Validation** (`422`, see `PurchasesOrderInput`):
           - `order_date` required, `Y-m-d`.
           - `supplier_id` required: an `Approved` supplier of the company (not deleted).
-          - `branch_id` optional (default branch when not sent); when sent it must be one of the
+          - `branch_id` required; it must be one of the
             user's branch access branches (superadmin: any branch).
           - `purchase_requisition_id[]` optional: `Approved` requisitions of the company (not deleted)
             whose `purchases_order_status` is still `Pending`.
@@ -21663,7 +21672,7 @@ paths:
           on or after the general setup `opening_date` (not checked when it is not set), otherwise `422`
           ("The purchase date must be on or after the opening date (…)."). `voucher_no` is **not** taken
           from the body: the voucher no is generated (general setup `purchases_prefix`).
-        - `branch_id` is optional (default branch when not sent); when sent it must be one of the
+        - `branch_id` is required and must be one of the
           user's branch access branches (superadmin: any branch), otherwise `422`.
         - `purchases_order_id` and `account_id` must be **arrays** (as the web form sends them),
           otherwise `422`.
@@ -22590,7 +22599,7 @@ paths:
         - Required: `order_date`, `purchases_id` (only checked as present, as on the web).
           `voucher_no` is **generated** (general setup `purchases_mrr_prefix` + next number), as for the
           MRR made on purchase approval; a `voucher_no` sent is ignored. `store_id` is **required** and must be an existing store
-          (API only; the web form does not require it). `branch_id` is optional (default when not sent)
+          (API only; the web form does not require it). `branch_id` is required
           and must be one of the user's branch access branches, otherwise `422`.
         - The product rows are **not** validated, as on the web server. Send one value per product in the
           same order; a row is saved only when it has an `approved_quantity`. Take the rows from
@@ -24060,8 +24069,8 @@ paths:
         `admin/inventory-transaction-adjustment-store`). Saving uses the existing web code unchanged
         (`InventoryAdjustmentService::store()`), so it works like the web:
 
-        - Required: `date` (`Y-m-d`), `store_id`, `reason`. `branch_id` is optional (default branch when
-          not sent); when sent it must be one of the user's branch access branches, otherwise `422`.
+        - Required: `date` (`Y-m-d`), `store_id`, `reason`. `branch_id` is required and must be one of the user's branch access
+          branches, otherwise `422`.
         - `adjustment_type` (`In` or `Out`) and the product rows (`product_id`, `quantity`, `unit_price`,
           `total_price`, one value per row in the same order) are **required**; a missing or invalid value
           returns `422`. Only `Out` lowers the stock; `In` raises it.
@@ -30420,10 +30429,8 @@ components:
           maxLength: 200
           example: Test Road 2, Test City
         branch_id:
-          type: [integer, "null"]
-          description: |
-            An existing, not soft-deleted, `Approved` branch (on update the employee's current
-            branch is also allowed).
+          type: integer
+          description: "Required on create. An existing, not soft-deleted, `Approved` branch of the logged-in user's company (on update the employee's current branch is also allowed); on update it may be left out, but not sent as `null`."
           example: 1
         parent_id:
           type: [integer, "null"]
@@ -30668,8 +30675,8 @@ components:
           maxLength: 255
           example: null
         branch_id:
-          type: [integer, "null"]
-          description: An existing, not soft-deleted branch. Defaults to the company's default branch.
+          type: integer
+          description: "Required on create. An existing, not soft-deleted branch of the logged-in user's company; on update it may be left out, but not sent as `null`."
           example: 1
         customer_media_id:
           type: [integer, "null"]
@@ -30852,8 +30859,8 @@ components:
           maxLength: 255
           example: null
         branch_id:
-          type: [integer, "null"]
-          description: An existing, not soft-deleted branch.
+          type: integer
+          description: "Required on create. An existing, not soft-deleted branch of the logged-in user's company; on update it may be left out, but not sent as `null`."
           example: 1
         division_id:
           type: [integer, "null"]
@@ -31432,6 +31439,7 @@ components:
       required:
         - name
         - account_type_id
+        - branch_id
       properties:
         name:
           type: string
@@ -31446,9 +31454,9 @@ components:
             `3` Owner's Equity, `4` Income, `5` Expense).
           example: 1
         branch_id:
-          type: [integer, "null"]
-          description: Optional; saved as sent (`null` when not sent).
-          example: null
+          type: integer
+          description: "Required. A branch of the logged-in user's company that exists and is not deleted."
+          example: 1
 
     ChartOfAccount:
       type: object
@@ -31500,6 +31508,7 @@ components:
       description: |
         Account fields. Rules come from the chart of account form settings (same as the web form).
         `name` and `group_id` are required on create and update.
+      required: [branch_id]
       properties:
         name:
           type: string
@@ -31531,9 +31540,9 @@ components:
             selected is posted is invalid."); send `0` instead.
           example: true
         branch_id:
-          type: [integer, "null"]
-          description: Optional; `null` or a branch that exists and is not deleted (`0` is not accepted).
-          example: null
+          type: integer
+          description: "Required. A branch of the logged-in user's company that exists and is not deleted."
+          example: 1
         status:
           type: string
           enum: [Approved, Inactive, Pending]
@@ -33597,7 +33606,7 @@ components:
         `voucher_no`, `total_price[]` and `sub_total` are made by the server (values sent are ignored);
         `note` is never saved (always `null`). `order_status` and `purchases_status` are accepted but
         not used.
-      required: [order_date, supplier_id, product_id, quantity, unit_price]
+      required: [order_date, supplier_id, product_id, quantity, unit_price, branch_id]
       properties:
         order_date:
           type: string
@@ -33609,8 +33618,8 @@ components:
           description: An `Approved` supplier of the company (not deleted). On update the order's current supplier is accepted too.
           example: 1
         branch_id:
-          type: [integer, "null"]
-          description: Optional; default branch when not sent. Must be one of the user's branch access branches.
+          type: integer
+          description: "Required. Must be one of the user's branch access branches."
           example: 1
         purchase_requisition_id:
           type: array
@@ -33882,7 +33891,7 @@ components:
         `opening_date` (not checked when it is not set). `voucher_no` is not taken from the body. `branch_id`
         is checked against the user's branch access, and `purchases_order_id` / `account_id` as arrays;
         everything else is not validated, as on the web. Send one value per product in the same order.
-      required: [purchase_date, supplier_id, payment_type]
+      required: [purchase_date, supplier_id, payment_type, branch_id]
       properties:
         purchase_date:
           type: string
@@ -33910,8 +33919,8 @@ components:
             type: integer
           example: [1]
         branch_id:
-          type: [integer, "null"]
-          description: Optional; default branch when not sent. Must be one of the user's branch access branches.
+          type: integer
+          description: "Required. Must be one of the user's branch access branches."
           example: 1
         bank_id:
           type: [integer, "null"]
@@ -34491,7 +34500,7 @@ components:
         As on the web, `date` is only required (converted with `mysql_date()`, so a date the server cannot read
         becomes another date), `supplier_id` is not checked to exist, and the voucher rows, `credit_total` and
         the amounts are **not** validated (the web checks a payment against the due only in the browser).
-      required: [date, supplier_id, payment_type]
+      required: [date, supplier_id, payment_type, branch_id]
       properties:
         date:
           type: string
@@ -34516,8 +34525,8 @@ components:
           type: [string, "null"]
           example: "2026-11-17"
         branch_id:
-          type: [integer, "null"]
-          description: Optional; default branch when not sent. Must be one of the user's branch access branches.
+          type: integer
+          description: "Required. Must be one of the user's branch access branches."
           example: 1
         account_id:
           type: [integer, "null"]
@@ -34810,7 +34819,7 @@ components:
         and the product rows (`product_id`, `quantity`, `unit_price`, `total_price`) are also required;
         update does not check them (as on the web). `sub_total`, `note` and `account_id` are not
         validated. Send one value per product in the same order.
-      required: [date, store_id, reason]
+      required: [date, store_id, reason, branch_id]
       properties:
         date:
           type: string
@@ -34818,8 +34827,8 @@ components:
           description: "`Y-m-d`."
           example: "2026-11-17"
         branch_id:
-          type: [integer, "null"]
-          description: Optional; default branch when not sent. Must be one of the user's branch access branches.
+          type: integer
+          description: "Required. Must be one of the user's branch access branches."
           example: 1
         store_id:
           type: integer
@@ -34966,7 +34975,7 @@ components:
         is required and must be an existing store (API only), `branch_id` is checked against the user's
         branch access, and `documents`; the product rows are not validated, as on the web server. Send one
         value per product in the same order; a row is saved only when it has an `approved_quantity`.
-      required: [order_date, purchases_id, store_id]
+      required: [order_date, purchases_id, store_id, branch_id]
       properties:
         order_date:
           type: string
@@ -34983,8 +34992,8 @@ components:
           description: The purchase the goods are received for.
           example: 445
         branch_id:
-          type: [integer, "null"]
-          description: Optional; default branch when not sent. Must be one of the user's branch access branches.
+          type: integer
+          description: "Required. Must be one of the user's branch access branches."
           example: 1
         store_id:
           type: integer
@@ -36069,7 +36078,7 @@ components:
         `date` (`Y-m-d`, on or after the general setup `opening_date`), `customer_id` (must exist) and
         `payment_type` are required; `branch_id` must be one of the user's branch access branches; amounts
         can't be negative.
-      required: [date, customer_id, payment_type]
+      required: [date, customer_id, payment_type, branch_id]
       properties:
         date:
           type: string
@@ -36112,8 +36121,8 @@ components:
           format: date
           description: Optional, `Y-m-d` — saved on the pending cheque of a Bank payment.
         branch_id:
-          type: [integer, "null"]
-          description: Must be one of the user's branch access branches.
+          type: integer
+          description: "Required. Must be one of the user's branch access branches."
           example: 1
         sr_id:
           type: [integer, "null"]
