@@ -18027,7 +18027,7 @@ paths:
                     - id: 2
                       company_id: 1
                       date: "2026-07-01"
-                      fiscal_year: "2027-06-30"
+                      fiscal_year: "2026-27"
                       branch_id: 1
                       branch:
                         id: 1
@@ -18054,7 +18054,8 @@ paths:
         Creates a fiscal year for the logged-in user's company. The validation rules are written in
         the API (the same rules as the web form `admin/settings-fiscal_year-create`, plus):
 
-        - `date` and `fiscal_year` are required, in `Y-m-d` format.
+        - `date` and `fiscal_year` are required. `date` is in `Y-m-d` format; `fiscal_year` is
+          free text (max 255 characters), for example `2026-27`.
         - `branch_id` is required and must be an `Approved` branch of the logged-in user's company
           that is not soft-deleted (otherwise `422`: "The selected branch is not active.").
         - The same `date` + `fiscal_year` cannot exist twice for a branch (soft-deleted fiscal
@@ -18097,7 +18098,7 @@ paths:
                   id: 3
                   company_id: 1
                   date: "2026-07-01"
-                  fiscal_year: "2027-06-30"
+                  fiscal_year: "2026-27"
                   branch_id: 1
                   branch:
                     id: 1
@@ -18180,7 +18181,7 @@ paths:
                   id: 2
                   company_id: 1
                   date: "2026-07-01"
-                  fiscal_year: "2027-06-30"
+                  fiscal_year: "2026-27"
                   branch_id: 1
                   branch:
                     id: 1
@@ -18311,7 +18312,7 @@ paths:
                   id: 2
                   company_id: 1
                   date: "2026-07-01"
-                  fiscal_year: "2027-06-30"
+                  fiscal_year: "2026-27"
                   branch_id: 1
                   branch:
                     id: 1
@@ -32694,8 +32695,8 @@ components:
           example: "2026-07-01"
         fiscal_year:
           type: [string, "null"]
-          format: date
-          example: "2027-06-30"
+          description: Free text, for example `2026-27`.
+          example: "2026-27"
         branch_id:
           type: [integer, "null"]
           description: The API always sets a branch; old rows may still be `null`.
@@ -32729,9 +32730,9 @@ components:
           example: "2026-07-01"
         fiscal_year:
           type: string
-          format: date
-          description: "`Y-m-d`."
-          example: "2027-06-30"
+          maxLength: 255
+          description: Free text, for example `2026-27`.
+          example: "2026-27"
         branch_id:
           type: integer
           description: |
@@ -38802,14 +38803,14 @@ components:
                   date:
                     - The date field is required.
             wrongDateFormat:
-              summary: Fiscal year not in Y-m-d format
+              summary: Date not in Y-m-d format
               value:
                 code: 422
                 success: false
-                message: "Validation Failed. The fiscal year does not match the format Y-m-d. "
+                message: "Validation Failed. The date does not match the format Y-m-d. "
                 errors:
-                  fiscal_year:
-                    - The fiscal year does not match the format Y-m-d.
+                  date:
+                    - The date does not match the format Y-m-d.
             missingBranch:
               summary: Branch missing
               value:
