@@ -205,6 +205,8 @@ tags:
     description: Inventory adjustments — stock in / out with a reason (Purchases Manage → Inventory Adjustment)
   - name: Stock
     description: Product stock (Stock Manage)
+  - name: Transfers
+    description: Stock transfers from one store to another (Transfer)
   - name: Sales Quotations
     description: Sales quotations (Sales Transaction → Sales Quotation). Paths and fields keep the backend spelling `quatation`.
   - name: Sales
@@ -24730,6 +24732,1048 @@ paths:
                 success: false
                 message: Status update failed
                 errors: Class name must be a valid object or a string
+
+  /transfers:
+    get:
+      tags:
+        - Transfers
+      summary: List transfers
+      description: |
+        Paginated list of stock transfers (API version of the web list
+        `admin/inventory-transaction-transfer-list`).
+
+        - Dated on or after the **opening date** (general setup `opening_date`) — same rows as the web list.
+        - **Branch limit:** a transfer is listed when its **from** or its **to** branch is one the user's
+          roles have a branch access permission for (`module:branch-access.menu:{branch}.permission:view`).
+          Superadmin sees every branch; a user with no branch permission gets an empty list.
+        - `total_quantity` and `total_price` are formatted like the web list.
+        - `can_edit`: the edit permission, `status` is not `Approved` (update answers `409` for an
+          `Approved` transfer) and **both** branches are the user's.
+        - `can_delete` / `can_change_status`: the permission and **both** branches are the user's (any status).
+        - `can_show`: the view permission.
+
+        Required permission: `module:transfer.menu:transfer.permission:view`
+      operationId: listTransfers
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: search
+          in: query
+          description: Partial match on ID, transfer date, voucher no, total quantity, total price, status, or a from / to branch or store name.
+          schema:
+            type: string
+          example: TRID
+        - name: from_branch_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: to_branch_id
+          in: query
+          schema:
+            type: integer
+          example: 2
+        - name: from_store_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: to_store_id
+          in: query
+          schema:
+            type: integer
+          example: 3
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [Approved, Pending, Inactive, Cancel]
+        - name: from_date
+          in: query
+          description: On `transfer_date`.
+          schema:
+            type: string
+            format: date
+          example: "2026-12-01"
+        - name: to_date
+          in: query
+          description: On `transfer_date`; must be on or after `from_date`.
+          schema:
+            type: string
+            format: date
+          example: "2026-12-31"
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [id, transfer_date, voucher_no, total_quantity, total_price, status, created_at]
+            default: id
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: per_page
+          in: query
+          description: Rows per page (1–100).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+
+      responses:
+        "200":
+          description: Transfers
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: integer
+                                voucher_no:
+                                  type: string
+                                transfer_date:
+                                  type: string
+                                  format: date
+                                from_branch:
+                                  type: object
+                                  nullable: true
+                                  properties:
+                                    id:
+                                      type: integer
+                                    name:
+                                      type: string
+                                from_store:
+                                  type: object
+                                  nullable: true
+                                  properties:
+                                    id:
+                                      type: integer
+                                    name:
+                                      type: string
+                                to_branch:
+                                  type: object
+                                  nullable: true
+                                  properties:
+                                    id:
+                                      type: integer
+                                    name:
+                                      type: string
+                                to_store:
+                                  type: object
+                                  nullable: true
+                                  properties:
+                                    id:
+                                      type: integer
+                                    name:
+                                      type: string
+                                total_quantity:
+                                  type: string
+                                  description: Formatted like the web list.
+                                total_price:
+                                  type: string
+                                  description: Formatted like the web list.
+                                status:
+                                  type: string
+                                  enum: [Approved, Pending, Inactive, Cancel]
+                                can_edit:
+                                  type: boolean
+                                can_delete:
+                                  type: boolean
+                                can_show:
+                                  type: boolean
+                                can_change_status:
+                                  type: boolean
+                          pagination:
+                            $ref: "#/components/schemas/PaginationMeta"
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - id: 597
+                      voucher_no: TRID00000597
+                      transfer_date: "2026-12-10"
+                      from_branch:
+                        id: 1
+                        name: test
+                      from_store:
+                        id: 1
+                        name: test 2
+                      to_branch:
+                        id: 2
+                        name: test 3
+                      to_store:
+                        id: 3
+                        name: test 4
+                      total_quantity: "5.00"
+                      total_price: "50.00"
+                      status: Approved
+                      can_edit: false
+                      can_delete: true
+                      can_show: true
+                      can_change_status: true
+                  pagination:
+                    current_page: 1
+                    per_page: 10
+                    total: 597
+                    last_page: 60
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "422":
+          description: A filter has a wrong value (dates must be `Y-m-d` and `to_date` on or after `from_date`; IDs must be integers; `status` / `sort_by` / `sort_dir` / `per_page` out of range).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected status is invalid. "
+                errors:
+                  status:
+                    - The selected status is invalid.
+
+    post:
+      tags:
+        - Transfers
+      summary: Create transfer
+      description: |
+        Creates a stock transfer from one store to another (API version of the web form
+        `admin/inventory-transaction-transfer-create`, saved by `admin/inventory-transaction-transfer-store`).
+        Saving uses the existing `TransferService::store()` — same as the web, in one transaction:
+
+        - The transfer is saved with `status` `Approved`.
+        - The product rows are saved with `unit_price` = the product's average purchase price
+          (`in` / `lin` stock rows of the product and batch; `0` when there are none) and
+          `total_price` = `unit_price × quantity`; the transfer's `total_price` / `grand_total` is their sum.
+        - Stock is taken out of the from store (`tout` stock rows, general voucher `form_id` 11) and put
+          into the to store (`tin` stock rows, general voucher `form_id` 10), and both stock summaries are updated.
+
+        Rules (written in the API, not read from the web form setup):
+
+        - `transfer_date` required (`Y-m-d`), on or after the general setup `opening_date` (not checked
+          when it is not set).
+        - `from_branch_id` / `to_branch_id` required, both must be the user's branch access branches.
+        - `from_store_id` / `to_store_id` required, each a store of its branch, and not the same store.
+        - `product_id[]` (at least one, `Approved` products), `batch_no[]` and `quantity[]` (above 0)
+          required; `pack_size[]` / `pack_no[]` (0 or more) optional — saved as `null` when not sent.
+          Every array has one value per product, in the same order.
+        - **Stock check:** the from store must have the quantity of each product and batch (rows of the
+          same product and batch are added together), otherwise `422` — the web does not check this.
+        - `voucher_no` is generated (general setup `transfer_prefix`, e.g. `TRID00000597`); a sent
+          `voucher_no` is not used.
+        - `documents` (optional), either:
+          - a **path** from `POST /transfers/documents` (the user's upload from the last 24 hours) —
+            copied to `public/uploads/inventoryTransfer/{id}/` in the same transaction; or
+          - an **image file** (send the request as `multipart/form-data`) — handled the same way.
+        - If saving fails nothing is saved and the API returns `500`.
+
+        Required permission: `module:transfer.menu:transfer.permission:create`
+      operationId: createTransfer
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: &transferInput
+              type: object
+              required: [transfer_date, from_branch_id, from_store_id, to_branch_id, to_store_id, product_id, batch_no, quantity]
+              properties:
+                transfer_date:
+                  type: string
+                  format: date
+                from_branch_id:
+                  type: integer
+                from_store_id:
+                  type: integer
+                to_branch_id:
+                  type: integer
+                to_store_id:
+                  type: integer
+                  description: Must be different from `from_store_id`.
+                note:
+                  type: string
+                  nullable: true
+                documents:
+                  type: string
+                  nullable: true
+                  description: A path from `POST /transfers/documents`.
+                product_id:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: integer
+                batch_no:
+                  type: array
+                  description: Batch ID, one per product.
+                  items:
+                    type: integer
+                quantity:
+                  type: array
+                  description: Above 0, one per product.
+                  items:
+                    type: number
+                pack_size:
+                  type: array
+                  nullable: true
+                  items:
+                    type: number
+                    nullable: true
+                pack_no:
+                  type: array
+                  nullable: true
+                  items:
+                    type: number
+                    nullable: true
+            example:
+              transfer_date: "2026-12-10"
+              from_branch_id: 1
+              from_store_id: 1
+              to_branch_id: 2
+              to_store_id: 3
+              note: null
+              documents: public/uploads/inventoryTransfer/tmp/2/5291794896225.png
+              product_id: [159]
+              batch_no: [49]
+              pack_size: [1]
+              pack_no: [5]
+              quantity: [5]
+          multipart/form-data:
+            schema:
+              allOf:
+                - *transferInput
+                - type: object
+                  properties:
+                    documents:
+                      type: string
+                      format: binary
+                      description: An image file.
+
+      responses:
+        "201":
+          description: Transfer created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 201
+                success: true
+                message: Transfer created successfully.
+                data: &transferExample
+                  id: 597
+                  company_id: 1
+                  transfer_date: "2026-12-10"
+                  voucher_no: TRID00000597
+                  from_branch_id: 1
+                  from_store_id: 1
+                  to_branch_id: 2
+                  to_store_id: 3
+                  documents: public/uploads/inventoryTransfer/597/5291794896225.png
+                  total_quantity: 5
+                  total_price: 50
+                  subtotal: null
+                  grand_total: 50
+                  note: null
+                  status: Approved
+                  updated_by: 2
+                  created_by: null
+                  deleted_by: null
+                  deleted_at: null
+                  created_at: "2026-12-10T06:20:10.000000Z"
+                  updated_at: "2026-12-10T06:20:10.000000Z"
+                  transfer_details:
+                    - id: 1201
+                      transfer_id: 597
+                      branch_id: 2
+                      batch_no: 49
+                      store_id: 3
+                      pack_size: 1
+                      pack_no: 5
+                      date: "2026-12-10"
+                      quantity: 5
+                      unit_price: 10
+                      total_price: 50
+                      company_id: 1
+                      product_id: 159
+                      product:
+                        id: 159
+                        code: null
+                        name: test
+                        product_category_id: 7
+                        status: Approved
+                        product_brand_id: 1
+                        company_id: 1
+                      batch:
+                        id: 49
+                        name: test
+                  f_branch:
+                    id: 1
+                    name: test
+                    email: null
+                    phone: null
+                    address: null
+                  t_branch:
+                    id: 2
+                    name: test 3
+                    email: null
+                    phone: null
+                    address: null
+                  f_store:
+                    id: 1
+                    name: test 2
+                    email: null
+                    phone: null
+                    address: null
+                  t_store:
+                    id: 3
+                    name: test 4
+                    email: null
+                    phone: null
+                    address: null
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          description: A field is missing or wrong, a branch is not the user's, a store is not of its branch, or the from store does not have enough stock.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. Not enough stock in the from store for product 159, batch 49 (stock 3). "
+                errors:
+                  quantity:
+                    - Not enough stock in the from store for product 159, batch 49 (stock 3).
+
+        "500":
+          description: Saving failed; nothing is saved. `errors` is `Server Error` when `APP_DEBUG` is off, the error details when it is on.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Transfer could not be saved.
+                errors: Server Error
+
+  /transfers/documents:
+    post:
+      tags:
+        - Transfers
+      summary: Upload transfer document
+      description: |
+        Step 1 of the two-step document upload. The image is saved with the existing `helper::upload()`
+        (500×500, as the web upload) in the logged-in user's temporary folder
+        `public/uploads/inventoryTransfer/tmp/{user_id}/`, and its `path` is returned.
+        **Nothing is written to the database.**
+
+        Step 2: send the `path` in `documents` to `POST /transfers` or `PUT /transfers/{id}`. Temporary
+        files never used are deleted after 24 hours (`uploads:clean-tmp`).
+
+        Required permission: `module:transfer.menu:transfer.permission:create` or `...permission:edit`
+      operationId: uploadTransferDocument
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [document]
+              properties:
+                document:
+                  type: string
+                  format: binary
+                  description: An image file.
+
+      responses:
+        "201":
+          description: Uploaded to the temporary folder.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TmpDocumentUploaded"
+              example:
+                code: 201
+                success: true
+                message: Document uploaded successfully.
+                data:
+                  path: public/uploads/inventoryTransfer/tmp/2/5291794896225.png
+                  url: /storage/uploads/inventoryTransfer/tmp/2/5291794896225.png
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          description: "`document` is missing or is not an image."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The document must be an image. "
+                errors:
+                  document:
+                    - The document must be an image.
+
+  /transfers/{id}:
+    get:
+      tags:
+        - Transfers
+      summary: Get transfer
+      description: |
+        One transfer with its products (API version of the web page
+        `admin/inventory-transaction-transfer-show/{id}`; also the data for the edit form):
+
+        - `transfer`: every transfer column, `transfer_details` with each product and batch, and
+          `f_branch` / `t_branch` / `f_store` / `t_store` (name, email, phone, address). It also carries
+          what the web page works out: `date_formatted`, on each row `pack_size_formatted`,
+          `pack_no_formatted` and `quantity_formatted`, `total_quantity_formatted` (Subtotal / Total),
+          `total_pack_no_formatted`, `amount_in_words` ("In Word") and `documents_url`.
+        - `active_columns`: the product row columns the page shows (the transfer details form setup).
+        - `company_info`: the company record (page footer).
+
+        `404` when the ID is not numeric, not found, or neither its from nor its to branch is the user's
+        (same limit as the list).
+
+        Required permission: `module:transfer.menu:transfer.permission:view`
+      operationId: getTransfer
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          example: 597
+
+      responses:
+        "200":
+          description: Transfer
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          transfer:
+                            type: object
+                            additionalProperties: true
+                          active_columns:
+                            type: array
+                            items:
+                              type: string
+                          company_info:
+                            type: object
+                            additionalProperties: true
+              example:
+                code: 200
+                success: true
+                message: Detail data
+                data:
+                  transfer:
+                    id: 597
+                    company_id: 1
+                    transfer_date: "2026-12-10"
+                    voucher_no: TRID00000597
+                    from_branch_id: 1
+                    from_store_id: 1
+                    to_branch_id: 2
+                    to_store_id: 3
+                    documents: public/uploads/inventoryTransfer/597/5291794896225.png
+                    total_quantity: 5
+                    total_price: 50
+                    subtotal: null
+                    grand_total: 50
+                    note: null
+                    status: Approved
+                    updated_by: 2
+                    created_by: null
+                    deleted_by: null
+                    deleted_at: null
+                    created_at: "2026-12-10T06:20:10.000000Z"
+                    updated_at: "2026-12-10T06:20:10.000000Z"
+                    date_formatted: 10-12-2026
+                    total_quantity_formatted: "5.00"
+                    total_pack_no_formatted: "5.00"
+                    amount_in_words: Five Only
+                    documents_url: /storage/uploads/inventoryTransfer/597/5291794896225.png
+                    transfer_details:
+                      - id: 1201
+                        transfer_id: 597
+                        branch_id: 2
+                        batch_no: 49
+                        store_id: 3
+                        pack_size: 1
+                        pack_no: 5
+                        date: "2026-12-10"
+                        quantity: 5
+                        unit_price: 10
+                        total_price: 50
+                        company_id: 1
+                        product_id: 159
+                        pack_size_formatted: "1.00"
+                        pack_no_formatted: "5.00"
+                        quantity_formatted: "5.00"
+                        product:
+                          id: 159
+                          code: null
+                          name: test
+                          product_category_id: 7
+                          status: Approved
+                          product_brand_id: 1
+                          company_id: 1
+                        batch:
+                          id: 49
+                          name: test
+                    f_branch:
+                      id: 1
+                      name: test
+                      email: null
+                      phone: null
+                      address: null
+                    t_branch:
+                      id: 2
+                      name: test 3
+                      email: null
+                      phone: null
+                      address: null
+                    f_store:
+                      id: 1
+                      name: test 2
+                      email: null
+                      phone: null
+                      address: null
+                    t_store:
+                      id: 3
+                      name: test 4
+                      email: null
+                      phone: null
+                      address: null
+                  active_columns: [product_id, batch_no, pack_size, pack_no, quantity]
+                  company_info:
+                    id: 1
+                    company_id: 1
+                    name: test
+                    phone: "+8801778835183"
+                    website: https://www.demo.com
+                    invoice_logo: public/uploads/invoice/8511792563861.png
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          description: Not numeric, not found, or neither branch is the user's.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 404
+                success: false
+                message: Not Found
+                errors: Data Not Found
+
+    put:
+      tags:
+        - Transfers
+      summary: Update transfer
+      description: |
+        Updates a transfer (API version of `admin/inventory-transaction-transfer-update/{id}`; the form
+        data comes from `GET /transfers/{id}`). Same body and rules as create.
+
+        - An `Approved` transfer cannot be updated: `409` (the web allows any status). Change its status
+          to `Pending` first.
+        - `404` when the ID is not numeric, not found, or its from and to branches are not **both** the
+          user's. The new `from_branch_id` / `to_branch_id` must also be the user's (`422`).
+        - `voucher_no` is kept (a sent one is not used).
+        - **Stock check:** the old transfer is taken back and the new one is saved, so the net change of
+          every store, product and batch is checked: the from store must have enough stock, and the old
+          to store must not have used the stock it received — otherwise `422`.
+        - Saving uses the existing `TransferService::update()`, in one transaction: the old transfer's
+          stock is taken back (its stock summaries, `tout` / `tin` stock rows and general vouchers),
+          the transfer and its rows are saved again, the stock is moved again and `status` is set to `Approved`.
+        - If taking the old stock back fails — for example a store's stock summary row for a product and
+          batch is not found — **nothing is changed** (the whole update is rolled back) and the API returns `500`.
+        - `documents`: a path or an image file, as in create; not sent — kept. When a new document is
+          saved, the previous file is deleted — only a file in the API folder
+          `public/uploads/inventoryTransfer/{id}/`; a web upload is kept. To send a file use
+          `POST /transfers/{id}` with `_method=PUT` as `multipart/form-data` (PHP does not read files on a real `PUT`).
+
+        Required permission: `module:transfer.menu:transfer.permission:edit`
+      operationId: updateTransfer
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          example: 597
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *transferInput
+            example:
+              transfer_date: "2026-12-10"
+              from_branch_id: 1
+              from_store_id: 1
+              to_branch_id: 2
+              to_store_id: 3
+              note: null
+              product_id: [159]
+              batch_no: [49]
+              pack_size: [1]
+              pack_no: [4]
+              quantity: [4]
+          multipart/form-data:
+            schema:
+              allOf:
+                - *transferInput
+                - type: object
+                  properties:
+                    _method:
+                      type: string
+                      enum: [PUT]
+                      description: Send with `POST` to upload a file.
+                    documents:
+                      type: string
+                      format: binary
+                      description: An image file.
+
+      responses:
+        "200":
+          description: Transfer updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 200
+                success: true
+                message: Transfer updated successfully.
+                data: *transferExample
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          description: Not numeric, not found, or its from and to branches are not both the user's.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 404
+                success: false
+                message: Not Found
+                errors: Data Not Found
+
+        "409":
+          description: The transfer is `Approved`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: Approved transfers cannot be updated.
+                errors:
+                  status: Approved
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          description: A field is missing or wrong, a branch is not the user's, a store is not of its branch, or the stock after this change would go below 0.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. Not enough stock after this change for product 159, batch 49 in store 1 (stock 0). "
+                errors:
+                  quantity:
+                    - Not enough stock after this change for product 159, batch 49 in store 1 (stock 0).
+
+        "500":
+          description: |
+            Saving failed; nothing is changed (the whole update is rolled back), including when the old
+            stock cannot be taken back because a stock summary row is not found. `errors` is `Server Error`
+            when `APP_DEBUG` is off, the error details when it is on (e.g.
+            `Stock summary not found for product 159, batch 49 in store 1.`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Transfer could not be updated.
+                errors: Server Error
+
+    delete:
+      tags:
+        - Transfers
+      summary: Delete transfer
+      description: |
+        Deletes a transfer (API version of `admin/inventory-transaction-transfer-delete/{id}`) with the
+        existing `TransferService::destroy()`, in one transaction: each row's quantity is put back on the
+        from store's stock summary and taken off the to store's stock summary, the transfer's `tout` / `tin`
+        stock rows and general vouchers (`form_id` 11 / 10) are removed, then the transfer and its rows
+        are soft-deleted. Any status can be deleted (as on the web). The document file is kept.
+
+        - `404` when the ID is not numeric, not found, or its from and to branches are not **both** the user's.
+        - `409` when the transferred stock has already been used (taking it off the to store's stock
+          summary would make it negative) — the web has no such check.
+        - `500` when deleting fails — for example a store's stock summary row for a product and batch is
+          not found. **Nothing is deleted** (the whole delete is rolled back).
+
+        Required permission: `module:transfer.menu:transfer.permission:delete`
+      operationId: deleteTransfer
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          example: 597
+
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 200
+                success: true
+                message: Transfer deleted successfully.
+                data:
+                  id: 597
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          description: Not numeric, not found, or its from and to branches are not both the user's.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 404
+                success: false
+                message: Not Found
+                errors: Data Not Found
+
+        "409":
+          description: The transferred stock has already been used.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: The transferred stock has already been used and cannot be deleted.
+                errors: null
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "500":
+          description: |
+            Deleting failed; nothing is deleted (the whole delete is rolled back), including when a stock
+            summary row is not found. `errors` is `Server Error` when `APP_DEBUG` is off, the error details
+            when it is on (e.g. `Stock summary not found for product 159, batch 49 in store 1.`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Transfer could not be deleted.
+                errors: Server Error
+
+  /transfers/{id}/status/{status}:
+    patch:
+      tags:
+        - Transfers
+      summary: Change transfer status
+      description: |
+        Sets a transfer's `status` (API version of `admin/inventory-transaction-transfer-status/{id}/{status}`)
+        with the existing `TransferService::statusUpdate()`. No request body.
+
+        - Only the `status` column changes; **stock is not changed** (the stock moves when the transfer is
+          saved, whatever its status).
+        - `status` must be `Approved` or `Pending`. `Cancel` and `Inactive` are not allowed (`422`), as they
+          would leave the transferred stock moved.
+        - Set `Pending` to make an `Approved` transfer editable (`PUT /transfers/{id}`).
+        - `404` when the ID is not numeric, not found, or its from and to branches are not **both** the user's.
+
+        Required permission: `module:transfer.menu:transfer.permission:change-status`
+      operationId: changeTransferStatus
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          example: 597
+        - name: status
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [Approved, Pending]
+          example: Pending
+
+      responses:
+        "200":
+          description: Status changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 200
+                success: true
+                message: Transfer status updated successfully.
+                data:
+                  id: 597
+                  status: Pending
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          description: Not numeric, not found, or its from and to branches are not both the user's.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 404
+                success: false
+                message: Not Found
+                errors: Data Not Found
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          description: "`{status}` is not `Approved` or `Pending`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. Transfer status cannot be changed to Cancel or Inactive. "
+                errors:
+                  status:
+                    - Transfer status cannot be changed to Cancel or Inactive.
 
   /stock-info:
     get:
