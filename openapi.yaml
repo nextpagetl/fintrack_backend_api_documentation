@@ -2930,7 +2930,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name, email, phone, address, is_default or status.
+          description: Partial match on name, email, phone or address.
           schema:
             type: string
           example: test
@@ -3407,7 +3407,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name, email, phone, address or status.
+          description: Partial match on name, email, phone or address.
           schema:
             type: string
           example: Tongi
@@ -3967,7 +3967,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name, Bangla name, URL or status.
+          description: Partial match on name, Bangla name or URL.
           schema:
             type: string
           example: Dhaka
@@ -4398,7 +4398,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name, Bangla name, URL or status.
+          description: Partial match on name, Bangla name or URL.
           schema:
             type: string
           example: Comilla
@@ -4887,7 +4887,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name, Bangla name or URL.
+          description: Partial match on name, Bangla name or URL.
           schema:
             type: string
           example: Test
@@ -5342,7 +5342,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name, Bangla name or URL.
+          description: Partial match on name, Bangla name or URL.
           schema:
             type: string
           example: Test
@@ -5798,7 +5798,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name, designation, email, phone or address.
+          description: Partial match on name, designation, email, phone or address.
           schema:
             type: string
           example: Test
@@ -6299,7 +6299,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name or status.
+          description: Partial match on name.
           schema:
             type: string
           example: acc
@@ -6702,7 +6702,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name or status.
+          description: Partial match on name.
           schema:
             type: string
           example: Wholesale
@@ -7126,7 +7126,7 @@ paths:
           example: Approved
         - name: search
           in: query
-          description: Partial match on ID, name or status.
+          description: Partial match on name.
           schema:
             type: string
           example: test
@@ -7552,7 +7552,7 @@ paths:
         - name: search
           in: query
           description: |
-            Partial match on ID, code, name, email, phone, TIN, or the customer group, branch or
+            Partial match on code, name, email, phone, TIN, or the customer group, branch or
             sales representative name.
           schema:
             type: string
@@ -8103,7 +8103,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name or status.
+          description: Partial match on name.
           schema:
             type: string
           example: Importer
@@ -8515,7 +8515,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, code, name, email, phone, TIN or supplier group name.
+          description: Partial match on code, name, email, phone, TIN or supplier group name.
           schema:
             type: string
           example: Test
@@ -9036,7 +9036,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name or status.
+          description: Partial match on name.
           schema:
             type: string
           example: KG
@@ -9438,7 +9438,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name or status.
+          description: Partial match on name.
           schema:
             type: string
           example: RM
@@ -9854,7 +9854,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name, priority, status or parent name.
+          description: Partial match on name, priority or parent name.
           schema:
             type: string
           example: Textile
@@ -10322,7 +10322,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name or status.
+          description: Partial match on name.
           schema:
             type: string
           example: Raw Material
@@ -10732,7 +10732,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, bank name, account name, account number, branch or status.
+          description: Partial match on bank name, account name, account number or branch.
           schema:
             type: string
           example: Islami
@@ -11187,7 +11187,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name or status.
+          description: Partial match on name.
           schema:
             type: string
           example: Inc
@@ -11376,7 +11376,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name, note or status.
+          description: Partial match on name or note.
           schema:
             type: string
           example: Bank
@@ -11867,7 +11867,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name or status.
+          description: Partial match on name.
           schema:
             type: string
           example: Discount
@@ -12318,7 +12318,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name or status.
+          description: Partial match on name.
           schema:
             type: string
           example: Discount
@@ -12770,7 +12770,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name or adjustment type.
+          description: Partial match on name.
           schema:
             type: string
           example: Damage
@@ -13234,7 +13234,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name or status.
+          description: Partial match on name.
           schema:
             type: string
           example: Center
@@ -13647,7 +13647,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name, description or status.
+          description: Partial match on name or description.
           schema:
             type: string
           example: Water
@@ -14087,7 +14087,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, account code, name or status.
+          description: Partial match on account code or name.
           schema:
             type: string
           example: Assets
@@ -14650,7 +14650,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, account code or name.
+          description: Partial match on account code or name.
           schema:
             type: string
           example: test
@@ -15171,7 +15171,7 @@ paths:
         - name: search
           in: query
           description: |
-            Partial match on ID, code, name, purchase price, sale price, low stock, description, or
+            Partial match on code, name, purchase price, sale price, low stock, description, or
             the brand, unit, category or product type name.
           schema:
             type: string
@@ -15902,7 +15902,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, voucher no, total balance, or a customer's name or code.
+          description: Partial match on voucher no, total balance, or a customer's name or code.
           schema:
             type: string
           example: COID
@@ -16341,7 +16341,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on opening ID, voucher no, supplier name or opening balance.
+          description: Partial match on voucher no, supplier name or opening balance.
           schema:
             type: string
           example: SOID
@@ -16750,7 +16750,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on opening ID, voucher no, product name, batch name, branch name or store name.
+          description: Partial match on voucher no, product name, batch name, branch name or store name.
           schema:
             type: string
           example: IOID
@@ -17539,7 +17539,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name, email, phone or status.
+          description: Partial match on name, email or phone.
           schema:
             type: string
           example: FinTrack
@@ -17954,7 +17954,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, date, fiscal year or status.
+          description: Partial match on date or fiscal year.
           schema:
             type: string
           example: "2026"
@@ -18353,7 +18353,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name, currency symbol or status.
+          description: Partial match on name or currency symbol.
           schema:
             type: string
           example: Taka
@@ -18788,7 +18788,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, brand, year, registration number, chassis number or status.
+          description: Partial match on brand, year, registration number or chassis number.
           schema:
             type: string
           example: Toyota
@@ -19196,7 +19196,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name, email or phone.
+          description: Partial match on name, email or phone.
           schema:
             type: string
           example: test
@@ -20066,7 +20066,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, voucher no, requisition date, total qty, note, either status, branch name or department name.
+          description: Partial match on voucher no, requisition date, total qty, note, branch name or department name.
           schema:
             type: string
           example: PRID
@@ -20714,7 +20714,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, voucher no, order date, grand total, total qty, note, either status, supplier name or branch name.
+          description: Partial match on voucher no, order date, grand total, total qty, note, supplier name or branch name.
           schema:
             type: string
           example: POID
@@ -21513,7 +21513,7 @@ paths:
         - name: search
           in: query
           description: |
-            Partial match, same fields as the web list search: ID, purchases status, MRR status, purchase date,
+            Partial match on purchase date,
             voucher no, voucher reference, payment type, cheque number, cheque date, subtotal, discount,
             grand total, total qty, paid amount, due amount (the stored value), supplier name, branch
             name, store name, bank name or purchases order voucher no.
@@ -22453,7 +22453,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: "Partial match, same fields as the web list search: ID, status, order date, voucher no, total qty, note, branch name, purchase voucher no or store name."
+          description: "Partial match on order date, voucher no, total qty, note, branch name, purchase voucher no or store name."
           schema:
             type: string
           example: PMID
@@ -23153,7 +23153,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, status, date, voucher no, payment type, cheque number, cheque date, credit, supplier name, branch name or bank name.
+          description: Partial match on date, voucher no, payment type, cheque number, cheque date, credit, supplier name, branch name or bank name.
           schema:
             type: string
           example: PAID
@@ -23906,7 +23906,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, status, date, voucher no, adjustment type, subtotal, total qty, grand total, note, reason name, branch name or store name.
+          description: Partial match on date, voucher no, subtotal, total qty, grand total, note, reason name, branch name or store name.
           schema:
             type: string
           example: IAID
@@ -24770,7 +24770,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, transfer date, voucher no, total quantity, total price, status, or a from / to branch or store name.
+          description: Partial match on transfer date, voucher no, total quantity, total price, or a from / to branch or store name.
           schema:
             type: string
           example: TRID
@@ -25973,7 +25973,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, voucher no, quotation date, grand total, note, customer name or branch name.
+          description: Partial match on voucher no, quotation date, grand total, note, customer name or branch name.
           schema:
             type: string
           example: SQID
@@ -26730,7 +26730,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, voucher no, sales date, subtotal, grand total, total qty, note, customer name, branch name or store name.
+          description: Partial match on voucher no, sales date, subtotal, grand total, total qty, note, customer name, branch name or store name.
           schema:
             type: string
           example: SLID
@@ -27499,7 +27499,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, voucher no, challan date, note, total qty, customer name, branch name or store name.
+          description: Partial match on voucher no, challan date, note, total qty, customer name, branch name or store name.
           schema:
             type: string
           example: DCID
@@ -28107,7 +28107,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, receive / cheque / deposit date, cheque voucher no, cheque number, payment, note, bank name, sale payment voucher no or customer name.
+          description: Partial match on receive / cheque / deposit date, cheque voucher no, cheque number, payment, note, bank name, sale payment voucher no or customer name.
           schema:
             type: string
           example: test
@@ -28435,7 +28435,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, date, voucher no, payment type, cheque number, cheque date, credit, customer name, branch name or bank name.
+          description: Partial match on date, voucher no, payment type, cheque number, cheque date, credit, customer name, branch name or bank name.
           schema:
             type: string
           example: test
