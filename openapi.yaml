@@ -18450,10 +18450,10 @@ paths:
       description: |
         Creates a currency for the logged-in user's company (API version of the web form
         `admin/settings-currency-create`). The validation rules are written in the API (they are
-        not read from the web form settings): `name` (2–100), `currency_symbol` (max 10) and
-        `exchange_rate` (greater than 0) are required.
+        not read from the web form settings): `name` (2–100), `currency_symbol` (max 10),
+        `exchange_rate` (greater than 0) and `status` are required.
 
-        - `status` is always saved as `Approved`, even if another value is sent.
+        - `status` is required and is saved from the body: `Approved`, `Inactive`, `Pending` or `Cancel`.
         - `name` must be unique within the logged-in user's company (not case-sensitive).
           Soft-deleted currencies are not counted.
         - `exchange_rate` is stored with 2 decimals.
@@ -18472,7 +18472,16 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CurrencyRequest"
+              allOf:
+                - $ref: "#/components/schemas/CurrencyRequest"
+                - type: object
+                  required:
+                    - status
+                  properties:
+                    status:
+                      type: string
+                      enum: [Approved, Inactive, Pending, Cancel]
+                      example: Approved
 
       responses:
         "201":
@@ -18519,7 +18528,7 @@ paths:
       description: |
         Updates a currency (API version of the web edit form `admin/settings-currency-edit/{id}`).
         Send the full currency data: every field is saved from the body. The validation rules are
-        the same as the create endpoint, plus a required status.
+        the same as the create endpoint (including the required status).
 
         - `name` must be unique within the logged-in user's company; the currency's own name may be kept.
         - `status` is taken from the body (`Approved`, `Inactive`, `Pending` or `Cancel`).
@@ -38885,7 +38894,7 @@ components:
                   exchange_rate:
                     - The exchange rate field must be greater than 0.
             invalidStatus:
-              summary: Update only — status missing or not Approved / Inactive / Pending / Cancel
+              summary: Status missing or not Approved / Inactive / Pending / Cancel (create and update)
               value:
                 code: 422
                 success: false
