@@ -1266,8 +1266,8 @@ paths:
           - `customer_group`, `customer_media`, `sales_representative`: must be `Approved` and of the company.
           - `branch`: empty means the default branch.
         - All rows are saved in one transaction: if saving any row fails, nothing is saved (`500`).
-        - `status`: empty means `Approved`; otherwise exactly one of `Approved`, `Inactive`, `Pending`,
-          `Cancel` (case-sensitive).
+        - `status`: empty means `Approved`; otherwise exactly one of `Approved`, `Inactive`, `Pending`
+          (case-sensitive).
 
         ### menu `customer-group`
 
@@ -1280,7 +1280,7 @@ paths:
           other columns). No data after column B.
         - `name`: required, 2–100 characters, unique among the customer groups (case-insensitive;
           soft-deleted groups are not counted) and not repeated in the file.
-        - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending`, `Cancel` (case-sensitive).
+        - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending` (case-sensitive).
 
         ### menu `supplier`
 
@@ -1324,7 +1324,7 @@ paths:
         - `name`: required, 2–100 characters (same rules as `POST /supplier-groups`), unique among the
           company's supplier groups (case-insensitive; soft-deleted groups are not counted) and not
           repeated in the file. Spaces at the start / end are removed.
-        - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending`, `Cancel` (case-sensitive).
+        - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending` (case-sensitive).
 
         ### menu `product-category`
 
@@ -1342,7 +1342,7 @@ paths:
           that already exists and is not soft-deleted (`Parent category 'test x' not found. Use the exact
           name.`). A category added earlier in the same file cannot be used as a parent.
         - `priority`: optional, a whole number.
-        - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending`, `Cancel` (case-sensitive).
+        - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending` (case-sensitive).
 
         ### menu `product-unit`
 
@@ -1357,7 +1357,7 @@ paths:
         - `name`: required, 2–100 characters (same rules as `POST /units`), unique among the
           company's units (case-insensitive, so `kg` is taken when `KG` exists; soft-deleted units are
           not counted) and not repeated in the file (case-insensitive). Spaces at the start / end are removed.
-        - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending`, `Cancel` (case-sensitive).
+        - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending` (case-sensitive).
 
         ### menu `product-brand`
 
@@ -1372,7 +1372,7 @@ paths:
         - `name`: required, 2–100 characters (same rules as `POST /product-brands`), unique among
           brands that are not soft-deleted (case-insensitive, of any company) and not repeated in the
           file (case-insensitive). Spaces at the start / end are removed.
-        - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending`, `Cancel` (case-sensitive).
+        - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending` (case-sensitive).
 
         ### menu `product-type`
 
@@ -1387,7 +1387,7 @@ paths:
         - `name`: required, 2–100 characters (same rules as `POST /product-types`), unique among the
           company's product types (case-insensitive; soft-deleted product types are not counted) and
           not repeated in the file (case-insensitive). Spaces at the start / end are removed.
-        - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending`, `Cancel` (case-sensitive).
+        - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending` (case-sensitive).
 
         ### menu `product`
 
@@ -1411,7 +1411,7 @@ paths:
           new is created. Empty `category`, `brand` or `product_type` means none.
         - `alert_quantity` is saved as the product's `low_stock`.
         - `status`: optional; **empty means `Approved`**, otherwise exactly one of `Approved`,
-          `Inactive`, `Pending`, `Cancel` (case-sensitive).
+          `Inactive`, `Pending` (case-sensitive).
         - `type_id` is `Pos Product`; images are not imported (add them later with `PUT /products/{id}`).
 
         ### menu `department`
@@ -1428,7 +1428,7 @@ paths:
           company's departments (case-insensitive; soft-deleted departments are not counted) and not
           repeated in the file (case-insensitive). Spaces at the start / end are removed.
         - `status`: optional; **empty means `Approved`**, otherwise exactly one of `Approved`,
-          `Inactive`, `Pending`, `Cancel` (case-sensitive).
+          `Inactive`, `Pending` (case-sensitive).
 
         ### menu `employee`
 
@@ -1455,7 +1455,7 @@ paths:
           (`The supervisor "test" is not active.`) is an error; nothing new is created. Empty means
           none. An employee added earlier in the same file cannot be used as a supervisor.
         - `status`: optional; **empty means `Approved`**, otherwise exactly one of `Approved`,
-          `Inactive`, `Pending`, `Cancel` (case-sensitive).
+          `Inactive`, `Pending` (case-sensitive).
         - The old 6-column demo file (`name` … `address`, without `supervisor` and `status`) is not
           accepted; use `employee.xlsx`.
 
@@ -1473,7 +1473,7 @@ paths:
           the company's bank accounts (case-insensitive; soft-deleted bank accounts are not counted)
           and not repeated in the file (case-insensitive). Spaces at the start / end are removed.
         - `status`: optional; **empty means `Approved`**, otherwise exactly one of `Approved`,
-          `Inactive`, `Pending`, `Cancel` (case-sensitive).
+          `Inactive`, `Pending` (case-sensitive).
         - `account_name`, `account_number` and `branch` are not in the file; they stay empty (set
           them later with `PUT /bank-accounts/{id}`).
 
@@ -1500,7 +1500,7 @@ paths:
           soft-deleted accounts not counted; a name matching more than one account is an error.
         - `is_posted`: empty or `No` = parent account, `Yes` = ledger account (case-sensitive).
         - `status`: optional; **empty means `Approved`**, otherwise exactly one of `Approved`,
-          `Inactive`, `Pending`, `Cancel` (case-sensitive).
+          `Inactive`, `Pending` (case-sensitive).
         - Saved the same way as `POST /chart-of-accounts`: account type from the parent (or group),
           a unique `account_code`, `branch_id` empty.
 
@@ -1518,7 +1518,7 @@ paths:
           centers that are not soft-deleted (case-insensitive; cost centers are not filtered by company)
           and not repeated in the file (case-insensitive). Spaces at the start / end are removed.
         - `status`: optional; **empty means `Approved`**, otherwise exactly one of `Approved`,
-          `Inactive`, `Pending`, `Cancel` (case-sensitive).
+          `Inactive`, `Pending` (case-sensitive).
         - The web import's demo file (`cost_center.csv`, only a `name` column) is not accepted; use
           `costCenter.xlsx`.
 
@@ -1538,7 +1538,7 @@ paths:
         - `price`: optional (empty = no price); a number, 0 or more.
         - `description`: optional.
         - `status`: optional; **empty means `Approved`**, otherwise exactly one of `Approved`,
-          `Inactive`, `Pending`, `Cancel` (case-sensitive).
+          `Inactive`, `Pending` (case-sensitive).
 
         ### menu `customer-opening`
 
@@ -2032,12 +2032,12 @@ paths:
                   value:
                     code: 422
                     success: false
-                    message: "Validation Failed. The status field is required. The status must be one of: Approved, Inactive, Pending, Cancel. The name field is required. The name has already been taken. The name is duplicated in the file (row 6). Invalid file format. Only name and status columns are allowed. "
+                    message: "Validation Failed. The status field is required. The status must be one of: Approved, Inactive, Pending. The name field is required. The name has already been taken. The name is duplicated in the file (row 6). Invalid file format. Only name and status columns are allowed. "
                     errors:
                       row_2:
                         - The status field is required.
                       row_3:
-                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                        - "The status must be one of: Approved, Inactive, Pending."
                       row_4:
                         - The name field is required.
                       row_5:
@@ -2068,7 +2068,7 @@ paths:
                   value:
                     code: 422
                     success: false
-                    message: "Validation Failed. The name must be at least 2 characters. The name must not be greater than 100 characters. The name has already been taken. The name is duplicated in the file (row 5). The status must be one of: Approved, Inactive, Pending, Cancel. The status field is required. Invalid file format. Only name and status columns are allowed. "
+                    message: "Validation Failed. The name must be at least 2 characters. The name must not be greater than 100 characters. The name has already been taken. The name is duplicated in the file (row 5). The status must be one of: Approved, Inactive, Pending. The status field is required. Invalid file format. Only name and status columns are allowed. "
                     errors:
                       row_2:
                         - The name must be at least 2 characters.
@@ -2079,7 +2079,7 @@ paths:
                       row_6:
                         - The name is duplicated in the file (row 5).
                       row_7:
-                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                        - "The status must be one of: Approved, Inactive, Pending."
                       row_8:
                         - The status field is required.
                       row_9:
@@ -2089,14 +2089,14 @@ paths:
                   value:
                     code: 422
                     success: false
-                    message: "Validation Failed. The name has already been taken. The status field is required. The status must be one of: Approved, Inactive, Pending, Cancel. The name must be at least 2 characters. The name is duplicated in the file (row 6). Invalid file format. Only the demo file columns are allowed. "
+                    message: "Validation Failed. The name has already been taken. The status field is required. The status must be one of: Approved, Inactive, Pending. The name must be at least 2 characters. The name is duplicated in the file (row 6). Invalid file format. Only the demo file columns are allowed. "
                     errors:
                       row_2:
                         - The name has already been taken.
                       row_3:
                         - The status field is required.
                       row_4:
-                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                        - "The status must be one of: Approved, Inactive, Pending."
                       row_5:
                         - The name must be at least 2 characters.
                       row_7:
@@ -2108,7 +2108,7 @@ paths:
                   value:
                     code: 422
                     success: false
-                    message: "Validation Failed. Parent category 'test x' not found. Use the exact name. The priority must be an integer. The name has already been taken. The status must be one of: Approved, Inactive, Pending, Cancel. "
+                    message: "Validation Failed. Parent category 'test x' not found. Use the exact name. The priority must be an integer. The name has already been taken. The status must be one of: Approved, Inactive, Pending. "
                     errors:
                       row_2:
                         - Parent category 'test x' not found. Use the exact name.
@@ -2117,20 +2117,20 @@ paths:
                       row_4:
                         - The name has already been taken.
                       row_5:
-                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                        - "The status must be one of: Approved, Inactive, Pending."
                 rowErrorsBrand:
                   summary: "product-brand: wrong rows (name taken, duplicated in the file, status invalid, name too short)"
                   value:
                     code: 422
                     success: false
-                    message: "Validation Failed. The name has already been taken. The name is duplicated in the file (row 3). The status must be one of: Approved, Inactive, Pending, Cancel. The name must be at least 2 characters. "
+                    message: "Validation Failed. The name has already been taken. The name is duplicated in the file (row 3). The status must be one of: Approved, Inactive, Pending. The name must be at least 2 characters. "
                     errors:
                       row_2:
                         - The name has already been taken.
                       row_4:
                         - The name is duplicated in the file (row 3).
                       row_5:
-                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                        - "The status must be one of: Approved, Inactive, Pending."
                       row_6:
                         - The name must be at least 2 characters.
                 rowErrorsProductType:
@@ -2138,12 +2138,12 @@ paths:
                   value:
                     code: 422
                     success: false
-                    message: "Validation Failed. The name must be at least 2 characters. The status must be one of: Approved, Inactive, Pending, Cancel. The name is duplicated in the file (row 3). The name has already been taken. "
+                    message: "Validation Failed. The name must be at least 2 characters. The status must be one of: Approved, Inactive, Pending. The name is duplicated in the file (row 3). The name has already been taken. "
                     errors:
                       row_2:
                         - The name must be at least 2 characters.
                       row_3:
-                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                        - "The status must be one of: Approved, Inactive, Pending."
                       row_4:
                         - The name is duplicated in the file (row 3).
                       row_5:
@@ -2153,14 +2153,14 @@ paths:
                   value:
                     code: 422
                     success: false
-                    message: "Validation Failed. The name must be at least 2 characters. The name must not be greater than 55 characters. The status must be one of: Approved, Inactive, Pending, Cancel. The name is duplicated in the file (row 2). The name has already been taken. Invalid file format. Only the demo file columns are allowed. "
+                    message: "Validation Failed. The name must be at least 2 characters. The name must not be greater than 55 characters. The status must be one of: Approved, Inactive, Pending. The name is duplicated in the file (row 2). The name has already been taken. Invalid file format. Only the demo file columns are allowed. "
                     errors:
                       row_3:
                         - The name must be at least 2 characters.
                       row_4:
                         - The name must not be greater than 55 characters.
                       row_5:
-                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                        - "The status must be one of: Approved, Inactive, Pending."
                       row_6:
                         - The name is duplicated in the file (row 2).
                       row_7:
@@ -2202,14 +2202,14 @@ paths:
                   value:
                     code: 422
                     success: false
-                    message: "Validation Failed. The bank name field is required. The bank name must be at least 2 characters. The status must be one of: Approved, Inactive, Pending, Cancel. The bank name is duplicated in the file (row 2). The bank name has already been taken. "
+                    message: "Validation Failed. The bank name field is required. The bank name must be at least 2 characters. The status must be one of: Approved, Inactive, Pending. The bank name is duplicated in the file (row 2). The bank name has already been taken. "
                     errors:
                       row_3:
                         - The bank name field is required.
                       row_4:
                         - The bank name must be at least 2 characters.
                       row_5:
-                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                        - "The status must be one of: Approved, Inactive, Pending."
                       row_6:
                         - The bank name is duplicated in the file (row 2).
                       row_7:
@@ -2219,12 +2219,12 @@ paths:
                   value:
                     code: 422
                     success: false
-                    message: "Validation Failed. The name must be at least 2 characters. The status must be one of: Approved, Inactive, Pending, Cancel. The name has already been taken. The name is duplicated in the file (row 2). Invalid file format. Only the demo file columns are allowed. "
+                    message: "Validation Failed. The name must be at least 2 characters. The status must be one of: Approved, Inactive, Pending. The name has already been taken. The name is duplicated in the file (row 2). Invalid file format. Only the demo file columns are allowed. "
                     errors:
                       row_3:
                         - The name must be at least 2 characters.
                       row_4:
-                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                        - "The status must be one of: Approved, Inactive, Pending."
                       row_5:
                         - The name has already been taken.
                       row_6:
@@ -2245,7 +2245,7 @@ paths:
                   value:
                     code: 422
                     success: false
-                    message: "Validation Failed. The name must be at least 2 characters. The price must be a number. The price must be at least 0. The name has already been taken. The status must be one of: Approved, Inactive, Pending, Cancel. The name is duplicated in the file (row 3). Invalid file format. Only the demo file columns are allowed. "
+                    message: "Validation Failed. The name must be at least 2 characters. The price must be a number. The price must be at least 0. The name has already been taken. The status must be one of: Approved, Inactive, Pending. The name is duplicated in the file (row 3). Invalid file format. Only the demo file columns are allowed. "
                     errors:
                       row_2:
                         - The name must be at least 2 characters.
@@ -2256,7 +2256,7 @@ paths:
                       row_5:
                         - The name has already been taken.
                       row_6:
-                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                        - "The status must be one of: Approved, Inactive, Pending."
                       row_7:
                         - The name is duplicated in the file (row 3).
                       row_8:
@@ -2281,7 +2281,7 @@ paths:
                         - The purchases price must be a number.
                         - The alert quantity must be at least 0.
                         - The vat rate must not be greater than 100.
-                        - "The status must be one of: Approved, Inactive, Pending, Cancel."
+                        - "The status must be one of: Approved, Inactive, Pending."
                         - The category "test x" does not exist.
                         - The unit "KGG" does not exist.
                       row_4:
@@ -4130,7 +4130,7 @@ paths:
         every field that is not sent keeps its current value. Sending `bn_name` or `url` as
         `null` clears it.
 
-        - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`);
+        - `status` is changed only when sent (`Approved`, `Inactive` or `Pending`);
           otherwise the division keeps its current status.
         - `name` must be unique (not case-sensitive); the division's own name may be kept.
         - `url` is checked only when sent, so a division with an older `www…` URL can still be
@@ -4171,7 +4171,7 @@ paths:
                   example: https://test.gov.bd
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Pending
             examples:
               nameAndStatus:
@@ -4587,7 +4587,7 @@ paths:
         every field that is not sent keeps its current value. Sending `bn_name`, `lat`, `lon`
         or `url` as `null` clears it.
 
-        - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`);
+        - `status` is changed only when sent (`Approved`, `Inactive` or `Pending`);
           otherwise the district keeps its current status.
         - `division_id` must be an existing (not soft-deleted) division.
         - `name` must be unique across all districts (not case-sensitive); the district's own
@@ -4642,7 +4642,7 @@ paths:
                   example: https://api.gov.bd
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Pending
             examples:
               latOnly:
@@ -4902,7 +4902,7 @@ paths:
           description: Only upazilas with this status.
           schema:
             type: string
-            enum: [Approved, Inactive, Pending, Cancel]
+            enum: [Approved, Inactive, Pending]
         - name: per_page
           in: query
           description: Items per page (1–100). Any other value falls back to `10`.
@@ -4994,7 +4994,7 @@ paths:
         - `bn_name` may be at most 100 characters and `url` at most 255.
         - `url` must be a full URL with a scheme (`https://sample-upazila.example.com`).
         - `status` is optional: `Approved` when not sent; when sent it must be `Approved`,
-          `Inactive`, `Pending` or `Cancel` and cannot be empty.
+          `Inactive` or `Pending` and cannot be empty.
 
         `company_id` is set to the logged-in user's company.
 
@@ -5083,7 +5083,7 @@ paths:
           own name may be kept.
         - `url` is checked only when sent, so an upazila with an older URL without a scheme can
           still be changed without sending `url`.
-        - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`;
+        - `status` is changed only when sent (`Approved`, `Inactive` or `Pending`;
           cannot be empty); otherwise the current status is kept.
         - `company_id` is set to the logged-in user's company.
 
@@ -5357,7 +5357,7 @@ paths:
           description: Only unions with this status.
           schema:
             type: string
-            enum: [Approved, Inactive, Pending, Cancel]
+            enum: [Approved, Inactive, Pending]
         - name: per_page
           in: query
           description: Items per page (1–100). Any other value falls back to `10`.
@@ -5449,7 +5449,7 @@ paths:
         - `bn_name` may be at most 100 characters and `url` at most 255.
         - `url` must be a full URL with a scheme (`https://sample-union.example.com`).
         - `status` is optional: `Approved` when not sent; when sent it must be `Approved`,
-          `Inactive`, `Pending` or `Cancel` and cannot be empty.
+          `Inactive` or `Pending` and cannot be empty.
 
         `company_id` is set to the logged-in user's company.
 
@@ -5538,7 +5538,7 @@ paths:
           kept.
         - `url` is checked only when sent, so a union with an older URL without a scheme can still
           be changed without sending `url`.
-        - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`;
+        - `status` is changed only when sent (`Approved`, `Inactive` or `Pending`;
           cannot be empty); otherwise the current status is kept.
         - `company_id` is set to the logged-in user's company.
 
@@ -5819,7 +5819,7 @@ paths:
           description: Only employees with this status.
           schema:
             type: string
-            enum: [Approved, Inactive, Pending, Cancel]
+            enum: [Approved, Inactive, Pending]
         - name: per_page
           in: query
           description: Items per page (1–100). Any other value falls back to `10`.
@@ -5922,7 +5922,7 @@ paths:
         - `parent_id` (optional): the supervisor — an existing, not soft-deleted, `Approved`
           employee of the logged-in user's company.
         - `status` is optional: `Approved` when not sent; when sent it must be `Approved`,
-          `Inactive`, `Pending` or `Cancel` and cannot be empty.
+          `Inactive` or `Pending` and cannot be empty.
 
         `company_id` is set to the logged-in user's company. The employee and its status are saved
         in one transaction: if saving fails, nothing is saved.
@@ -6019,7 +6019,7 @@ paths:
           kept. The employee cannot be its own supervisor (`parent_id`).
         - The employee's current branch and supervisor may be sent again even if they are no
           longer `Approved`; a different branch / supervisor must be `Approved`.
-        - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`;
+        - `status` is changed only when sent (`Approved`, `Inactive` or `Pending`;
           cannot be empty); otherwise the current status is kept.
         - `company_id` is set to the logged-in user's company (the employee is already of that
           company).
@@ -6793,7 +6793,7 @@ paths:
         - `name` must be a string.
         - `name` must be unique among the customer groups (case-insensitive; soft-deleted groups are
           not counted, so a deleted group's name can be used again). The web form does not check this.
-        - `status` is required and is saved as sent (`Approved`, `Inactive`, `Pending` or `Cancel`).
+        - `status` is required and is saved as sent (`Approved`, `Inactive` or `Pending`).
           The web form always saves `Approved`; only the API takes the status from the body.
         - Saving and the sent `status` are done together (one transaction): if any part fails,
           nothing is saved.
@@ -6822,7 +6822,7 @@ paths:
                   $ref: "#/components/schemas/CustomerGroupName"
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Approved
             example:
               name: test
@@ -6875,7 +6875,7 @@ paths:
         (case-insensitive; soft-deleted groups and this group are not counted, so keeping the same name
         is fine). `status` is required.
 
-        - `status` is taken from the body (`Approved`, `Inactive`, `Pending` or `Cancel`).
+        - `status` is taken from the body (`Approved`, `Inactive` or `Pending`).
         - `company_id` is set to the logged-in user's company.
 
         Required permission: `module:customer-manage.menu:customer-group.permission:edit`
@@ -6902,7 +6902,7 @@ paths:
                   $ref: "#/components/schemas/CustomerGroupName"
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Inactive
 
       responses:
@@ -7020,7 +7020,7 @@ paths:
         - Customer Groups
       summary: Change customer group status
       description: |
-        Sets the customer group's status to `Approved`, `Inactive`, `Pending` or `Cancel` (the values of
+        Sets the customer group's status to `Approved`, `Inactive` or `Pending` (the values of
         the `customer_groups.status` column, same as `PUT /customer-groups/{id}`).
 
         Required permission: `module:customer-manage.menu:customer-group.permission:change-status`
@@ -7044,7 +7044,7 @@ paths:
               properties:
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Inactive
 
       responses:
@@ -7083,7 +7083,7 @@ paths:
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          description: Status is missing or not `Approved` / `Inactive` / `Pending` / `Cancel`.
+          description: Status is missing or not `Approved` / `Inactive` / `Pending`.
           content:
             application/json:
               schema:
@@ -7122,7 +7122,7 @@ paths:
           description: Optional. Only customer media with this status are listed; not sent or empty = all statuses.
           schema:
             type: string
-            enum: [Approved, Inactive, Pending, Cancel]
+            enum: [Approved, Inactive, Pending]
           example: Approved
         - name: search
           in: query
@@ -7207,7 +7207,7 @@ paths:
           $ref: "#/components/responses/Forbidden"
 
         "422":
-          description: Status is sent but is not `Approved` / `Inactive` / `Pending` / `Cancel`.
+          description: Status is sent but is not `Approved` / `Inactive` / `Pending`.
           content:
             application/json:
               schema:
@@ -7231,7 +7231,7 @@ paths:
         - `name` must be a string.
         - `name` must be unique among the customer media (case-insensitive; soft-deleted customer
           media are not counted, so a deleted customer media's name can be used again).
-        - `status` is required and is saved as sent (`Approved`, `Inactive`, `Pending` or `Cancel`).
+        - `status` is required and is saved as sent (`Approved`, `Inactive` or `Pending`).
           The web form always saves `Approved`; only the API takes the status from the body.
 
         Required permission: `module:customer-manage.menu:customer-media.permission:create`
@@ -7257,7 +7257,7 @@ paths:
                   $ref: "#/components/schemas/CustomerMediaName"
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Approved
 
       responses:
@@ -7307,7 +7307,7 @@ paths:
 
         - `name` must be a string and unique among the other customer media (case-insensitive;
           soft-deleted customer media and this one are not counted, so keeping the same name is fine).
-        - `status` is taken from the body (`Approved`, `Inactive`, `Pending` or `Cancel`). (The
+        - `status` is taken from the body (`Approved`, `Inactive` or `Pending`). (The
           web form always saves `Approved`.)
         - `company_id` is set to the logged-in user's company.
 
@@ -7335,7 +7335,7 @@ paths:
                   $ref: "#/components/schemas/CustomerMediaName"
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Pending
 
       responses:
@@ -7584,7 +7584,7 @@ paths:
             listed. Any other value returns `422`.
           schema:
             type: string
-            enum: [Approved, Inactive, Pending, Cancel]
+            enum: [Approved, Inactive, Pending]
         - name: per_page
           in: query
           description: Items per page (1–100). Any other value falls back to `10`.
@@ -7682,7 +7682,7 @@ paths:
           $ref: "#/components/responses/Forbidden"
 
         "422":
-          description: "`status` is not `Approved` / `Inactive` / `Pending` / `Cancel`."
+          description: "`status` is not `Approved` / `Inactive` / `Pending`."
           content:
             application/json:
               schema:
@@ -7708,7 +7708,7 @@ paths:
         - `name` and `customer_group_id` are required.
         - `customer_group_id` (customer group), `customer_media_id` (customer media) and `sr_id` (sales
           representative, an employee) must be of the logged-in user's company, not soft-deleted
-          and **`Approved`**; an `Inactive` / `Pending` / `Cancel` one returns `422`.
+          and **`Approved`**; an `Inactive` / `Pending` one returns `422`.
         - `phone` is optional and **not** unique (same as the web form).
         - **`code` is made by the backend** (same as the web create form): the General Setup
           `customer_prefix` + the next customer number, padded to `voucher_length` digits
@@ -7717,7 +7717,7 @@ paths:
         - **Location is not used by the API:** `division_id`, `district_id`, `upazila_id` and
           `union_id` are saved empty, even when sent (no error).
         - `status` is optional: `Approved` when not sent; when sent it must be `Approved`,
-          `Inactive`, `Pending` or `Cancel` and cannot be empty.
+          `Inactive` or `Pending` and cannot be empty.
         - Saving and the sent `status` are done together (one transaction): if any part fails,
           nothing is saved.
 
@@ -7831,7 +7831,7 @@ paths:
           no longer `Approved` (so it can be kept); a different one must be `Approved`.
         - **Location is not used by the API:** the saved `division_id`, `district_id`, `upazila_id`
           and `union_id` (e.g. set from the web form) are kept, even when sent (no error).
-        - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`;
+        - `status` is changed only when sent (`Approved`, `Inactive` or `Pending`;
           cannot be empty); otherwise the current status is kept.
         - **`code` cannot be changed** (same as the web edit form); a sent `code` is ignored and the
           current code is kept.
@@ -8270,7 +8270,7 @@ paths:
         - `name` is required: a string of 2 to 100 characters.
         - `name` must be unique within the logged-in user's company (not case-sensitive); the
           supplier group's own name may be kept.
-        - `status` is required: `Approved`, `Inactive`, `Pending` or `Cancel`.
+        - `status` is required: `Approved`, `Inactive` or `Pending`.
         - `company_id` is set to the logged-in user's company and `updated_by` to the logged-in user.
 
         Required permission: `module:supplier-manage.menu:supplier-group.permission:edit`
@@ -8297,7 +8297,7 @@ paths:
                   $ref: "#/components/schemas/SupplierGroupName"
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Inactive
             example:
               name: test
@@ -9198,7 +9198,7 @@ paths:
 
         - `name` must be unique within the logged-in user's company (not case-sensitive); the
           unit's own name may be kept.
-        - `status` is taken from the body (`Approved`, `Inactive`, `Pending` or `Cancel`).
+        - `status` is taken from the body (`Approved`, `Inactive` or `Pending`).
         - `company_id` is set to the logged-in user's company.
 
         Required permission: `module:product-manage.menu:product-unit.permission:edit`
@@ -9225,7 +9225,7 @@ paths:
                   $ref: "#/components/schemas/UnitName"
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Inactive
 
       responses:
@@ -9599,7 +9599,7 @@ paths:
         This is a **partial update**: `name` and `status` are both optional, and a field that is
         not sent keeps its current value.
 
-        - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`);
+        - `status` is changed only when sent (`Approved`, `Inactive` or `Pending`);
           otherwise the brand keeps its current status.
         - `name` has the same rules as `POST /product-brands` (2–100 characters, unique among
           brands that are not soft-deleted, not case-sensitive); the brand's own name may be kept.
@@ -9629,7 +9629,7 @@ paths:
                   $ref: "#/components/schemas/BrandName"
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Pending
             examples:
               nameOnly:
@@ -10043,7 +10043,7 @@ paths:
         `admin/inventory-setup-category-edit/{id}`). This is a **partial update**: every field is
         optional, and a field that is not sent keeps its current value.
 
-        - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`);
+        - `status` is changed only when sent (`Approved`, `Inactive` or `Pending`);
           otherwise the category keeps its current status. (The web form always saves
           `Approved`.)
         - `name` must be unique among categories that are not soft-deleted (not
@@ -10080,7 +10080,7 @@ paths:
                   $ref: "#/components/schemas/ProductCategoryPriority"
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Inactive
             examples:
               nameOnly:
@@ -10412,7 +10412,7 @@ paths:
         do not come from the product type form settings): `name` required, a string, 2–100 characters,
         unique; `status` required.
 
-        - `status` is required and taken from the body (`Approved`, `Inactive`, `Pending` or `Cancel`).
+        - `status` is required and taken from the body (`Approved`, `Inactive` or `Pending`).
           The web form also requires it.
         - `name` must be unique within the logged-in user's company (not case-sensitive).
           Soft-deleted product types and other companies' product types are not counted.
@@ -10440,7 +10440,7 @@ paths:
                   $ref: "#/components/schemas/ProductTypeName"
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Approved
 
       responses:
@@ -10491,7 +10491,7 @@ paths:
 
         - `name` must be unique within the logged-in user's company (not case-sensitive); the
           product type's own name may be kept.
-        - `status` is taken from the body (`Approved`, `Inactive`, `Pending` or `Cancel`).
+        - `status` is taken from the body (`Approved`, `Inactive` or `Pending`).
         - `company_id` is set to the logged-in user's company.
 
         Required permission: `module:product-manage.menu:product-type.permission:edit`
@@ -10518,7 +10518,7 @@ paths:
                   $ref: "#/components/schemas/ProductTypeName"
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Inactive
 
       responses:
@@ -10919,7 +10919,7 @@ paths:
 
         - `bank_name` must be unique within the logged-in user's company (not case-sensitive); the
           bank account's own name may be kept.
-        - `status` is taken from the body when sent (`Approved`, `Inactive`, `Pending` or `Cancel`).
+        - `status` is taken from the body when sent (`Approved`, `Inactive` or `Pending`).
 
         Required permission: `module:accounts-setup.menu:bank.permission:edit`
       operationId: updateBankAccount
@@ -10951,7 +10951,7 @@ paths:
                   maxLength: 100
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
             examples:
               branchOnly:
                 summary: Change only the branch (other fields keep their values)
@@ -11576,7 +11576,7 @@ paths:
           must be a child of the account" check runs only when one of the two is sent, so other
           fields of an existing record can be edited even if its saved pair does not follow the
           rule. Send `default_account_id: null` to clear it.
-        - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`).
+        - `status` is changed only when sent (`Approved`, `Inactive` or `Pending`).
         - `company_id` is **not changed** by update; it stays as it was set on create (the
           built-in Cash, Credit and Bank keep `company_id` `0`).
 
@@ -11608,7 +11608,7 @@ paths:
                   $ref: "#/components/schemas/PayHeadConfigNote"
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Pending
             examples:
               noteOnly:
@@ -12053,7 +12053,7 @@ paths:
         - `name`, `debit_id` and `credit_id` use the same rules as create; the reason's own name
           may be kept. The "debit and credit must be different" check runs only when one of the
           two accounts is sent.
-        - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`).
+        - `status` is changed only when sent (`Approved`, `Inactive` or `Pending`).
         - Debit notes store the reason **ID**, so a used reason can be renamed. Changing its
           accounts affects only debit notes created afterwards; journals already posted are not
           changed.
@@ -12087,7 +12087,7 @@ paths:
                   $ref: "#/components/schemas/DebitNoteReasonAccountId"
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Pending
             examples:
               nameOnly:
@@ -12504,7 +12504,7 @@ paths:
         - `name`, `debit_id` and `credit_id` use the same rules as create; the reason's own name
           may be kept. The "debit and credit must be different" check runs only when one of the
           two accounts is sent.
-        - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`).
+        - `status` is changed only when sent (`Approved`, `Inactive` or `Pending`).
         - Credit notes store the reason **ID**, so a used reason can be renamed. Changing its
           accounts affects only credit notes created afterwards; journals already posted are not
           changed.
@@ -12538,7 +12538,7 @@ paths:
                   $ref: "#/components/schemas/CreditNoteReasonAccountId"
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Pending
             examples:
               nameOnly:
@@ -12770,7 +12770,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on ID, name, adjustment type or status.
+          description: Partial match on ID, name or adjustment type.
           schema:
             type: string
           example: Damage
@@ -12963,7 +12963,7 @@ paths:
         - `name`, `debit_id`, `credit_id` and `adjustment_type` use the same rules as create; the
           reason's own name may be kept. The "debit and credit must be different" check runs only
           when one of the two accounts is sent.
-        - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`).
+        - `status` is changed only when sent (`Approved`, `Inactive` or `Pending`).
         - Inventory adjustments store the reason **ID**, so a used reason can be renamed. Changing
           its accounts affects only adjustments posted afterwards.
         - `company_id` is **not changed** by update; it stays as it was set on create.
@@ -13001,7 +13001,7 @@ paths:
                   $ref: "#/components/schemas/InventoryAdjustmentType"
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Pending
             examples:
               nameOnly:
@@ -13390,7 +13390,7 @@ paths:
         validation fails, nothing is saved.
 
         - `name` uses the same rules as create; the cost center's own name may be kept.
-        - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`).
+        - `status` is changed only when sent (`Approved`, `Inactive` or `Pending`).
           (The web form always saves `Approved`.)
         - `company_id` is **not changed** by update; it stays as it was set on create.
         - The name and the status are saved together in one transaction: if saving fails, neither
@@ -13418,7 +13418,7 @@ paths:
                   $ref: "#/components/schemas/CostCenterName"
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Pending
             examples:
               nameOnly:
@@ -13819,7 +13819,7 @@ paths:
 
         - `name`, `price` and `description` use the same rules as create; the item's own name may
           be kept. Send `null` to clear `price` or `description`.
-        - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`);
+        - `status` is changed only when sent (`Approved`, `Inactive` or `Pending`);
           otherwise the current status is kept. (The web form always saves `Approved`.)
         - `company_id` is **not changed** by update; it stays as it was set on create.
         - All fields (with the status) are saved together in one transaction: if saving fails,
@@ -13851,7 +13851,7 @@ paths:
                   $ref: "#/components/schemas/NonInventoryDescription"
                 status:
                   type: string
-                  enum: [Approved, Inactive, Pending, Cancel]
+                  enum: [Approved, Inactive, Pending]
                   example: Inactive
             examples:
               priceOnly:
@@ -14266,7 +14266,7 @@ paths:
 
         - `name` and `account_type_id` are required (same rules as create); `branch_id` is
           optional and is saved as sent (`null` when not sent).
-        - `status` is **required** (`Approved`, `Inactive`, `Pending` or `Cancel`) and is saved
+        - `status` is **required** (`Approved`, `Inactive` or `Pending`) and is saved
           as sent.
         - `parent_id` is set again from the account type, using the general setup values (same as
           create): `1` Assets, `2` Liability, `3` Owner's Equity, `4` Income, `5` Expense root
@@ -14302,7 +14302,7 @@ paths:
                   properties:
                     status:
                       type: string
-                      enum: [Approved, Inactive, Pending, Cancel]
+                      enum: [Approved, Inactive, Pending]
                       example: Inactive
             example:
               name: test
@@ -14682,7 +14682,7 @@ paths:
           description: Only accounts with this status.
           schema:
             type: string
-            enum: [Approved, Inactive, Pending, Cancel]
+            enum: [Approved, Inactive, Pending]
         - name: per_page
           in: query
           description: Items per page (1–100). Any other value falls back to `10`.
@@ -14792,7 +14792,7 @@ paths:
           (`ACG0000011` → `AC00000111`), the next ones the last code under the parent + 1; a code
           that is already used is skipped.
         - `status` is optional: `Approved` when not sent; when sent it must be `Approved`,
-          `Inactive`, `Pending` or `Cancel` and cannot be empty.
+          `Inactive` or `Pending` and cannot be empty.
         - The account and its `status` are saved in one transaction: nothing is saved on an error.
 
         `company_id` is set to the logged-in user's company.
@@ -15201,7 +15201,7 @@ paths:
           description: Only products with this status.
           schema:
             type: string
-            enum: [Approved, Inactive, Pending, Cancel]
+            enum: [Approved, Inactive, Pending]
         - name: per_page
           in: query
           description: Items per page (1–100). Any other value falls back to `10`.
@@ -15303,7 +15303,7 @@ paths:
         - `name` (required) and `product_unit_id` (required) — see `ProductRequest` for every field.
         - `sd_rate` and `vat_rate` are percentages (0–100).
         - `status` is optional: `Approved` when not sent; when sent it must be `Approved`,
-          `Inactive`, `Pending` or `Cancel` and cannot be empty.
+          `Inactive` or `Pending` and cannot be empty.
         - `images` is optional: paths returned by `POST /products/images`. The files are moved
           from the temporary folder to the product, and `image` becomes the **last** one.
         - `type_id` is always `Pos Product` and `company_id` is the logged-in user's company.
@@ -15577,7 +15577,7 @@ paths:
           may be kept.
         - **`code` cannot be changed:** the current code is always kept; a `code` sent in the
           request is ignored.
-        - `status` is changed only when sent (`Approved`, `Inactive`, `Pending` or `Cancel`;
+        - `status` is changed only when sent (`Approved`, `Inactive` or `Pending`;
           cannot be empty); otherwise the current status is kept.
         - `images`:
           - not sent — the images are kept;
@@ -17763,7 +17763,7 @@ paths:
         and phone checks and a required status.
 
         - `email` and `phone` must not be used by another company; the company's own values may be kept.
-        - `status` is taken from the body (`Approved`, `Inactive`, `Pending` or `Cancel`).
+        - `status` is taken from the body (`Approved`, `Inactive` or `Pending`).
         - `company_id` is set to the logged-in user's company (same as the web).
 
         **Images** (`logo`, `favicon`, `invoice_logo`, all optional):
@@ -17969,7 +17969,7 @@ paths:
           description: Only fiscal years with this status.
           schema:
             type: string
-            enum: [Approved, Inactive, Pending, Cancel]
+            enum: [Approved, Inactive, Pending]
         - name: per_page
           in: query
           description: Items per page (1–100). Any other value falls back to `10`.
@@ -18362,7 +18362,7 @@ paths:
           description: Only currencies with this status.
           schema:
             type: string
-            enum: [Approved, Inactive, Pending, Cancel]
+            enum: [Approved, Inactive, Pending]
         - name: per_page
           in: query
           description: Items per page (1–100). Any other value falls back to `10`.
@@ -18453,7 +18453,7 @@ paths:
         not read from the web form settings): `name` (2–100), `currency_symbol` (max 10),
         `exchange_rate` (greater than 0) and `status` are required.
 
-        - `status` is required and is saved from the body: `Approved`, `Inactive`, `Pending` or `Cancel`.
+        - `status` is required and is saved from the body: `Approved`, `Inactive` or `Pending`.
         - `name` must be unique within the logged-in user's company (not case-sensitive).
           Soft-deleted currencies are not counted.
         - `exchange_rate` is stored with 2 decimals.
@@ -18480,7 +18480,7 @@ paths:
                   properties:
                     status:
                       type: string
-                      enum: [Approved, Inactive, Pending, Cancel]
+                      enum: [Approved, Inactive, Pending]
                       example: Approved
 
       responses:
@@ -18531,7 +18531,7 @@ paths:
         the same as the create endpoint (including the required status).
 
         - `name` must be unique within the logged-in user's company; the currency's own name may be kept.
-        - `status` is taken from the body (`Approved`, `Inactive`, `Pending` or `Cancel`).
+        - `status` is taken from the body (`Approved`, `Inactive` or `Pending`).
           The currency used in the general setup (`general_setups.currencie_id`) must stay
           `Approved` (`422`); choose another currency in the general setup first.
         - `company_id` is set to the logged-in user's company.
@@ -18559,7 +18559,7 @@ paths:
                   properties:
                     status:
                       type: string
-                      enum: [Approved, Inactive, Pending, Cancel]
+                      enum: [Approved, Inactive, Pending]
                       example: Approved
 
       responses:
@@ -18803,7 +18803,7 @@ paths:
           description: Only vehicles with this status.
           schema:
             type: string
-            enum: [Approved, Inactive, Pending, Cancel]
+            enum: [Approved, Inactive, Pending]
         - name: per_page
           in: query
           description: Items per page (1–100). Any other value falls back to `10`.
@@ -18968,7 +18968,7 @@ paths:
         - `branch_id` must be an `Approved` branch of the company; the vehicle's current branch is
           also allowed even if it became `Inactive` later (sending the same `branch_id` again works).
         - `chassis_no` must not be used by another vehicle; the vehicle's own value may be kept.
-        - `status` is taken from the body (`Approved`, `Inactive`, `Pending` or `Cancel`).
+        - `status` is taken from the body (`Approved`, `Inactive` or `Pending`).
         - `updated_by` is set to the logged-in user.
         - `company_id` is set to the logged-in user's company.
 
@@ -18995,7 +18995,7 @@ paths:
                   properties:
                     status:
                       type: string
-                      enum: [Approved, Inactive, Pending, Cancel]
+                      enum: [Approved, Inactive, Pending]
                       example: Approved
 
       responses:
@@ -19205,7 +19205,7 @@ paths:
           description: Only users with this status.
           schema:
             type: string
-            enum: [Approved, Inactive, Pending, Cancel]
+            enum: [Approved, Inactive, Pending]
         - name: role
           in: query
           description: Only users with this Spatie role name.
@@ -19412,7 +19412,7 @@ paths:
 
         - `email` and `phone` must not be used by another user; the user's own values may be kept.
         - `password` is optional. Empty or not sent keeps the current password.
-        - `status` is required (`Approved`, `Inactive`, `Pending` or `Cancel`). A user cannot set
+        - `status` is required (`Approved`, `Inactive` or `Pending`). A user cannot set
           their own status to anything other than `Approved`. A user set to another status is
           logged out on their next request (`AccountInactive`).
         - The Spatie role is replaced with `role_id`.
@@ -29873,7 +29873,7 @@ components:
           example: "NO"
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -29974,8 +29974,8 @@ components:
           example: "NO"
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
-          description: The API sets only `Approved` or `Inactive`; `Pending` / `Cancel` may exist in old rows.
+          enum: [Approved, Inactive, Pending]
+          description: The API sets only `Approved` or `Inactive`; `Pending` may exist in old rows.
           example: Approved
         created_at:
           type: [string, "null"]
@@ -30050,7 +30050,7 @@ components:
           example: www.dhakadiv.gov.bd
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -30125,7 +30125,7 @@ components:
           example: www.comilla.gov.bd
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -30206,7 +30206,7 @@ components:
           example: test-upazila.example.com
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -30244,7 +30244,7 @@ components:
           example: https://sample-upazila.example.com
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           description: Optional; cannot be empty when sent. Create defaults to `Approved`.
           example: Approved
 
@@ -30283,7 +30283,7 @@ components:
           example: test-union.example.com
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -30321,7 +30321,7 @@ components:
           example: https://sample-union.example.com
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           description: Optional; cannot be empty when sent. Create defaults to `Approved`.
           example: Approved
 
@@ -30378,7 +30378,7 @@ components:
           example: Test Road 1, Test City
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -30433,7 +30433,7 @@ components:
           example: 2
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           description: Optional; cannot be empty when sent. Create defaults to `Approved`.
           example: Approved
 
@@ -30452,7 +30452,7 @@ components:
           example: Test Accounts
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -30483,7 +30483,7 @@ components:
           example: test
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -30512,7 +30512,7 @@ components:
           example: test
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -30605,7 +30605,7 @@ components:
           example: null
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -30684,7 +30684,7 @@ components:
           example: 3
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           description: Optional; cannot be empty when sent. Create defaults to `Approved`.
           example: Approved
 
@@ -30703,7 +30703,7 @@ components:
           example: test
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -30891,7 +30891,7 @@ components:
           example: test
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -30922,7 +30922,7 @@ components:
           example: test
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -30964,7 +30964,7 @@ components:
           example: 3
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -31010,7 +31010,7 @@ components:
           example: test
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -31051,7 +31051,7 @@ components:
           example: Motijheel
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -31115,7 +31115,7 @@ components:
           example: BKash or Nagged
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         is_default:
           type: [string, "null"]
@@ -31177,7 +31177,7 @@ components:
           example: 39
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -31222,7 +31222,7 @@ components:
           example: 39
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -31272,7 +31272,7 @@ components:
           example: Out
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -31315,7 +31315,7 @@ components:
           example: test
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -31352,7 +31352,7 @@ components:
           example: null
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -31487,7 +31487,7 @@ components:
           example: 1
         status:
           type: string
-          description: Plain string column; the API only sets `Approved`, `Inactive`, `Pending` or `Cancel`.
+          description: Plain string column; the API only sets `Approved`, `Inactive` or `Pending`.
           example: Approved
         created_at:
           type: [string, "null"]
@@ -31535,7 +31535,7 @@ components:
           example: null
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           description: Create only; optional, cannot be empty when sent, defaults to `Approved`. Ignored on update.
           example: Approved
 
@@ -31621,7 +31621,7 @@ components:
             $ref: "#/components/schemas/ProductImage"
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -31707,7 +31707,7 @@ components:
           example: null
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           description: Optional; cannot be empty when sent. Create defaults to `Approved`.
           example: Approved
         images:
@@ -32615,7 +32615,7 @@ components:
           example: https://backend-fintrack360.eduguard360.com/storage/uploads/invoice/cc20fc5d-e8b0-4d9f-ac01-65c570dac062.png
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -32664,7 +32664,7 @@ components:
           example: Test Road 1, Dhaka
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         logo:
           type: string
@@ -32704,8 +32704,8 @@ components:
           $ref: "#/components/schemas/NamedRef"
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
-          description: The API sets only `Approved` or `Inactive`; `Pending` / `Cancel` may exist in old rows.
+          enum: [Approved, Inactive, Pending]
+          description: The API sets only `Approved` or `Inactive`; `Pending` may exist in old rows.
           example: Approved
         created_at:
           type: [string, "null"]
@@ -32760,7 +32760,7 @@ components:
           example: "122.500000"
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -32821,7 +32821,7 @@ components:
           example: KDH2010012345
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -32904,7 +32904,7 @@ components:
           example: ["7", "8"]
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         created_at:
           type: [string, "null"]
@@ -33009,7 +33009,7 @@ components:
           example: 2
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           description: A user cannot set their own status to anything other than `Approved`.
           example: Approved
         all_employees:
@@ -33040,7 +33040,7 @@ components:
           example: 1
         status:
           type: string
-          enum: [Approved, Inactive, Pending, Cancel]
+          enum: [Approved, Inactive, Pending]
           example: Approved
         updated_at:
           type: [string, "null"]
@@ -36682,7 +36682,7 @@ components:
                   url:
                     - The url must be a valid URL.
             invalidStatus:
-              summary: Update only — status not Approved / Inactive / Pending / Cancel
+              summary: Update only — status not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -36731,7 +36731,7 @@ components:
                   url:
                     - The url must be a valid URL.
             invalidStatus:
-              summary: Update only — status not Approved / Inactive / Pending / Cancel
+              summary: Update only — status not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -36796,7 +36796,7 @@ components:
                   url:
                     - The url must be a valid URL.
             invalidStatus:
-              summary: Status empty or not Approved / Inactive / Pending / Cancel
+              summary: Status empty or not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -36861,7 +36861,7 @@ components:
                   url:
                     - The url must be a valid URL.
             invalidStatus:
-              summary: Status empty or not Approved / Inactive / Pending / Cancel
+              summary: Status empty or not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -36928,7 +36928,7 @@ components:
                   parent_id:
                     - The selected parent id is invalid.
             invalidStatus:
-              summary: Status empty or not Approved / Inactive / Pending / Cancel
+              summary: Status empty or not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -37049,7 +37049,7 @@ components:
                   name:
                     - The name must be a string.
             invalidStatus:
-              summary: Status not Approved / Inactive / Pending / Cancel
+              summary: Status not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -37132,7 +37132,7 @@ components:
                   status:
                     - The status field is required.
             invalidStatus:
-              summary: Status not Approved / Inactive / Pending / Cancel
+              summary: Status not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -37206,7 +37206,7 @@ components:
                   customer_media_id:
                     - The selected customer media id is invalid.
             invalidStatus:
-              summary: Status empty or not Approved / Inactive / Pending / Cancel
+              summary: Status empty or not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -37281,7 +37281,7 @@ components:
                     - The name must be a string.
                     - The name must be at least 2 characters.
             invalidStatus:
-              summary: Update only — status missing or not Approved / Inactive / Pending / Cancel
+              summary: Update only — status missing or not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -37420,7 +37420,7 @@ components:
                   name:
                     - The name has already been taken.
             invalidStatus:
-              summary: Update only — status missing or not Approved / Inactive / Pending / Cancel
+              summary: Update only — status missing or not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -37467,7 +37467,7 @@ components:
                   name:
                     - The name has already been taken.
             invalidStatus:
-              summary: Update only — status not Approved / Inactive / Pending / Cancel
+              summary: Update only — status not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -37541,7 +37541,7 @@ components:
                   parent_id:
                     - The parent category cannot be this category or one of its child categories.
             invalidStatus:
-              summary: Update only — status not Approved / Inactive / Pending / Cancel
+              summary: Update only — status not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -37606,7 +37606,7 @@ components:
                   name:
                     - The name has already been taken.
             invalidStatus:
-              summary: Status missing or not Approved / Inactive / Pending / Cancel
+              summary: Status missing or not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -37662,7 +37662,7 @@ components:
                   account_name:
                     - The account name must not be greater than 100 characters.
             invalidStatus:
-              summary: Update only — status null or not Approved / Inactive / Pending / Cancel
+              summary: Update only — status null or not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -37766,7 +37766,7 @@ components:
                   credit_id:
                     - The credit account must be different from the debit account.
             invalidStatus:
-              summary: Update only — status not Approved / Inactive / Pending / Cancel
+              summary: Update only — status not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -37957,7 +37957,7 @@ components:
                   status:
                     - The status field is required.
             invalidStatus:
-              summary: Update only — status not Approved / Inactive / Pending / Cancel
+              summary: Update only — status not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -38125,7 +38125,7 @@ components:
                   price:
                     - The price must be at least 0.
             invalidStatus:
-              summary: Update only — status not Approved / Inactive / Pending / Cancel
+              summary: Update only — status not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -38190,7 +38190,7 @@ components:
                   name:
                     - The name has already been taken.
             invalidStatus:
-              summary: Update only — status not Approved / Inactive / Pending / Cancel
+              summary: Update only — status not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -38282,7 +38282,7 @@ components:
                   credit_id:
                     - The credit account must be different from the debit account.
             invalidStatus:
-              summary: Update only — status not Approved / Inactive / Pending / Cancel
+              summary: Update only — status not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -38374,7 +38374,7 @@ components:
                   credit_id:
                     - The credit account must be different from the debit account.
             invalidStatus:
-              summary: Update only — status not Approved / Inactive / Pending / Cancel
+              summary: Update only — status not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -38477,7 +38477,7 @@ components:
                   name:
                     - The name cannot be changed because transactions use this pay head config.
             invalidStatus:
-              summary: Update only — status not Approved / Inactive / Pending / Cancel
+              summary: Update only — status not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -38764,7 +38764,7 @@ components:
                   logo:
                     - The logo must be a logo path from POST /companies/images (uploaded within 24 hours) or the current logo.
             invalidStatus:
-              summary: Status missing or not Approved / Inactive / Pending / Cancel
+              summary: Status missing or not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -38894,7 +38894,7 @@ components:
                   exchange_rate:
                     - The exchange rate field must be greater than 0.
             invalidStatus:
-              summary: Status missing or not Approved / Inactive / Pending / Cancel (create and update)
+              summary: Status missing or not Approved / Inactive / Pending (create and update)
               value:
                 code: 422
                 success: false
@@ -38968,7 +38968,7 @@ components:
                   chassis_no:
                     - The chassis no has already been taken.
             invalidStatus:
-              summary: Update only — status missing or not Approved / Inactive / Pending / Cancel
+              summary: Update only — status missing or not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
@@ -39069,7 +39069,7 @@ components:
                   sr_ids.0:
                     - The selected sr_ids.0 is invalid.
             invalidStatus:
-              summary: Update only — status missing or not Approved / Inactive / Pending / Cancel
+              summary: Update only — status missing or not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
