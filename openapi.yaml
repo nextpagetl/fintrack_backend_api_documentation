@@ -169,6 +169,8 @@ tags:
     description: Account group management (Accounts Setup → Account Group)
   - name: Chart of Accounts
     description: Chart of account management (Accounts Setup → Chart of Account)
+  - name: Payment Vouchers
+    description: Payment vouchers (Accounts Transaction → Payment Voucher)
   - name: Products
     description: Product management and product images (Product Manage → Product)
   - name: Customer Openings
@@ -921,6 +923,7 @@ paths:
         | `accounts-setup` | `bank` | `GET /bank-accounts` | `id` (SL), `bank_name` (Bank Name), `account_name` (Account Name), `account_number` (Account Number), `branch` (Branch), `status` (Status) |
         | `accounts-setup` | `account-type` | `GET /account-types` | `id` (SL), `name` (Name), `status` (Status) |
         | `accounts-setup` | `account-group` | `GET /account-groups` | `id` (SL), `account_code` (Account Code), `name` (Name), `account_type_name` (Account Type), `status` (Status) |
+        | `accounts-transaction` | `payment-voucher` | `GET /payment-vouchers` | `id` (SL), `status` (Status), `date` (Date), `voucher_no` (Voucher No.), `voucher_type` (Payment For), `account_type` (Account Type), `customer` (Customer), `supplier` (Supplier), `branch` (Branch), `amount` (Amount), `note` (Note) |
         | `accounts-setup` | `account` | `GET /chart-of-accounts` | `id` (SL), `account_code` (Account Code), `name` (Name), `account_type` (Account Type), `group` (Account Group), `parent` (Parent Account), `is_posted` (Posted), `status` (Status) |
         | `accounts-setup` | `pay-head-config` | `GET /pay-head-configs` | `id` (SL), `name` (Name), `note` (Note), `is_default` (Default), `status` (Status) |
         | `accounts-setup` | `debit-note-reason` | `GET /debit-note-reasons` | `id` (SL), `name` (Name), `status` (Status) |
@@ -1007,6 +1010,13 @@ paths:
         filters `from_date` and `to_date` can be sent too. `supplier`, `bank` and `branch` are
         exported as the names; `credit` (heading `Total Payment`) is the payment amount, formatted
         like the list.
+
+        **Menu `payment-voucher`:** one row per voucher, the same rows as the list (the user's company,
+        dated on or after the opening date, the user's branch access branches). The list's filters
+        `branch_id`, `voucher_type`, `account_type_id`, `supplier_id`, `customer_id`, `status`,
+        `from_date` and `to_date` can be sent too. `account_type`, `customer`, `supplier` and `branch`
+        are exported as the names; `amount` is the list's amount (debit when more than 0, otherwise
+        credit), formatted like the list.
 
         **Menu `inventory-adjustment`:** one row per adjustment, the same rows as the list. The list's
         filters `branch_id`, `store_id`, `reason` (reason ID), `adjustment_type`, `status`,
@@ -1136,7 +1146,7 @@ paths:
             `supplier-openings-2026-12-03.xlsx`, `inventory-openings-2026-12-05.xlsx`,
             `purchases-requisitions-2026-12-05.xlsx`, `purchases-2026-12-06.xlsx`,
             `purchases-mrr-2026-12-06.xlsx`, `purchases-payment-2026-12-06.xlsx`,
-            `inventory-adjustment-2026-12-06.xlsx` or
+            `inventory-adjustment-2026-12-06.xlsx`, `payment-vouchers-2026-12-12.xlsx` or
             `fiscal-years-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
@@ -15158,6 +15168,506 @@ paths:
                 errors:
                   status:
                     - The selected status is invalid.
+
+  /payment-vouchers:
+    get:
+      tags:
+        - Payment Vouchers
+      summary: List payment vouchers
+      description: |
+        Paginated list of payment vouchers (API version of the web list
+        `admin/account-transaction-paymentVoucher-list`). Same rows as the web list: the logged-in user's
+        company, dated on or after the **opening date**, limited to the branches the user's roles have branch
+        access for (superadmin sees every branch).
+
+        - `amount`: `debit` when it is more than 0, otherwise `credit`, formatted like the web list.
+        - `can_edit` / `can_delete` / `can_show` / `can_approve`: the permissions only (no status check, as on the web).
+
+        Required permission: `module:accounts-transaction.menu:payment-voucher.permission:view`
+      operationId: listPaymentVouchers
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+          example: 1
+        - name: per_page
+          in: query
+          description: 1 to 100. Default 10.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          example: 10
+        - name: search
+          in: query
+          description: Partial match on id, date, voucher no, debit, credit, note, status, account type, customer, supplier or branch name.
+          schema:
+            type: string
+          example: PV
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: voucher_type
+          in: query
+          description: Payment For (`Expense`, `Customer`, `Supplier` - setup data 26).
+          schema:
+            type: string
+          example: Supplier
+        - name: account_type_id
+          in: query
+          schema:
+            type: integer
+          example: 5
+        - name: supplier_id
+          in: query
+          schema:
+            type: integer
+        - name: customer_id
+          in: query
+          schema:
+            type: integer
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [Approved, Pending, Inactive, Cancel]
+          example: Pending
+        - name: from_date
+          in: query
+          schema:
+            type: string
+            format: date
+          example: "2026-01-01"
+        - name: to_date
+          in: query
+          description: On or after `from_date`.
+          schema:
+            type: string
+            format: date
+          example: "2026-12-31"
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [id, date, voucher_no, credit, status, created_at]
+            default: id
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+
+      responses:
+        "200":
+          description: Payment vouchers returned.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/PaymentVoucherRow"
+                          pagination:
+                            type: object
+                            properties:
+                              current_page:
+                                type: integer
+                              per_page:
+                                type: integer
+                              total:
+                                type: integer
+                              last_page:
+                                type: integer
+        "422":
+          description: A query value is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    post:
+      tags:
+        - Payment Vouchers
+      summary: Create payment voucher
+      description: |
+        Creates a payment voucher (API version of `admin/account-transaction-paymentVoucher-create`, saved by
+        `admin/account-transaction-paymentVoucher-store`) with the existing `PaymentVoucherService::store()`.
+
+        - Voucher no is generated; `credit` = sum of `debit[]`; one ledger row per debit row plus the credit row.
+        - With "Auto Approval" the voucher is saved Approved with its journal (and a purchases / sales payment
+          for Supplier / Customer), otherwise Pending.
+        - **API checks (as the web page's JS):** debit accounts are distinct and not the credit account, and the
+          total is not more than the credit account's balance (that check sends only `message` and `errors`).
+        - `branch_id` must be one of the user's branches.
+        - `201` with the new voucher's details; `500` when saving fails.
+
+        Required permission: `module:accounts-transaction.menu:payment-voucher.permission:create`
+      operationId: createPaymentVoucher
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentVoucherInput"
+
+      responses:
+        "201":
+          description: Created. `data` is the new voucher's details (as `GET /payment-vouchers/{id}` without the added totals).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 201
+                success: true
+                message: Payment voucher created successfully.
+                data:
+                  id: 25
+                  voucher_no: PV-000025
+                  status: Pending
+        "422":
+          description: Validation failed, or the total is more than the credit account's balance.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationErrorEnvelope"
+                  - type: object
+                    description: "The balance check: only `message` and `errors`."
+                    properties:
+                      message:
+                        type: string
+                        example: The given data was invalid.
+                      errors:
+                        type: object
+                        additionalProperties:
+                          type: array
+                          items:
+                            type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /payment-vouchers/{id}:
+    get:
+      tags:
+        - Payment Vouchers
+      summary: Get payment voucher details
+      description: |
+        API version of `admin/account-transaction-paymentVoucher-show/{id}`. Uses
+        `PaymentVoucherService::details()` (voucher with customer, supplier and ledger rows with their account).
+
+        Added: `total_debit` / `total_credit` (sum of the ledger rows) and their `_formatted` values,
+        `amount_in_word` (of `total_debit`), each ledger row's `debit_formatted` / `credit_formatted`, and
+        `can_approve` (status Pending and the approve permission). `company_info` is the company header.
+
+        Required permission: `module:accounts-transaction.menu:payment-voucher.permission:view`
+      operationId: getPaymentVoucher
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/PaymentVoucherId"
+
+      responses:
+        "200":
+          description: Voucher details.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          details:
+                            type: object
+                            description: The payment_vouchers row with `customer`, `supplier`, `payment_voucher_ledger` (rows with their account) and the added fields above.
+                            additionalProperties: true
+                          company_info:
+                            type: object
+                            additionalProperties: true
+        "422":
+          $ref: "#/components/responses/PaymentVoucherInvalidId"
+        "404":
+          $ref: "#/components/responses/PaymentVoucherNotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    put:
+      tags:
+        - Payment Vouchers
+      summary: Update payment voucher
+      description: |
+        API version of `admin/account-transaction-paymentVoucher-edit/{id}` (saved by
+        `admin/account-transaction-paymentVoucher-update/{id}`). The edit form's data is `GET /payment-vouchers/{id}`.
+        Body and validation are the same as `POST /payment-vouchers`. Saving uses the existing
+        `PaymentVoucherService::update()` unchanged, as the web:
+
+        - `credit` = sum of `debit[]`; the voucher's ledger rows are replaced.
+        - The voucher goes back to **Pending**; with "Auto Approval" its payments and journal are made again and it
+          is **Approved**.
+        - **No status check** - like the web, an Approved voucher can be edited too.
+
+        **API only** (in the same transaction):
+
+        - An Approved voucher that is saved back to Pending (no "Auto Approval") has its old purchases / sales
+          payment and journal removed. The web leaves them, so approving it again would post twice.
+        - `supplier_id` / `customer_id` that do not belong to `voucher_type` are set to null.
+        - The balance check adds back the voucher's own `credit` when it was Approved from the same credit account.
+
+        Responses: `200` with the voucher's details; `422` (non-numeric ID, validation, or the balance check, which
+        sends only `message` and `errors`); `404`; `500` when saving fails (rolled back).
+
+        Required permission: `module:accounts-transaction.menu:payment-voucher.permission:edit`
+      operationId: updatePaymentVoucher
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/PaymentVoucherId"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentVoucherInput"
+
+      responses:
+        "200":
+          description: Updated. `data` is the voucher's details (as `GET /payment-vouchers/{id}` without the added totals).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 200
+                success: true
+                message: Payment voucher updated successfully.
+                data:
+                  id: 25
+                  voucher_no: PV-000025
+                  status: Pending
+        "422":
+          description: The ID is not numeric, validation failed, or the total is more than the credit account's balance.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationErrorEnvelope"
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+                  - type: object
+                    description: "The balance check: only `message` and `errors`."
+                    properties:
+                      message:
+                        type: string
+                        example: The given data was invalid.
+                      errors:
+                        type: object
+                        additionalProperties:
+                          type: array
+                          items:
+                            type: string
+        "404":
+          $ref: "#/components/responses/PaymentVoucherNotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Payment voucher could not be updated.
+                errors: Server Error
+
+    delete:
+      tags:
+        - Payment Vouchers
+      summary: Delete payment voucher
+      description: |
+        API version of `admin/account-transaction-paymentVoucher-delete/{id}`. Uses the existing
+        `PaymentVoucherService::destroy()` unchanged, in one transaction:
+
+        - the sales payments / purchases payments made from this voucher (form 2) and their detail rows,
+        - the journal (general and general ledger, form 2),
+        - then the voucher and its ledger rows.
+
+        **No status check** - like the web, an Approved voucher can be deleted too.
+
+        - `200` with `code: 204` "Data Deleted" (the web's response).
+        - `422` "Invalid ID": the ID is not numeric.
+        - `404`: no voucher with this ID, or a voucher of a branch outside the user's branch access.
+        - `500`: the delete failed. The change was rolled back.
+
+        Required permission: `module:accounts-transaction.menu:payment-voucher.permission:delete`
+      operationId: deletePaymentVoucher
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/PaymentVoucherId"
+
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Data Deleted
+                data: Deleted Successfully
+        "422":
+          $ref: "#/components/responses/PaymentVoucherInvalidId"
+        "404":
+          $ref: "#/components/responses/PaymentVoucherNotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: The delete failed. Nothing was deleted and the change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Payment voucher could not be deleted.
+                errors: Server Error
+
+  /payment-vouchers/{id}/voucher-status/{status}:
+    patch:
+      tags:
+        - Payment Vouchers
+      summary: Approve payment voucher
+      description: |
+        API version of `admin/account-transaction-paymentVoucher-accountApproved/{id}/{status}` (the show
+        page's "Approved ?" button). Uses `PaymentVoucherService::accountApproved()` unchanged: saves the
+        purchases payment (Supplier) or sales payment (Customer), the journal, and sets the status Approved.
+
+        - `status` must be `Approved`.
+        - `409`: the voucher is not Pending.
+        - `500`: saving failed (rolled back).
+
+        Required permission: `module:accounts-transaction.menu:payment-voucher.permission:approve`
+      operationId: approvePaymentVoucher
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/PaymentVoucherId"
+        - name: status
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [Approved]
+
+      responses:
+        "200":
+          description: Approved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Status Update
+                data: Updata Successfully
+        "422":
+          description: The ID is not numeric, or `status` is not `Approved`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          $ref: "#/components/responses/PaymentVoucherNotFound"
+        "409":
+          description: The voucher is not Pending.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: Only a Pending payment voucher can be approved (status is Approved).
+                errors: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
 
   /products:
     get:
@@ -29651,6 +30161,17 @@ components:
         type: integer
       example: 490
 
+    PaymentVoucherId:
+      name: id
+      in: path
+      required: true
+      description: |
+        Payment voucher ID. A non-numeric ID returns `422`; an unknown ID, or a voucher of a branch outside
+        the user's branch access, returns `404`.
+      schema:
+        type: integer
+      example: 25
+
     PurchasesPaymentId:
       name: id
       in: path
@@ -34323,6 +34844,127 @@ components:
             vat_sd_enabled:
               type: boolean
               description: VAT & SD on (VAT and SD row values shown).
+
+    PaymentVoucherRow:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 25
+        voucher_no:
+          type: string
+          example: PV-000025
+        date:
+          type: string
+          format: date
+          example: "2026-12-10"
+        voucher_type:
+          type: [string, "null"]
+          example: Supplier
+        account_type:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        customer:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        supplier:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        branch:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        amount:
+          type: string
+          description: "`debit` when more than 0, otherwise `credit`, formatted like the web list."
+          example: "5,000.00"
+        note:
+          type: [string, "null"]
+        status:
+          type: string
+          example: Pending
+        can_edit:
+          type: boolean
+        can_delete:
+          type: boolean
+        can_show:
+          type: boolean
+        can_approve:
+          type: boolean
+
+    PaymentVoucherInput:
+      type: object
+      required: [date, account_type_id, credit_id, branch_id, debit_id, debit]
+      properties:
+        date:
+          type: string
+          format: date
+          example: "2026-12-10"
+        voucher_type:
+          type: string
+          description: Payment For (setup data 26, e.g. `Expense`, `Customer`, `Supplier`).
+          example: Supplier
+        account_type_id:
+          type: integer
+          example: 5
+        miscellaneous:
+          type: string
+          maxLength: 255
+        credit_id:
+          type: array
+          description: Select Account (CR). The first one is checked against the balance.
+          minItems: 1
+          items:
+            type: integer
+          example: [4]
+        branch_id:
+          type: integer
+          description: One of the user's branches.
+          example: 1
+        supplier_id:
+          type: integer
+          description: Required when `voucher_type` is `Supplier`.
+        customer_id:
+          type: integer
+          description: Required when `voucher_type` is `Customer`.
+        debit_id:
+          type: array
+          description: Debit accounts, distinct and not a `credit_id`.
+          minItems: 1
+          items:
+            type: integer
+          example: [120]
+        debit:
+          type: array
+          description: One amount (> 0) per `debit_id`, same order.
+          items:
+            type: number
+          example: [5000]
+        memo:
+          type: array
+          description: One memo per row, same order. Missing values are sent as null.
+          items:
+            type: [string, "null"]
+        note:
+          type: string
+        documents:
+          type: string
+          maxLength: 255
 
     PurchasesPaymentRow:
       type: object
@@ -39402,6 +40044,30 @@ components:
             errors:
               document:
                 - The document must be an image.
+
+    PaymentVoucherNotFound:
+      description: No payment voucher with this ID, or a voucher of a branch outside the user's branch access.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 404
+            success: false
+            message: Not Found
+            errors: Data Not Found
+
+    PaymentVoucherInvalidId:
+      description: The ID is not numeric.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 203
+            success: false
+            message: Invalid ID
+            errors: abc
 
     PurchasesPaymentNotFound:
       description: No payment with this ID, a non-numeric ID, or a payment of a branch outside the user's branch access.
