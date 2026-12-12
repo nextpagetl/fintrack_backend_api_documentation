@@ -18069,7 +18069,7 @@ paths:
           that is not soft-deleted (otherwise `422`: "The selected branch is not active.").
         - The same `date` + `fiscal_year` cannot exist twice for a branch (soft-deleted fiscal
           years are not counted): `422` "This fiscal year already exists for this branch."
-        - `status` is always saved as `Approved`, even if another value is sent.
+        - `status` is required: `Approved`, `Inactive` or `Pending`; it is saved from the body.
 
         Required permission: `module:system-configuration.menu:fiscal-year.permission:create`
       operationId: createFiscalYear
@@ -18135,13 +18135,13 @@ paths:
       description: |
         Updates a fiscal year (API version of the web edit form `admin/settings-fiscal_year-edit/{id}`).
         Send the full fiscal year data: every field is saved from the body. The validation rules
-        are the same as the create endpoint, plus a required status.
+        are the same as the create endpoint.
 
         - `branch_id` is required (a missing one is `422`, it is never cleared). It must be an
           `Approved` branch; the fiscal year's current branch is also accepted, even if that branch
           became Inactive later.
         - The duplicate check (`date` + `fiscal_year` + branch) ignores this fiscal year.
-        - `status` is taken from the body (`Approved` or `Inactive`).
+        - `status` is required and taken from the body (`Approved`, `Inactive` or `Pending`).
         - `company_id` is set to the logged-in user's company.
 
         Required permission: `module:system-configuration.menu:fiscal-year.permission:edit`
@@ -18159,16 +18159,7 @@ paths:
         content:
           application/json:
             schema:
-              allOf:
-                - $ref: "#/components/schemas/FiscalYearRequest"
-                - type: object
-                  required:
-                    - status
-                  properties:
-                    status:
-                      type: string
-                      enum: [Approved, Inactive]
-                      example: Inactive
+              $ref: "#/components/schemas/FiscalYearRequest"
 
       responses:
         "200":
@@ -32715,7 +32706,7 @@ components:
         status:
           type: string
           enum: [Approved, Inactive, Pending]
-          description: The API sets only `Approved` or `Inactive`; `Pending` may exist in old rows.
+          description: Create and update accept all three; the status endpoint sets only `Approved` or `Inactive`.
           example: Approved
         created_at:
           type: [string, "null"]
@@ -32731,6 +32722,7 @@ components:
         - date
         - fiscal_year
         - branch_id
+        - status
       properties:
         date:
           type: string
@@ -32748,6 +32740,10 @@ components:
             An `Approved` branch of the logged-in user's company that is not soft-deleted
             (on update the fiscal year's current branch is also accepted).
           example: 1
+        status:
+          type: string
+          enum: [Approved, Inactive, Pending]
+          example: Approved
 
     Currency:
       type: object
@@ -38848,7 +38844,7 @@ components:
                   date:
                     - This fiscal year already exists for this branch.
             invalidStatus:
-              summary: Update only — status missing or not Approved / Inactive
+              summary: Status not Approved / Inactive / Pending
               value:
                 code: 422
                 success: false
