@@ -20053,8 +20053,9 @@ paths:
           every branch; a user with no branch permission gets an empty list.
         - `can_edit`: the user has the edit permission and **both** `requisition_status` and
           `purchases_order_status` are `Pending` (the only case `PUT` accepts).
-        - `can_delete`: the user has the delete permission and **both** `requisition_status` and
-          `purchases_order_status` are `Pending` (the only case `DELETE` accepts).
+        - `can_delete`: the user has the delete permission, `requisition_status` is not `Approved`
+          (`Pending`, `Cancel` or `Inactive`) and `purchases_order_status` is `Pending` (the only case
+          `DELETE` accepts).
         - `total_qty` is formatted like the web list (general setup `price_decimal_point` and
           `thousand_separate`), e.g. `"1,221.0000"`.
 
@@ -20516,9 +20517,10 @@ paths:
         Deletes a purchases requisition and its product rows with the same code as the web
         (`admin/inventory-transaction-purchases-requisition-delete/{id}`).
 
-        - Only while **both** `requisition_status` and `purchases_order_status` are `Pending`;
-          otherwise `409` and nothing is deleted. (The web code deletes only `Pending`
-          requisitions but reports success either way; the API says so instead.)
+        - **Status rules:** a `Pending`, `Cancel` or `Inactive` requisition can be deleted; an
+          `Approved` one cannot. The requisition must also not be in a purchases order
+          (`purchases_order_status` `Pending`). Otherwise `409` and nothing is deleted.
+          (The web still deletes only `Pending` requisitions.)
         - A requisition of a branch outside the user's branch access returns `404`.
         - The list's `can_delete` follows the same rule.
 
@@ -20585,9 +20587,10 @@ paths:
 
         - `requisition_status` becomes `{status}`. `approved_by` becomes the logged-in user when
           `{status}` is `Approved`, and `null` for the other statuses (as on the web).
-        - The status can be changed in any direction (e.g. `Approved` back to `Pending`) until a
-          purchases order is made from the requisition; once `purchases_order_status` is not
-          `Pending` the API returns `409` and nothing is changed.
+        - **Status rules:** only a `Pending` or `Inactive` requisition's status can be changed. An
+          `Approved` or `Cancel` requisition gets `409` and nothing is changed.
+        - Once a purchases order is made from the requisition (`purchases_order_status` is not
+          `Pending`) the API also returns `409` and nothing is changed.
         - `{status}` must be `Approved`, `Inactive`, `Pending` or `Cancel` (`422` otherwise).
         - A requisition of a branch outside the user's branch access returns `404`.
         - The response has the requisition's `id`, new `requisition_status` and `approved_by`
@@ -20653,18 +20656,30 @@ paths:
           $ref: "#/components/responses/PurchasesRequisitionNotFound"
 
         "409":
-          description: A purchases order is already made from the requisition (`purchases_order_status` is not `Pending`); the status is not changed.
+          description: The requisition is `Approved` or `Cancel` (status rules), or a purchases order is already made from it (`purchases_order_status` is not `Pending`); the status is not changed.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 409
-                success: false
-                message: The requisition is already in a purchases order; its status cannot be changed.
-                errors:
-                  requisition_status: Approved
-                  purchases_order_status: Approved
+              examples:
+                approvedOrCancel:
+                  summary: Approved or Cancel requisition
+                  value:
+                    code: 409
+                    success: false
+                    message: The status of a Approved requisition cannot be changed.
+                    errors:
+                      requisition_status: Approved
+                      purchases_order_status: Pending
+                inPurchasesOrder:
+                  summary: Already in a purchases order
+                  value:
+                    code: 409
+                    success: false
+                    message: The requisition is already in a purchases order; its status cannot be changed.
+                    errors:
+                      requisition_status: Pending
+                      purchases_order_status: Approved
 
         "419":
           $ref: "#/components/responses/CsrfMismatch"
@@ -20699,8 +20714,9 @@ paths:
           every branch; a user with no branch permission gets an empty list.
         - `can_edit`: the user has the edit permission and **both** `order_status` and
           `purchases_status` are `Pending` (the only case `PUT` accepts).
-        - `can_delete`: the user has the delete permission and **both** `order_status` and
-          `purchases_status` are `Pending` (the only case `DELETE` accepts).
+        - `can_delete`: the user has the delete permission, `order_status` is not `Approved`
+          (`Pending`, `Cancel` or `Inactive`) and `purchases_status` is `Pending` (the only case
+          `DELETE` accepts).
         - `purchase_requisition_id` is the requisition ID(s) the order was made from, comma-separated
           (`null` when made without a requisition).
         - `subtotal`, `total_qty` and `grand_total` are formatted like the web list (general setup
@@ -21122,8 +21138,8 @@ paths:
         - `documents_url`: full URL of the document (any file type), or `null` when there is none.
         - `can_edit`: edit permission and **both** `order_status` and `purchases_status` are `Pending`
           (the same check `PUT` makes).
-        - `can_approve`: approve permission and `order_status` is `Pending` (the web
-          "Approved ?" button).
+        - `can_approve`: approve permission, `order_status` is `Pending` or `Inactive` and
+          `purchases_status` is `Pending` (the only case the change-status endpoint accepts).
 
         `branch_id` is an ID only.
 
@@ -21289,8 +21305,9 @@ paths:
         Deletes a purchases order and its product rows (soft delete, with the same code as the web
         `admin/inventory-transaction-purchases-orders-delete/{id}`).
 
-        - Only an order whose `order_status` **and** `purchases_status` are both `Pending`, otherwise
-          `409` (the list's `can_delete`).
+        - **Status rules:** a `Pending`, `Cancel` or `Inactive` order can be deleted; an `Approved`
+          one cannot. The order must also not be purchased (`purchases_status` `Pending`).
+          Otherwise `409` (the list's `can_delete`). (The web still deletes only `Pending` orders.)
         - The order's requisitions go back to `purchases_order_status` `Pending` (so a new order can be
           made from them), except a requisition that is still on another `Pending` / `Approved`
           order. This is done in the **same transaction** as the delete.
@@ -21331,7 +21348,7 @@ paths:
           $ref: "#/components/responses/PurchasesOrderNotFound"
 
         "409":
-          description: "`order_status` or `purchases_status` is not `Pending`; nothing is deleted."
+          description: "`order_status` is `Approved`, or `purchases_status` is not `Pending` (purchased); nothing is deleted."
           content:
             application/json:
               schema:
@@ -21339,7 +21356,7 @@ paths:
               example:
                 code: 409
                 success: false
-                message: Only a purchases order whose order status and purchases status are both Pending can be deleted.
+                message: An approved or purchased purchases order cannot be deleted.
                 errors: null
 
         "419":
@@ -21369,12 +21386,14 @@ paths:
 
         - `order_status` becomes `{status}` and `approved_by` the logged-in user.
         - `{status}` must be `Approved`, `Inactive`, `Pending` or `Cancel` (`422` otherwise).
-        - `409` when the order has been purchased (`purchases_status` is not `Pending`) or its
+        - **Status rules:** only a `Pending` or `Inactive` order's status can be changed. An
+          `Approved` or `Cancel` order gets `409` and nothing is changed.
+        - `409` also when the order has been purchased (`purchases_status` is not `Pending`) or its
           `order_status` is already `{status}`.
         - **Requisitions:** a `Pending` / `Approved` order holds its requisitions.
           - To `Cancel` / `Inactive`: the order's requisitions go back to `purchases_order_status`
             `Pending` (except one still on another `Pending` / `Approved` order).
-          - From `Cancel` / `Inactive` back to `Pending` / `Approved`: the requisitions get `Approved`
+          - From `Inactive` back to `Pending` / `Approved`: the requisitions get `Approved`
             again; `409` when one of them has been used by another order meanwhile.
 
           The status and the requisitions are changed in **one transaction**.
@@ -21422,12 +21441,19 @@ paths:
           $ref: "#/components/responses/PurchasesOrderNotFound"
 
         "409":
-          description: The order has been purchased, already has this status, or one of its requisitions is used by another order; nothing is changed.
+          description: The order is `Approved` or `Cancel` (status rules), has been purchased, already has this status, or one of its requisitions is used by another order; nothing is changed.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
               examples:
+                approvedOrCancel:
+                  summary: Approved or Cancel order
+                  value:
+                    code: 409
+                    success: false
+                    message: The status of a Approved purchases order cannot be changed.
+                    errors: null
                 purchased:
                   summary: Purchased order
                   value:
@@ -21440,7 +21466,7 @@ paths:
                   value:
                     code: 409
                     success: false
-                    message: The order status is already Approved.
+                    message: The order status is already Pending.
                     errors: null
                 requisitionUsed:
                   summary: A requisition is used by another order
@@ -22214,13 +22240,15 @@ paths:
         - Purchases
       summary: Delete purchase
       description: |
-        Deletes a purchase. The API deletes only a `Pending` purchase with no supplier payment; the
-        web's own delete (`admin/inventory-transaction-purchases-delete/{id}`) has no such check.
+        Deletes a purchase. **Status rules:** the API deletes only a `Pending`, `Cancel` or `Inactive`
+        purchase (an `Approved` / `Partial Payment` one cannot be deleted), and only when it has no
+        supplier payment; the web's own delete (`admin/inventory-transaction-purchases-delete/{id}`)
+        has no such check.
 
         - `code: 204` "Data Deleted": deleted. In one transaction the temporary cheque, stock rows and
           MRR details are removed (the MRR quantity is taken off the stock summary), then the purchase
           and its product rows. Everything is soft-deleted except the stock summary change.
-        - `409`: the purchase is not `Pending`, or it has a supplier payment (see responses).
+        - `409`: the purchase is not `Pending` / `Cancel` / `Inactive`, or it has a supplier payment (see responses).
         - `500` "Purchases could not be deleted.": deleting failed (for example "Insufficient stock");
           nothing is deleted.
         - `404` "Not Found": no purchase with this ID, or a purchase of a branch outside the user's
@@ -22278,7 +22306,7 @@ paths:
                 errors: Data Not Found
 
         "409":
-          description: "The purchase is not `Pending` or has a supplier payment."
+          description: "The purchase is not `Pending` / `Cancel` / `Inactive` (status rules), or has a supplier payment."
           content:
             application/json:
               schema:
@@ -22286,7 +22314,7 @@ paths:
               example:
                 code: 409
                 success: false
-                message: Only a Pending purchase without any payment can be changed or deleted.
+                message: Only a Pending, Cancel or Inactive purchase without any payment can be deleted.
                 errors: null
 
         "419":
@@ -23895,7 +23923,8 @@ paths:
           permission for (`module:branch-access.menu:{branch}.permission:view`). Superadmin sees every
           branch; a user with no branch permission gets an empty list.
         - `subtotal`, `total_qty` and `grand_total` are formatted like the web list.
-        - `can_edit` / `can_delete`: the permission and `status` `Pending` (the web list buttons);
+        - `can_edit`: the permission and `status` `Pending`; `can_delete`: the permission and `status`
+          not `Approved` (the same checks `PUT` / `DELETE` make);
           `can_show`: the view permission; `can_change_status`: the change-status permission.
 
         Required permission: `module:purchases-manage.menu:inventory-adjustment.permission:view`
@@ -24451,12 +24480,12 @@ paths:
 
         What the existing update does (once it saves), as on the web:
 
-        - **No status check**: any adjustment can be updated, including approved ones.
+        - **Status rules:** only a `Pending` adjustment can be updated; any other status gets `409`
+          and nothing is changed (the web has no status check).
         - The product rows are replaced, `grand_total` is recalculated, a **new voucher no** is
           generated, `status` goes back to `Pending` and `created_by` becomes the logged-in user.
         - `adjustment_type` and `reason` are **not** updated.
-        - An approved adjustment's journal, stock rows and stock summary are left as they are, and
-          auto approval does not run again.
+        - Auto approval does not run again.
         - `documents`: a file or an upload path, as in create; not sent — kept. To send a file use
           `POST /inventory-adjustments/{id}` with `_method=PUT` as `multipart/form-data` (PHP does not
           read files on a real `PUT`).
@@ -24540,6 +24569,18 @@ paths:
         "404":
           $ref: "#/components/responses/InventoryAdjustmentNotFound"
 
+        "409":
+          description: The adjustment is not `Pending` (status rules); nothing is changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: Only a Pending inventory adjustment can be updated.
+                errors: null
+
         "419":
           $ref: "#/components/responses/CsrfMismatch"
 
@@ -24567,14 +24608,15 @@ paths:
         (`admin/inventory-transaction-adjustment-delete/{id}`, `InventoryAdjustmentService::destroy()`).
 
         - `200` `code: 204` "Data Deleted": the adjustment and its rows are soft-deleted in one transaction.
-        - **No status check**: an `Approved` adjustment is deleted too, and — as on the web — its
-          journal, stock rows, stock summary and document file are **left as they are**.
+        - **Status rules:** an `Approved` adjustment cannot be deleted (`409`); `Pending`, `Cancel`
+          and `Inactive` can. (The web has no status check.) As on the web, the document file is
+          **left as it is**.
         - `422` `code: 203` "Invalid ID": the ID is not numeric.
         - `404` "Not Found": no adjustment with this ID, or an adjustment of a branch outside the
           user's branch access.
         - `200` with an empty body: deleting failed in the existing web code; nothing is deleted.
 
-        The list's `can_delete` still needs `status` `Pending` (the web list button).
+        The list's `can_delete` follows the same rule (`status` not `Approved`).
 
         Required permission: `module:purchases-manage.menu:inventory-adjustment.permission:delete`
       operationId: deleteInventoryAdjustment
@@ -24616,6 +24658,18 @@ paths:
                 success: false
                 message: Not Found
                 errors: Data Not Found
+
+        "409":
+          description: The adjustment is `Approved` (status rules); nothing is deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: An approved inventory adjustment cannot be deleted.
+                errors: null
 
         "422":
           description: "Non-numeric ID (`code: 203`)."
@@ -25958,8 +26012,9 @@ paths:
           every branch; a user with no branch permission gets an empty list.
         - `can_edit`: the user has the edit permission and **both** `quatation_status` and
           `sales_status` are `Pending` (the only case `PUT` accepts).
-        - `can_delete`: the user has the delete permission and **both** statuses are `Pending` (the
-          only case `DELETE` accepts).
+        - `can_delete`: the user has the delete permission, `quatation_status` is not `Approved`
+          (`Pending`, `Cancel` or `Inactive`) and `sales_status` is `Pending` (the only case `DELETE`
+          accepts).
         - `can_show`: the user has the view permission.
         - `grand_total` is formatted like the web list (general setup `price_decimal_point` and
           `thousand_separate`).
@@ -26379,8 +26434,8 @@ paths:
         - `documents_url`: full URL of the document (any file type), or `null` when there is none.
         - `can_edit`: edit permission and **both** `quatation_status` and `sales_status` are `Pending`
           (the same check `PUT` makes).
-        - `can_approve`: approve permission and `quatation_status` is `Pending` (the web
-          "Approved ?" button).
+        - `can_approve`: approve permission, `quatation_status` is `Pending` or `Inactive` and
+          `sales_status` is `Pending` (the only case the change-status endpoint accepts).
 
         An unknown or non-numeric ID, or a quotation of a branch outside the user's branch access,
         returns `404` (superadmin: every branch).
@@ -26539,8 +26594,10 @@ paths:
         Deletes a sales quotation and its product rows (soft delete, with the same code as the web
         `admin/sales-transaction-sales-quatation-delete/{id}`).
 
-        - Only a quotation whose `quatation_status` **and** `sales_status` are both `Pending`, otherwise
-          `409` (the list's `can_delete`).
+        - **Status rules:** a `Pending`, `Cancel` or `Inactive` quotation can be deleted; an
+          `Approved` one cannot. The quotation must also not be used by a sale (`sales_status`
+          `Pending`). Otherwise `409` (the list's `can_delete`). (The web still deletes only `Pending`
+          quotations.)
         - The quotation's document file is deleted too (only a file in its own folder).
         - An unknown or non-numeric ID, or a quotation of a branch outside the user's branch access,
           returns `404`.
@@ -26578,7 +26635,7 @@ paths:
           $ref: "#/components/responses/SalesQuatationNotFound"
 
         "409":
-          description: "`quatation_status` or `sales_status` is not `Pending`; nothing is deleted."
+          description: "`quatation_status` is `Approved`, or `sales_status` is not `Pending` (used by a sale); nothing is deleted."
           content:
             application/json:
               schema:
@@ -26586,7 +26643,7 @@ paths:
               example:
                 code: 409
                 success: false
-                message: Only a sales quotation whose quotation status and sales status are both Pending can be deleted.
+                message: An approved sales quotation, or one used by a sale, cannot be deleted.
                 errors: null
 
         "419":
@@ -26616,7 +26673,9 @@ paths:
 
         - `quatation_status` becomes `{status}` and `approved_by` the logged-in user.
         - `{status}` must be `Approved`, `Inactive`, `Pending` or `Cancel` (`422` otherwise).
-        - `409` when the quotation has been used by a sale (`sales_status` is not `Pending`) or its
+        - **Status rules:** only a `Pending` or `Inactive` quotation's status can be changed. An
+          `Approved` or `Cancel` quotation gets `409` and nothing is changed.
+        - `409` also when the quotation has been used by a sale (`sales_status` is not `Pending`) or its
           `quatation_status` is already `{status}`.
         - The response is the web's `Status Update` body (HTTP 200, `code: 204`, no record data).
         - An unknown or non-numeric ID, or a quotation of a branch outside the user's branch access,
@@ -26662,12 +26721,19 @@ paths:
           $ref: "#/components/responses/SalesQuatationNotFound"
 
         "409":
-          description: The quotation has been used by a sale, or already has this status; nothing is changed.
+          description: The quotation is `Approved` or `Cancel` (status rules), has been used by a sale, or already has this status; nothing is changed.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
               examples:
+                approvedOrCancel:
+                  summary: Approved or Cancel quotation
+                  value:
+                    code: 409
+                    success: false
+                    message: The status of a Approved sales quotation cannot be changed.
+                    errors: null
                 usedBySale:
                   summary: Used by a sale
                   value:
@@ -26680,7 +26746,7 @@ paths:
                   value:
                     code: 409
                     success: false
-                    message: The quotation status is already Approved.
+                    message: The quotation status is already Pending.
                     errors: null
 
         "419":
@@ -26714,8 +26780,9 @@ paths:
         - **Branch limit:** only sales of the branches the user's roles have a branch access
           permission for (`module:branch-access.menu:{branch}.permission:view`). Superadmin sees
           every branch; a user with no branch permission gets an empty list.
-        - `can_edit` / `can_delete`: the user has the edit / delete permission and `sales_status` is
-          `Pending` (only a `Pending` sale can be updated or deleted).
+        - `can_edit`: the user has the edit permission and `sales_status` is `Pending` (only a
+          `Pending` sale can be updated). `can_delete`: the delete permission and `sales_status` is
+          `Pending`, `Cancel` or `Inactive` (status rules).
         - `can_show`: the user has the view permission.
         - `subtotal`, `total_qty` and `grand_total` are formatted like the web list (general setup
           `price_decimal_point` and `thousand_separate`); `discount`, `commission`, `paid_amount` and
@@ -27184,7 +27251,8 @@ paths:
         - `created_by` / `updated_by` / `approved_by`: the user's **name** (or `null`).
         - `items[].batch`: the batch name (the batch number when the batch is not found).
         - `transaction_summary`: the JSON saved by `POST` / `PUT /sales`, or `null`.
-        - `can_edit` / `can_delete`: edit / delete permission and `sales_status` is `Pending`.
+        - `can_edit`: edit permission and `sales_status` is `Pending`. `can_delete`: delete permission
+          and `sales_status` is `Pending`, `Cancel` or `Inactive`.
 
         **Errors:** a non-numeric ID returns `422` (body `code` `203`, `Invalid ID`); an unknown ID, a sale
         of another company or of a branch outside the user's branch access returns `404`.
@@ -27401,7 +27469,8 @@ paths:
         Deletes a sales invoice (API version of `admin/sales-transaction-sales-delete/{id}`, with the
         web's own `SalesService::destroy()`).
 
-        - Only a sale whose `sales_status` is `Pending`, otherwise `409`.
+        - **Status rules:** a sale whose `sales_status` is `Pending`, `Cancel` or `Inactive` can be
+          deleted; an `Approved` sale cannot (`409`).
         - The sale and its product rows are soft-deleted; its payments, pending cheques, general and
           ledger entries, stock rows and delivery challans are deleted too (stock summary quantities
           are given back), all in **one transaction**.
@@ -27443,7 +27512,7 @@ paths:
           $ref: "#/components/responses/SalesNotFound"
 
         "409":
-          description: "`sales_status` is not `Pending`; nothing is deleted."
+          description: "`sales_status` is `Approved` (status rules); nothing is deleted."
           content:
             application/json:
               schema:
@@ -27451,7 +27520,7 @@ paths:
               example:
                 code: 409
                 success: false
-                message: Only Pending sales can be deleted.
+                message: Only Pending, Cancel or Inactive sales can be deleted.
                 errors: null
 
         "419":
@@ -39132,7 +39201,7 @@ components:
             errors: Data Not Found
 
     PurchasesRequisitionNotPending:
-      description: The requisition status or the purchases order status is not `Pending`; nothing is deleted.
+      description: The requisition status is `Approved`, or the purchases order status is not `Pending` (already in a purchases order); nothing is deleted.
       content:
         application/json:
           schema:
@@ -39140,7 +39209,7 @@ components:
           example:
             code: 409
             success: false
-            message: Only pending requisitions can be deleted.
+            message: An approved requisition, or one in a purchases order, cannot be deleted.
             errors:
               requisition_status: Approved
               purchases_order_status: Pending
