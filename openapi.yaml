@@ -21699,6 +21699,12 @@ paths:
         - `payment_type` is a payment type name (Pay Head Config): `Credit` (no payment), `Cash`
           (`paid_amount`), `Bank` (`bank_id`, `cheque_number`, `cheque_date`, `paid_amount`) or any
           other type (`account_id[0]` is the account head, `paid_amount`).
+        - **Available balance (`Cash` and `Bank`):** `paid_amount` can't be more than the available
+          balance of the account the money leaves — `Cash`: the general setup default cash in hand,
+          `Bank`: the `bank_id` ledger. It is the same balance as `GET /account-balance`, so the check
+          matches the Purchases Payment form. Otherwise `422` with `errors.paid_amount`
+          "Payment can't be more than the available balance (…)" (the balance, formatted). `Credit` and
+          the other payment types are not checked.
         - Product rows (`product_id[]`, `pack_size[]`, `pack_no[]`, `quantity[]`, `unit_price[]`,
           `total_price[]`; with VAT & SD on also `supplementary_duty_percentage[]`,
           `supplementary_duty[]`, `vat_percentage[]`, `total_vat[]`), the totals and `documents` are
@@ -22122,6 +22128,10 @@ paths:
         - **Only a `Pending` purchase with no supplier payment can be updated.** Any other purchase gets
           `409`; this endpoint never removes a payment.
         - **`payment_type` cannot be changed**: a value different from the purchase's current one gets `409`.
+        - **Available balance (`Cash` and `Bank`):** checked as in create — `paid_amount` over the cash in
+          hand / `bank_id` ledger's available balance gets `422` (`errors.paid_amount`). If the purchase
+          already has a payment from that account in the ledger, that amount counts as available, since
+          the update replaces it.
         - A sent purchases order (`purchases_order_id`) must be the purchase's current one or a `Pending`
           one, otherwise `409`.
         - `voucher_no` is kept: a sent value is ignored.
@@ -39359,7 +39369,7 @@ components:
             errors: null
 
     PurchasesValidationError:
-      description: "`purchase_date`, `supplier_id` or `payment_type` is missing, `purchase_date` is not `Y-m-d` or is before the opening date, `branch_id` is not a branch or is outside the user's branch access, `purchases_order_id` / `account_id` is not an array, or `documents` is neither an image file nor the user's upload path from the last 24 hours."
+      description: "`purchase_date`, `supplier_id` or `payment_type` is missing, `purchase_date` is not `Y-m-d` or is before the opening date, `branch_id` is not a branch or is outside the user's branch access, `purchases_order_id` / `account_id` is not an array, `documents` is neither an image file nor the user's upload path from the last 24 hours, or a `Cash` / `Bank` `paid_amount` is more than the account's available balance (`errors.paid_amount`: \"Payment can't be more than the available balance (…)\")."
       content:
         application/json:
           schema:
