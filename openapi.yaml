@@ -924,6 +924,7 @@ paths:
         | `system-configuration` | `department` | `GET /departments` | `id` (SL), `name` (Name), `status` (Status) |
         | `system-configuration` | `employee` | `GET /employees` | `id` (SL), `name` (Name), `designation` (Designation), `branch` (Branch), `supervisor` (Supervisor), `email` (Email), `phone` (Phone), `address` (Address), `status` (Status) |
         | `system-configuration` | `currency` | `GET /currencies` | `id` (SL), `name` (Name), `currency_symbol` (Symbol), `exchange_rate` (Exchange Rate), `status` (Status) |
+        | `system-configuration` | `general-setup` | `GET /general-setup` | `company` (Company Category), `default_datatable_list_number` (Voucher List [Skip Type 0]), `transaction_edit_days` (Transaction Edit Days [Skip Type 0]), `input_display_type` (Input Display Type), `stock_account_method` (Stock Store Type), `opening_date` (Opening Date), `account_approval` (Account Approval), `payment_voucher_approval` (Payment Voucher Approval), `receive_voucher_approval` (Receive Voucher Approval), `journal_voucher_approval` (Journal Voucher Approval), `inventory_opening_prefix` (Inventory Opening Prefix), `supplier_opening_prefix` (Supplier Opening Prefix), `customer_opening_prefix` (Customer Opening Prefix), `inventory_adjust_approval` (Inventory Adjustment Approval) |
         | `accounts-setup` | `bank` | `GET /bank-accounts` | `id` (SL), `bank_name` (Bank Name), `account_name` (Account Name), `account_number` (Account Number), `branch` (Branch), `status` (Status) |
         | `accounts-setup` | `account-type` | `GET /account-types` | `id` (SL), `name` (Name), `status` (Status) |
         | `accounts-setup` | `account-group` | `GET /account-groups` | `id` (SL), `account_code` (Account Code), `name` (Name), `account_type_name` (Account Type), `status` (Status) |
@@ -22193,7 +22194,7 @@ paths:
         company's setup (`company_id` is ignored for them). Soft-deleted setups are not listed.
 
         Each item carries the columns the web list can show plus `company`, `currency` and `language`
-        (`null` when the saved one does not exist). Use `GET /general-setup/{id}` for every field.
+        (`null` when the saved one does not exist).
         The setups are in `data.items` and the pagination info in `data.pagination`.
 
         Required permission: `module:system-configuration.menu:general-setup.permission:view`
@@ -22327,190 +22328,17 @@ paths:
                   status:
                     - The selected status is invalid.
 
-  /general-setup/{id}:
-    get:
-      tags:
-        - General Setup
-      summary: Get general setup
-      description: |
-        Returns the company's general setup (the data of the web edit page
-        `admin/settings-general_setup-edit/{id}`). There is one setup per company; use id `1`.
-
-        Fields are grouped by the sections (tabs) of the web edit page. Chart of account fields in
-        `coa_configuration` are arrays of chart of account ids. `general.currency` and
-        `general.language` are `null` when the saved currency / language does not exist.
-
-        Required permission: `module:system-configuration.menu:general-setup.permission:view`
-      operationId: getGeneralSetup
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/GeneralSetupId"
-
-      responses:
-        "200":
-          description: General setup
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/GeneralSetup"
-              example:
-                code: 200
-                success: true
-                message: Detail data
-                data:
-                  id: 1
-                  status: Approved
-                  updated_at: "2026-10-27T17:56:39.000000Z"
-                  general:
-                    is_branch: Single Branch
-                    is_store: 1
-                    default_supplementary_duty: null
-                    is_vat_and_sd: 0
-                    default_vat: null
-                    default_datatable_list_number: 25
-                    transaction_edit_days: 10
-                    input_display_type: Horizontal
-                    stock_account_method: FIFO
-                    currencie_id: 10
-                    language_id: 7
-                    currency_position: Left
-                    timezone: Asia/Dhaka
-                    dateformat: YYYY-MM-DD
-                    opening_date: "2024-12-31"
-                    decimal_separate: ","
-                    price_calculate_type: Faction
-                    price_decimal_point: 4
-                    thousand_separate: ","
-                    discount_type: Discount %
-                    voucher_length: "8"
-                    currency:
-                      id: 10
-                      name: Test Currency
-                    language:
-                      id: 7
-                      name: Test Language
-                  purchases:
-                    product_prefix: PRID
-                    supplier_prefix: SUID
-                    purchases_order_prefix: POID
-                    purchases_requisition_prefix: PRID
-                    purchases_prefix: PUID
-                    purchases_pending_cheque_prefix: PEID
-                    purchases_payment_prefix: PAID
-                    inventory_approval: Auto Approval
-                    purchases_return_approval: Auto Approval
-                    purchases_mrr: "Yes"
-                    mrr_approval: Pending Approval
-                    purchases_sms: "No"
-                    purchases_email: "No"
-                    purchases_download: "No"
-                  sales:
-                    customer_prefix: CUID
-                    sales_prefix: SAID
-                    sales_payment_prefix: SAIP
-                    sales_loan_prefix: SLID
-                    sales_return_prefix: SRID
-                    delivery_challans_prefix: DCID
-                    sales_quatation_prefix: SQID
-                    sales_pending_cheque_prefix: SEID
-                    customer_adjust_prefix: CAID
-                    sales_approval: Auto Approval
-                    sales_loan_approval: Auto Approval
-                    sales_return_approval: Auto Approval
-                    delivery_challan: "Yes"
-                    challan_approval: Auto Approval
-                    sales_commission: "Yes"
-                    sales_commission_type: Comm./PCS
-                    sales_sms: "No"
-                    sales_email: "No"
-                    sales_download: "No"
-                  account:
-                    head_prefix: ACID
-                    payment_voucher_prefix: PVID
-                    receive_voucher_prefix: RVID
-                    journal_voucher_prefix: JVID
-                    contra_voucher_prefix: CVID
-                    account_approval: Auto Approval
-                    payment_voucher_approval: Auto Approval
-                    receive_voucher_approval: Auto Approval
-                    journal_voucher_approval: Auto Approval
-                    account_sms: "No"
-                    account_email: "No"
-                    account_download: "No"
-                  service:
-                    service_prefix: SEID
-                    service_invoice_prefix: SIID
-                    service_quatation_prefix: SQID
-                    service_payment_prefix: SPID
-                    service_pending_cheque_prefix: SPCI
-                    service_invoice_approbal: Auto Approval
-                    service_sms: "No"
-                    service_email: "No"
-                    service_download: "No"
-                  opening:
-                    customer_opening_prefix: COID
-                    supplier_opening_prefix: SOID
-                    inventory_opening_prefix: IOID
-                  pos:
-                    pos_prefix: POS
-                    pos_approval: Auto Approval
-                    deposit_account_id: null
-                  inventory_adjustment:
-                    inventory_adjust_prefix: IAID
-                    inventory_adjust_approval: Auto Approval
-                  coa_configuration:
-                    cheque_clearance_accounts: [4, 44, 45, 46, 47, 48, 50, 54, 55, 183, 191, 192]
-                    accounts_payable: [18]
-                    accounts_receivable: [11]
-                    work_in_progress: [401]
-                    cheque_in_hand: [12]
-                    adjustment_account: [39]
-                    inventory_stock: [9]
-                    sales: [31]
-                    cost_of_goods: [34]
-                    wip_adjusted_expense: [413]
-                    bad_debts_reserve_fund: [23]
-                    loan_stock: [10]
-                    default_cash_in_hand: [4]
-                    assets: [1]
-                    liability: [16]
-                    owners_equity: [24]
-                    sales_revenue: [30]
-                    income: [29]
-                    expense: [36]
-                    vat_and_sd_payable: [20]
-                    vat_and_sd_expense: [41]
-                    service_sales: [33]
-                  manufacturing:
-                    bom_prefix: BOM
-                    wip_prefix: WIP
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/GeneralSetupNotFound"
-
-  /general-setup/{id}/{section}:
+  /general-setup/{section}:
     put:
       tags:
         - General Setup
       summary: Update a general setup section
       description: |
-        Saves one section (tab) of the general setup, the same way the web edit page saves a tab
-        (`admin/settings-general_setup-update/{id}`). Send only that section's fields, in the same
-        shape as the web form. The response is the whole setup, as `GET /general-setup/{id}`.
+        Saves one section (tab) of the logged-in user's company general setup, the same way the web
+        edit page saves a tab (`admin/settings-general_setup-update/{id}`). There is no id: each
+        company has exactly one general setup (it cannot be added or deleted), so the setup of the
+        logged-in user's company is updated. Send only that section's fields, in the same
+        shape as the web form. The response is the whole setup (see `GeneralSetup`).
 
         It works exactly like the web save:
 
@@ -22527,8 +22355,8 @@ paths:
           Challan menu; any value turns it on (also `No`).
         - `coa_configuration`: every field is an array of chart of account ids
           (`cheque_clearance_accounts` can have several, the others one).
-        - `service_payment_prefix`, `service_pending_cheque_prefix`, `pos_prefix` and
-          `bad_debts_reserve_fund` are shown by `GET` but never saved.
+        - `service_payment_prefix`, `service_pending_cheque_prefix` and `pos_prefix` are returned
+          in the response but never saved.
         - `status` is set to `Approved`, and `company_id` to the logged-in user's company.
         - The whole application cache is cleared after saving.
 
@@ -22540,7 +22368,6 @@ paths:
 
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/GeneralSetupId"
         - $ref: "#/components/parameters/GeneralSetupSection"
 
       requestBody:
@@ -22551,7 +22378,7 @@ paths:
               type: object
               description: |
                 The fields of the section in the path, with the same names as in
-                `GET /general-setup/{id}` (see `GeneralSetup`). Fields of other sections are ignored.
+                the `GeneralSetup` schema. Fields of other sections are ignored.
               additionalProperties: true
             examples:
               general:
@@ -22631,7 +22458,7 @@ paths:
                     customer_opening_prefix: COID
                     supplier_opening_prefix: SOID
                     inventory_opening_prefix: IOID
-                  "...": "(every other section, as GET /general-setup/{id})"
+                  "...": "(every other section, see GeneralSetup)"
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -22644,77 +22471,6 @@ paths:
 
         "419":
           $ref: "#/components/responses/CsrfMismatch"
-
-  /general-setup/{id}/status:
-    patch:
-      tags:
-        - General Setup
-      summary: Change general setup status
-      description: |
-        Sets the general setup status to `Approved` or `Inactive` (the web list toggle).
-        The status is only stored: the application reads the settings whatever the status is,
-        so `Inactive` does not switch any setting off.
-
-        Required permission: `module:system-configuration.menu:general-setup.permission:change-status`
-      operationId: updateGeneralSetupStatus
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/GeneralSetupId"
-
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - status
-              properties:
-                status:
-                  type: string
-                  enum: [Approved, Inactive]
-                  example: Inactive
-
-      responses:
-        "200":
-          description: Status updated; the whole setup is returned
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/GeneralSetup"
-              example:
-                code: 200
-                success: true
-                message: Status updated successfully.
-                data:
-                  id: 1
-                  status: Inactive
-                  updated_at: "2026-11-14T11:05:00.000000Z"
-                  "...": "(every section, as GET /general-setup/{id})"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/GeneralSetupNotFound"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-        "422":
-          $ref: "#/components/responses/StatusValidationError"
 
   /purchases-requisitions:
     get:
@@ -32505,17 +32261,6 @@ components:
         type: integer
       example: 12
 
-    GeneralSetupId:
-      name: id
-      in: path
-      required: true
-      description: |
-        General setup ID (one per company; `1`). An unknown or non-numeric ID, or the setup of
-        another company (for users other than superadmin), returns `404`.
-      schema:
-        type: integer
-      example: 1
-
     GeneralSetupSection:
       name: section
       in: path
@@ -36241,8 +35986,8 @@ components:
             Chart of account IDs, each field an array (empty when not set):
             `cheque_clearance_accounts` (several), `accounts_payable`, `accounts_receivable`,
             `work_in_progress`, `cheque_in_hand`, `adjustment_account`, `inventory_stock`, `sales`,
-            `cost_of_goods`, `wip_adjusted_expense`, `bad_debts_reserve_fund` (cannot be changed through
-            the update endpoint), `loan_stock`, `default_cash_in_hand`, `assets`, `liability`,
+            `cost_of_goods`, `wip_adjusted_expense`, `bad_debts_reserve_fund`,
+            `loan_stock`, `default_cash_in_hand`, `assets`, `liability`,
             `owners_equity`, `sales_revenue`, `income`, `expense`, `vat_and_sd_payable`,
             `vat_and_sd_expense`, `service_sales`.
           additionalProperties:
@@ -42597,7 +42342,7 @@ components:
                     - You cannot set your own account to Inactive.
 
     GeneralSetupNotFound:
-      description: No general setup with this ID (for the logged-in user's company, for users other than superadmin), a non-numeric ID, or (update only) an unknown section.
+      description: The logged-in user's company has no general setup, or the section is unknown.
       content:
         application/json:
           schema:
