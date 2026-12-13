@@ -14543,6 +14543,8 @@ paths:
         API version of the two web routes `admin/account-setup-chartOfAccount-balance` (Cash) and
         `admin/account-setup-chartOfAccount-bank-balance` (Bank), with the same code:
         `Journal::accountBalance($id) ?? 0` (opening balance + general ledger, debit − credit).
+        The opening balance counts the user's branches by their Spatie branch permissions (superadmin:
+        every branch), e.g. Main Cash opening 100,000 and one 10,000 payment → `"90000"`.
 
         - `type=cash` — the setup's `default_cash_in_hand` account (what the web page sends as `account_id`).
         - `type=bank` — the `bank_id` sent (a chart of account id, from the web Bank dropdown).
@@ -17863,6 +17865,9 @@ paths:
           repeated in the request.
         - `debit[]`, `credit[]`: one value per account; numbers, 0 or more (blank = `0`). In each
           row **exactly one** of debit / credit must be greater than 0.
+        - **Balanced:** total debit must equal total credit (the request is one branch's whole sheet),
+          otherwise `422` on `balance`, e.g. "Total debit (300,000.00) and total credit (250,000.00)
+          must be equal. The difference is 50,000.00." Nothing is saved.
         - `memo[]`: optional; when sent, one value per account.
         - `date`: one date **per row** (`date[]`, one per account) or one date for every row (a
           string, as on the web); `Y-m-d`, on or after the general setup `opening_date` (not checked
@@ -24000,8 +24005,9 @@ paths:
 
         - `total_payment` = paid so far + the purchase's returns; `due_amount` = due − returns.
         - Only rows with `due_amount` > 0 are listed.
-        - `totals` are the table footer and add up the **listed rows only** (Σ `purchases_amount`,
-          Σ `total_payment`, Σ `due_amount` of `items`), so the footer matches the table. A fully paid
+        - `totals` are the table footer and add up the **listed rows only**, using the rows' shown
+          (rounded) amounts (Σ `purchases_amount`, Σ `total_payment`, Σ `due_amount` of `items`), so the
+          footer matches the table to the last digit. A fully paid
           voucher is neither listed nor counted.
         - `supplier_id` is required and must be an existing supplier; otherwise `422`.
 
@@ -24567,7 +24573,7 @@ paths:
                         name: test 3
                       adjustment_type: Out
                       subtotal: "43.7500"
-                      total_qty: "0.0000"
+                      total_qty: "25.0000"
                       grand_total: "43.7500"
                       note: null
                       status: Pending
@@ -24624,7 +24630,7 @@ paths:
         - The voucher no is always generated (a sent `voucher_no` is not used). It comes from the last
           adjustment ID + 1, so it does not always match the new `id`.
         - `grand_total` = sum of `total_price`, `subtotal` = `sub_total` as sent, `status` `Pending`.
-          `total_qty` is not filled.
+          `total_qty` = sum of `quantity`.
         - **Auto approval:** when general setup `inventory_adjust_approval` is `Auto Approval`, the same
           save also makes the journal (`general` with `form_id` 16: debit / credit accounts of the
           reason), the stock rows (`in` / `out`) and the stock summary, and sets `status` `Approved`
@@ -24718,7 +24724,7 @@ paths:
                   grand_total: "30.000000"
                   debit: null
                   credit: null
-                  total_qty: null
+                  total_qty: "3.000000"
                   note: null
                   status: Pending
                   approved_by: null
@@ -24872,8 +24878,8 @@ paths:
         is the same the web controller passes to the page:
 
         - `details`: `InventoryAdjustmentService::details()` — every adjustment column,
-          `inventory_adjustment_details` with each product and batch, `general` (always `null`, see the
-          schema) and `created_by` / `updated_by` / `approved_by` as `{id, name}` (or `null`).
+          `inventory_adjustment_details` with each product and batch, `general` (the journal posted on
+          approval, `null` before; see the schema) and `created_by` / `updated_by` / `approved_by` as `{id, name}` (or `null`).
         - `active_columns`: which product row columns the page shows (the details form setup).
         - `company_info`: the company record (page footer).
 
@@ -24935,7 +24941,7 @@ paths:
                     grand_total: "43.750000"
                     debit: null
                     credit: null
-                    total_qty: null
+                    total_qty: "25.000000"
                     note: null
                     status: Pending
                     approved_by: null
@@ -25007,7 +25013,7 @@ paths:
 
         - **Status rules:** only a `Pending` adjustment can be updated; any other status gets `409`
           and nothing is changed (the web has no status check).
-        - The product rows are replaced, `grand_total` is recalculated, a **new voucher no** is
+        - The product rows are replaced, `grand_total` and `total_qty` are recalculated, a **new voucher no** is
           generated, `status` goes back to `Pending` and `created_by` becomes the logged-in user.
         - `adjustment_type` and `reason` are **not** updated.
         - Auto approval does not run again.
@@ -25226,8 +25232,9 @@ paths:
         Sets an adjustment's `status` (API version of
         `admin/inventory-transaction-adjustment-status/{id}/{status}`). No request body.
 
-        - `Approved`: posts the general, journal, stock rows and stock summary (the same steps as the
-          auto approval on create) and sets `status` `Approved`, in one transaction. This does **not**
+        - `Approved`: posts the general (`form_id` 16), journal, stock rows and stock summary (the same
+          steps as the auto approval on create) and sets `status` `Approved`, in one transaction. The
+          journal then shows in `GET /inventory-adjustments/{id}` (`general`). This does **not**
           depend on the `inventory_adjust_approval` setting. `approved_by` is not set.
         - `Pending`: sets `status` `Pending` only (no stock change).
         - `Approved` on an adjustment that is already `Approved`: `422` (stock is not posted twice).
@@ -25311,7 +25318,7 @@ paths:
                     - The selected status is invalid.
 
         "500":
-          description: The existing status update failed; the status is not changed. `errors` is the error message (currently always this one).
+          description: Posting the approval failed (e.g. the reason has no debit / credit account); nothing is saved and the status is not changed. `errors` is the error message. (The old "Class name must be a valid object or a string" error came from the web's old status update, which this endpoint does not use; approving works, e.g. an `In` of 10 adds 10 to the stock and posts the journal.)
           content:
             application/json:
               schema:
@@ -25320,7 +25327,7 @@ paths:
                 code: 500
                 success: false
                 message: Status update failed
-                errors: Class name must be a valid object or a string
+                errors: "(the error message)"
 
   /transfers:
     get:
@@ -26376,13 +26383,14 @@ paths:
 
         - `branch_id` is **required** and must be one of the user's branch access branches
           (superadmin: any branch); otherwise `422`.
-        - `store_id` is **required**, must be a store of the company (not deleted) and must
-          belong to the sent `branch_id`; otherwise `422`. The other query values are not
-          validated, as on the web.
-        - The stock is always the stock of the sent branch and store, whether Purchases MRR is
-          on or off: the same stock row the sales stock check reads.
+        - `store_id` is **optional**. Without it the stock is the whole branch's (all its stores),
+          e.g. for the purchase / purchase order lines, which have no store field. When sent it must
+          be a store of the company (not deleted) that belongs to the sent `branch_id`; otherwise
+          `422`. The other query values are not validated, as on the web.
+        - The stock is the stock of the sent branch (and store, when sent), whether Purchases MRR is
+          on or off: with a store, the same stock row the sales stock check reads.
         - When general setup **Purchases MRR** (`purchases_mrr`) is `Yes`: stock rows of the
-          branch and store (and `batch_no` when sent), quantity summed per product (and per
+          branch (and store / `batch_no` when sent), quantity summed per product (and per
           batch when `product_id` is sent). Without `zero_quantity=1` only rows with
           `quantity > 0` are returned. `data` is a **list** (can be empty).
         - When it is not `Yes`: only the first stock row of `product_id` in the branch and store
@@ -26410,8 +26418,8 @@ paths:
           example: 2
         - name: store_id
           in: query
-          required: true
-          description: A store of the company that belongs to `branch_id`.
+          required: false
+          description: Optional. A store of the company that belongs to `branch_id`; not sent = every store of the branch.
           schema:
             type: integer
           example: 1
@@ -26501,15 +26509,6 @@ paths:
                     errors:
                       branch_id:
                         - You do not have access to this branch.
-                storeMissing:
-                  summary: store_id not sent
-                  value:
-                    code: 422
-                    success: false
-                    message: "Validation Failed. The store id field is required. "
-                    errors:
-                      store_id:
-                        - The store id field is required.
                 storeOtherBranch:
                   summary: Store of another branch
                   value:
@@ -26702,7 +26701,7 @@ paths:
           a `voucher_no` sent is ignored.
         - `total_price[]` (= `quantity × unit_price`) and `sub_total` (= sum of `total_price`) are
           calculated by the server; values sent are ignored. `grand_total` = sum of `total_price`
-          (the `discount` is saved but **not** taken off, as on the web). A missing `pack_size` is saved
+          − `discount` (not below 0), e.g. 20 × 650 = 13,000 with discount 500 → `12500`. A missing `pack_size` is saved
           as the row's `quantity`, a missing `pack_no` as `1`.
         - `quatation_status` and `sales_status` start as `Pending`.
         - `documents` (optional): only a **path** from `POST /sales-quatations/documents`, the
@@ -27016,7 +27015,8 @@ paths:
           it is no longer `Approved`.
         - `voucher_no` cannot be changed (a `voucher_no` sent is ignored).
         - The product rows are replaced by the sent rows; `total_price[]`, `sub_total`, `grand_total`,
-          `subtotal` and `discount` are saved from them. `sales_status` stays `Pending`.
+          `subtotal` and `discount` are saved from them (`grand_total` = sum of `total_price` −
+          `discount`). `sales_status` stays `Pending`.
         - `documents` (only a path, no file — `422`):
           - not sent, or the quotation's current `documents` — kept;
           - a new path from `POST /sales-quatations/documents` — replaced;
@@ -35045,9 +35045,9 @@ components:
           purchase's returns);
         - row `total_payment` = (return + totalPayment) − paid; row `due_amount` = (dueAmount + paid) − return;
         - only rows with `due_amount` > 0 are in `items` (as on the web);
-        - `totals` add up the rows in `items` only: `purchases_amount` = Σ purchasesAmount,
-          `total_payment` = Σ row `total_payment`, `due_amount` = Σ row `due_amount` — so the footer
-          matches the table.
+        - `totals` add up the rows in `items` only, using their shown (rounded) amounts:
+          `purchases_amount` = Σ row `purchases_amount`, `total_payment` = Σ row `total_payment`,
+          `due_amount` = Σ row `due_amount` — so the footer matches the table to the last digit.
 
         The footer's "Paid Amount" and "Present Due", and each row's "Present Due", are worked out by the web
         page's JS from the inputs, so they are not sent: row present due = `due_amount` − `paid_amount`;
@@ -35529,9 +35529,9 @@ components:
         general:
           type: [object, "null"]
           description: |
-            The journal (with `journals[].account`). **Always `null`** with the existing code: the
-            relation looks for `form_id` 5, but approval saves the journal with `form_id` 16 (same on
-            the web show page, which then shows no "Journal Details" button).
+            The journal posted on approval (`form_id` 16), with `journals[]` (`id`, `general_id`, `form_id`,
+            `account_id`, `date`, `debit`, `credit`, `memo`) and `journals[].account`. `null` while the
+            adjustment is not approved (nothing posted yet).
           additionalProperties: true
 
     InventoryAdjustmentInput:
@@ -36104,7 +36104,7 @@ components:
         discount:
           type: [number, "null"]
           minimum: 0
-          description: Not more than the sub total (sum of `quantity × unit_price`). Saved, but not taken off `grand_total`.
+          description: Not more than the sub total (sum of `quantity × unit_price`). Taken off `grand_total`.
           example: 0
         note:
           type: [string, "null"]
