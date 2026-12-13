@@ -20446,6 +20446,152 @@ paths:
                       status:
                         - You cannot set your own account Inactive.
 
+  /general-setup:
+    get:
+      tags:
+        - General Setup
+      summary: List general setups
+      description: |
+        Paginated list of general setups (API version of the web list `admin/settings-general_setup-list`,
+        whose table loads from `admin/dataProcessingSetup`). Same scope as the web list: the superadmin
+        (role 1) sees every company's setup and may filter by `company_id`; other users see only their own
+        company's setup (`company_id` is ignored for them). Soft-deleted setups are not listed.
+
+        Each item carries the columns the web list can show plus `company`, `currency` and `language`
+        (`null` when the saved one does not exist). Use `GET /general-setup/{id}` for every field.
+        The setups are in `data.items` and the pagination info in `data.pagination`.
+
+        Required permission: `module:system-configuration.menu:general-setup.permission:view`
+      operationId: listGeneralSetups
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: search
+          in: query
+          description: |
+            Partial match on id, input display type, stock account method, the opening prefixes
+            (inventory / supplier / customer) or the company name.
+          schema:
+            type: string
+            maxLength: 255
+          example: test
+        - name: status
+          in: query
+          description: Only setups with this status.
+          schema:
+            type: string
+            enum: [Approved, Inactive]
+        - name: company_id
+          in: query
+          description: Only this company's setup. Used only for the superadmin (role 1).
+          schema:
+            type: integer
+        - name: per_page
+          in: query
+          description: Items per page (1–100).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [id, company_id, opening_date, status, created_at, updated_at]
+            default: id
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+
+      responses:
+        "200":
+          description: General setup list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/GeneralSetupListItem"
+                          pagination:
+                            $ref: "#/components/schemas/PaginationMeta"
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - id: 1
+                      company:
+                        id: 1
+                        name: test
+                      currency:
+                        id: 1
+                        name: test
+                      language:
+                        id: 1
+                        name: test
+                      default_datatable_list_number: 25
+                      transaction_edit_days: 10
+                      input_display_type: Horizontal
+                      stock_account_method: FIFO
+                      opening_date: "2026-01-01"
+                      account_approval: Auto Approval
+                      payment_voucher_approval: Pending Approval
+                      receive_voucher_approval: Pending Approval
+                      journal_voucher_approval: Auto Approval
+                      inventory_opening_prefix: IO
+                      supplier_opening_prefix: SO
+                      customer_opening_prefix: CO
+                      inventory_adjust_approval: Auto Approval
+                      status: Approved
+                      created_at: "2026-10-01T10:00:00.000000Z"
+                      updated_at: "2026-10-27T17:56:39.000000Z"
+                  pagination:
+                    current_page: 1
+                    per_page: 10
+                    total: 1
+                    last_page: 1
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "422":
+          description: Request validation failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected status is invalid. "
+                errors:
+                  status:
+                    - The selected status is invalid.
+
   /general-setup/{id}:
     get:
       tags:
@@ -21385,11 +21531,11 @@ paths:
 
         - `requisition_status` becomes `{status}`. `approved_by` becomes the logged-in user when
           `{status}` is `Approved`, and `null` for the other statuses (as on the web).
-        - **Status rules:** only a `Pending` or `Inactive` requisition's status can be changed. An
-          `Approved` or `Cancel` requisition gets `409` and nothing is changed.
+        - **Status rules:** `Pending` can be changed only to `Approved` or `Cancel`, and `Inactive` only to
+          `Pending`; `Approved` and `Cancel` are final. Anything else gets `409` and nothing is changed.
         - Once a purchases order is made from the requisition (`purchases_order_status` is not
           `Pending`) the API also returns `409` and nothing is changed.
-        - `{status}` must be `Approved`, `Inactive`, `Pending` or `Cancel` (`422` otherwise).
+        - `{status}` must be `Approved`, `Pending` or `Cancel` (`422` otherwise, also for `Inactive`).
         - A requisition of a branch outside the user's branch access returns `404`.
         - The response has the requisition's `id`, new `requisition_status` and `approved_by`
           (user ID or `null`).
@@ -21408,7 +21554,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [Approved, Inactive, Pending, Cancel]
+            enum: [Approved, Pending, Cancel]
           example: Approved
 
       responses:
@@ -21429,7 +21575,7 @@ paths:
                             example: 2
                           requisition_status:
                             type: string
-                            enum: [Approved, Inactive, Pending, Cancel]
+                            enum: [Approved, Pending, Cancel]
                             example: Approved
                           approved_by:
                             type: [integer, "null"]
@@ -21454,20 +21600,38 @@ paths:
           $ref: "#/components/responses/PurchasesRequisitionNotFound"
 
         "409":
-          description: The requisition is `Approved` or `Cancel` (status rules), or a purchases order is already made from it (`purchases_order_status` is not `Pending`); the status is not changed.
+          description: The change is not allowed (status rules), or a purchases order is already made from it (`purchases_order_status` is not `Pending`); the status is not changed.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
               examples:
-                approvedOrCancel:
-                  summary: Approved or Cancel requisition
+                finalStatus:
+                  summary: Approved or Cancel (final)
                   value:
                     code: 409
                     success: false
-                    message: The status of a Approved requisition cannot be changed.
+                    message: The status is Approved and cannot be changed.
                     errors:
                       requisition_status: Approved
+                      purchases_order_status: Pending
+                pendingOnly:
+                  summary: Pending to Pending
+                  value:
+                    code: 409
+                    success: false
+                    message: A Pending status can only be changed to Approved or Cancel.
+                    errors:
+                      requisition_status: Pending
+                      purchases_order_status: Pending
+                inactiveOnly:
+                  summary: Inactive to Approved / Cancel
+                  value:
+                    code: 409
+                    success: false
+                    message: A Inactive status can only be changed to Pending.
+                    errors:
+                      requisition_status: Inactive
                       purchases_order_status: Pending
                 inPurchasesOrder:
                   summary: Already in a purchases order
@@ -21483,7 +21647,7 @@ paths:
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          description: "`{status}` is not one of `Approved`, `Inactive`, `Pending`, `Cancel`."
+          description: "`{status}` is not one of `Approved`, `Pending`, `Cancel`."
           content:
             application/json:
               schema:
@@ -21936,8 +22100,8 @@ paths:
         - `documents_url`: full URL of the document (any file type), or `null` when there is none.
         - `can_edit`: edit permission and **both** `order_status` and `purchases_status` are `Pending`
           (the same check `PUT` makes).
-        - `can_approve`: approve permission, `order_status` is `Pending` or `Inactive` and
-          `purchases_status` is `Pending` (the only case the change-status endpoint accepts).
+        - `can_approve`: approve permission and **both** `order_status` and `purchases_status` are
+          `Pending` (an `Inactive` order must be set back to `Pending` first).
 
         `branch_id` is an ID only.
 
@@ -22183,15 +22347,14 @@ paths:
         page "Approved ?" button). No request body.
 
         - `order_status` becomes `{status}` and `approved_by` the logged-in user.
-        - `{status}` must be `Approved`, `Inactive`, `Pending` or `Cancel` (`422` otherwise).
-        - **Status rules:** only a `Pending` or `Inactive` order's status can be changed. An
-          `Approved` or `Cancel` order gets `409` and nothing is changed.
-        - `409` also when the order has been purchased (`purchases_status` is not `Pending`) or its
-          `order_status` is already `{status}`.
+        - `{status}` must be `Approved`, `Pending` or `Cancel` (`422` otherwise, also for `Inactive`).
+        - **Status rules:** `Pending` can be changed only to `Approved` or `Cancel`, and `Inactive` only to
+          `Pending`; `Approved` and `Cancel` are final. Anything else gets `409` and nothing is changed.
+        - `409` also when the order has been purchased (`purchases_status` is not `Pending`).
         - **Requisitions:** a `Pending` / `Approved` order holds its requisitions.
-          - To `Cancel` / `Inactive`: the order's requisitions go back to `purchases_order_status`
+          - To `Cancel`: the order's requisitions go back to `purchases_order_status`
             `Pending` (except one still on another `Pending` / `Approved` order).
-          - From `Inactive` back to `Pending` / `Approved`: the requisitions get `Approved`
+          - From `Inactive` back to `Pending`: the requisitions get `Approved`
             again; `409` when one of them has been used by another order meanwhile.
 
           The status and the requisitions are changed in **one transaction**.
@@ -22213,7 +22376,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [Approved, Inactive, Pending, Cancel]
+            enum: [Approved, Pending, Cancel]
           example: Approved
 
       responses:
@@ -22239,18 +22402,32 @@ paths:
           $ref: "#/components/responses/PurchasesOrderNotFound"
 
         "409":
-          description: The order is `Approved` or `Cancel` (status rules), has been purchased, already has this status, or one of its requisitions is used by another order; nothing is changed.
+          description: The change is not allowed (status rules), the order has been purchased, or one of its requisitions is used by another order; nothing is changed.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
               examples:
-                approvedOrCancel:
-                  summary: Approved or Cancel order
+                finalStatus:
+                  summary: Approved or Cancel (final)
                   value:
                     code: 409
                     success: false
-                    message: The status of a Approved purchases order cannot be changed.
+                    message: The status is Approved and cannot be changed.
+                    errors: null
+                pendingOnly:
+                  summary: Pending to Pending
+                  value:
+                    code: 409
+                    success: false
+                    message: A Pending status can only be changed to Approved or Cancel.
+                    errors: null
+                inactiveOnly:
+                  summary: Inactive to Approved / Cancel
+                  value:
+                    code: 409
+                    success: false
+                    message: A Inactive status can only be changed to Pending.
                     errors: null
                 purchased:
                   summary: Purchased order
@@ -22258,13 +22435,6 @@ paths:
                     code: 409
                     success: false
                     message: The order status of a purchases order that has been purchased cannot be changed.
-                    errors: null
-                sameStatus:
-                  summary: Already this status
-                  value:
-                    code: 409
-                    success: false
-                    message: The order status is already Pending.
                     errors: null
                 requisitionUsed:
                   summary: A requisition is used by another order
@@ -22278,7 +22448,7 @@ paths:
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          description: "`{status}` is not one of `Approved`, `Inactive`, `Pending`, `Cancel`."
+          description: "`{status}` is not one of `Approved`, `Pending`, `Cancel`."
           content:
             application/json:
               schema:
@@ -23144,9 +23314,9 @@ paths:
     patch:
       tags:
         - Purchases
-      summary: Approve or cancel purchase
+      summary: Change purchase status
       description: |
-        Approves or cancels a purchase (API version of
+        Approves or cancels a purchase, or sets an `Inactive` one back to `Pending` (API version of
         `admin/inventory-transaction-purchases-account-approved/{id}/{status}`, the web show page
         "Approved ?" button — shown when `purchases_status` is `Pending`; see `can_approve` in
         `GET /purchases/{id}`). Uses the web's own `accountApproved()`, and works like the web:
@@ -23156,7 +23326,9 @@ paths:
           the purchase's document path); the payment by payment type (cash, bank with a pending cheque,
           or other) and its journal; then `purchases_status` `Approved` and `approved_by`. The journal is
           dated `date_picker`.
-        - **Only a `Pending` purchase** can be approved or cancelled; any other status gets `409`.
+        - **Status rules:** `Pending` can be changed only to `Approved` or `Cancel`, and `Inactive` only to
+          `Pending`; `Approved` and `Cancel` are final. Anything else gets `409` and nothing is changed.
+        - `Inactive` to `Pending` only sets `purchases_status` and `approved_by`.
         - `Cancel` on a purchase that has a supplier payment gets `409`. Otherwise the purchase's
           purchases order goes back to `Pending` (unless another purchase uses it), its temporary cheque
           is deleted, `pending_payment` is set to 0 and the status becomes `Cancel` (with `approved_by`).
@@ -23167,7 +23339,7 @@ paths:
         Only needed when general setup `inventory_approval` is `Pending Approval`; with `Auto Approval`
         purchases are approved when saved.
 
-        The web popup's rules are checked here: `{status}` must be `Approved` or `Cancel`, and
+        The web popup's rules are checked here: `{status}` must be `Approved`, `Pending` or `Cancel`, and
         `date_picker` is required for `Approved` (`422` otherwise). A purchase of a branch outside the
         user's branch access returns `404`.
 
@@ -23185,7 +23357,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [Approved, Cancel]
+            enum: [Approved, Pending, Cancel]
           example: Approved
 
       requestBody:
@@ -23227,7 +23399,7 @@ paths:
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          description: "`{status}` is not `Approved` or `Cancel`, or `date_picker` is missing (for `Approved`) or not `Y-m-d`."
+          description: "`{status}` is not `Approved`, `Pending` or `Cancel`, or `date_picker` is missing (for `Approved`) or not `Y-m-d`."
           content:
             application/json:
               schema:
@@ -23241,16 +23413,40 @@ paths:
                     - The date picker field is required when status is Approved.
 
         "409":
-          description: "The purchase is not `Pending`, or it is being cancelled and has a supplier payment."
+          description: "The change is not allowed (status rules), or the purchase is being cancelled and has a supplier payment; nothing is changed."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 409
-                success: false
-                message: A purchase with a payment cannot be cancelled.
-                errors: null
+              examples:
+                finalStatus:
+                  summary: Approved or Cancel (final)
+                  value:
+                    code: 409
+                    success: false
+                    message: The status is Approved and cannot be changed.
+                    errors: null
+                pendingOnly:
+                  summary: Pending to Pending
+                  value:
+                    code: 409
+                    success: false
+                    message: A Pending status can only be changed to Approved or Cancel.
+                    errors: null
+                inactiveOnly:
+                  summary: Inactive to Approved / Cancel
+                  value:
+                    code: 409
+                    success: false
+                    message: A Inactive status can only be changed to Pending.
+                    errors: null
+                hasPayment:
+                  summary: Cancel a purchase with a payment
+                  value:
+                    code: 409
+                    success: false
+                    message: A purchase with a payment cannot be cancelled.
+                    errors: null
 
         "500":
           description: "Approving failed; everything is rolled back."
@@ -24773,7 +24969,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [Approved, Pending]
+            enum: [Approved, Pending, Cancel]
         - name: from_date
           in: query
           schema:
@@ -25512,9 +25708,10 @@ paths:
         - `Approved`: posts the general, journal, stock rows and stock summary (the same steps as the
           auto approval on create) and sets `status` `Approved`, in one transaction. This does **not**
           depend on the `inventory_adjust_approval` setting. `approved_by` is not set.
-        - `Pending`: sets `status` `Pending` only (no stock change).
-        - `Approved` on an adjustment that is already `Approved`: `422` (stock is not posted twice).
-        - `Pending` on an `Approved` adjustment: `422` (posted stock is not reversed).
+        - `Pending` / `Cancel`: sets the `status` only (no stock change).
+        - **Status rules:** `Pending` can be changed only to `Approved` or `Cancel`, and `Inactive` only to
+          `Pending`; `Approved` and `Cancel` are final. Anything else gets `409` and nothing is changed.
+        - `{status}` must be `Approved`, `Pending` or `Cancel` (`422` otherwise, also for `Inactive`).
         - If posting fails, nothing is saved and the API returns `500`.
 
         Differences from the web: the web route still uses the old status update and is not changed by
@@ -25540,7 +25737,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [Approved, Pending]
+            enum: [Approved, Pending, Cancel]
           example: Approved
 
       responses:
@@ -25574,11 +25771,40 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+        "409":
+          description: The change is not allowed (status rules); nothing is changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                finalStatus:
+                  summary: Approved or Cancel (final)
+                  value:
+                    code: 409
+                    success: false
+                    message: The status is Approved and cannot be changed.
+                    errors: null
+                pendingOnly:
+                  summary: Pending to Pending
+                  value:
+                    code: 409
+                    success: false
+                    message: A Pending status can only be changed to Approved or Cancel.
+                    errors: null
+                inactiveOnly:
+                  summary: Inactive to Approved / Cancel
+                  value:
+                    code: 409
+                    success: false
+                    message: A Inactive status can only be changed to Pending.
+                    errors: null
+
         "419":
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          description: "`{status}` is not `Approved` or `Pending`; the adjustment is already `Approved` and `Approved` is sent again; or an `Approved` adjustment is sent `Pending`."
+          description: "`{status}` is not `Approved`, `Pending` or `Cancel`, or the ID is not numeric (`Invalid ID`)."
           content:
             application/json:
               schema:
@@ -25594,7 +25820,7 @@ paths:
                     - The selected status is invalid.
 
         "500":
-          description: The existing status update failed; the status is not changed. `errors` is the error message (currently always this one).
+          description: The existing status update failed; the status is not changed. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
           content:
             application/json:
               schema:
@@ -25603,7 +25829,7 @@ paths:
                 code: 500
                 success: false
                 message: Status update failed
-                errors: Class name must be a valid object or a string
+                errors: Server Error
 
   /transfers:
     get:
@@ -27242,8 +27468,8 @@ paths:
         - `documents_url`: full URL of the document (any file type), or `null` when there is none.
         - `can_edit`: edit permission and **both** `quatation_status` and `sales_status` are `Pending`
           (the same check `PUT` makes).
-        - `can_approve`: approve permission, `quatation_status` is `Pending` or `Inactive` and
-          `sales_status` is `Pending` (the only case the change-status endpoint accepts).
+        - `can_approve`: approve permission and **both** `quatation_status` and `sales_status` are
+          `Pending` (an `Inactive` quotation must be set back to `Pending` first).
 
         An unknown or non-numeric ID, or a quotation of a branch outside the user's branch access,
         returns `404` (superadmin: every branch).
@@ -27480,11 +27706,10 @@ paths:
         page "Approved ?" button). No request body.
 
         - `quatation_status` becomes `{status}` and `approved_by` the logged-in user.
-        - `{status}` must be `Approved`, `Inactive`, `Pending` or `Cancel` (`422` otherwise).
-        - **Status rules:** only a `Pending` or `Inactive` quotation's status can be changed. An
-          `Approved` or `Cancel` quotation gets `409` and nothing is changed.
-        - `409` also when the quotation has been used by a sale (`sales_status` is not `Pending`) or its
-          `quatation_status` is already `{status}`.
+        - `{status}` must be `Approved`, `Pending` or `Cancel` (`422` otherwise, also for `Inactive`).
+        - **Status rules:** `Pending` can be changed only to `Approved` or `Cancel`, and `Inactive` only to
+          `Pending`; `Approved` and `Cancel` are final. Anything else gets `409` and nothing is changed.
+        - `409` also when the quotation has been used by a sale (`sales_status` is not `Pending`).
         - The response is the web's `Status Update` body (HTTP 200, `code: 204`, no record data).
         - An unknown or non-numeric ID, or a quotation of a branch outside the user's branch access,
           returns `404`.
@@ -27503,7 +27728,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [Approved, Inactive, Pending, Cancel]
+            enum: [Approved, Pending, Cancel]
           example: Approved
 
       responses:
@@ -27529,18 +27754,32 @@ paths:
           $ref: "#/components/responses/SalesQuatationNotFound"
 
         "409":
-          description: The quotation is `Approved` or `Cancel` (status rules), has been used by a sale, or already has this status; nothing is changed.
+          description: The change is not allowed (status rules), or the quotation has been used by a sale; nothing is changed.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
               examples:
-                approvedOrCancel:
-                  summary: Approved or Cancel quotation
+                finalStatus:
+                  summary: Approved or Cancel (final)
                   value:
                     code: 409
                     success: false
-                    message: The status of a Approved sales quotation cannot be changed.
+                    message: The status is Approved and cannot be changed.
+                    errors: null
+                pendingOnly:
+                  summary: Pending to Pending
+                  value:
+                    code: 409
+                    success: false
+                    message: A Pending status can only be changed to Approved or Cancel.
+                    errors: null
+                inactiveOnly:
+                  summary: Inactive to Approved / Cancel
+                  value:
+                    code: 409
+                    success: false
+                    message: A Inactive status can only be changed to Pending.
                     errors: null
                 usedBySale:
                   summary: Used by a sale
@@ -27549,19 +27788,12 @@ paths:
                     success: false
                     message: The quotation status of a sales quotation that has been used by a sale cannot be changed.
                     errors: null
-                sameStatus:
-                  summary: Already this status
-                  value:
-                    code: 409
-                    success: false
-                    message: The quotation status is already Pending.
-                    errors: null
 
         "419":
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          description: "`{status}` is not one of `Approved`, `Inactive`, `Pending`, `Cancel`."
+          description: "`{status}` is not one of `Approved`, `Pending`, `Cancel`."
           content:
             application/json:
               schema:
@@ -28347,6 +28579,150 @@ paths:
                 code: 500
                 success: false
                 message: Sales delete failed.
+                errors: Server Error
+
+  /sales/{id}/sales-status/{status}:
+    patch:
+      tags:
+        - Sales
+      summary: Change sale status
+      description: |
+        Approves or cancels a sale, or sets an `Inactive` one back to `Pending` (API version of
+        `admin/sales-transaction-sales-account-approved/{sales_id}/{status}`, the web show page
+        "Approved ?" button). No request body.
+
+        - **Status rules:** `Pending` can be changed only to `Approved` or `Cancel`, and `Inactive` only to
+          `Pending`; `Approved` and `Cancel` are final. Anything else gets `409` and nothing is changed.
+        - `{status}` must be `Approved`, `Pending` or `Cancel` (`422` otherwise, also for `Inactive`).
+        - `Approved` (the web's own `accountApproved()`), in one transaction: debit payment, general and
+          journal; delivery challan, stock and stock summary when delivery challan is off or auto-approved;
+          the payment by payment type (cash, bank with a pending cheque, or other) and its journal; then
+          `sales_status` `Approved` and `approved_by`. Everything is dated the sale's `sales_date`.
+        - `Cancel` (API only, not on the web): a sale that has a payment gets `409`. Otherwise its sales
+          quotations go back to `sales_status` `Pending` (except one used by another sale that is not
+          cancelled), its temporary cheque is deleted and the status becomes `Cancel` (with `approved_by`).
+        - `Inactive` to `Pending` only sets `sales_status` and `approved_by`.
+        - A failed approval (for example not enough stock) is rolled back and returns `500`.
+        - A non-numeric ID returns `422` (body `code` `203`); an unknown ID, a sale of another company
+          or of a branch outside the user's branch access returns `404`.
+
+        Only needed when general setup `sales_approval` is not `Auto Approval`; with `Auto Approval`
+        sales are approved when saved.
+
+        Required permission: `module:sales-transaction.menu:sales.permission:approve`
+      operationId: changeSaleStatus
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/SalesId"
+        - name: status
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [Approved, Pending, Cancel]
+          example: Approved
+
+      responses:
+        "200":
+          description: Status changed (the body's `code` is `204`, as on the web).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Status Update
+                data: Updata Successfully
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/SalesNotFound"
+
+        "409":
+          description: The change is not allowed (status rules), or the sale is being cancelled and has a payment; nothing is changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                finalStatus:
+                  summary: Approved or Cancel (final)
+                  value:
+                    code: 409
+                    success: false
+                    message: The status is Approved and cannot be changed.
+                    errors: null
+                pendingOnly:
+                  summary: Pending to Pending
+                  value:
+                    code: 409
+                    success: false
+                    message: A Pending status can only be changed to Approved or Cancel.
+                    errors: null
+                inactiveOnly:
+                  summary: Inactive to Approved / Cancel
+                  value:
+                    code: 409
+                    success: false
+                    message: A Inactive status can only be changed to Pending.
+                    errors: null
+                hasPayment:
+                  summary: Cancel a sale with a payment
+                  value:
+                    code: 409
+                    success: false
+                    message: A sale with a payment cannot be cancelled.
+                    errors: null
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          description: "`{status}` is not one of `Approved`, `Pending`, `Cancel`, or the ID is not numeric."
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationErrorEnvelope"
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                status:
+                  summary: Invalid status
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected status is invalid. "
+                    errors:
+                      status:
+                        - The selected status is invalid.
+                invalidId:
+                  summary: Non-numeric ID
+                  value:
+                    code: 203
+                    success: false
+                    message: Invalid ID
+                    errors: abc
+
+        "500":
+          description: Changing the status failed; everything is rolled back. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Sales status could not be updated.
                 errors: Server Error
 
   /delivery-challans:
@@ -33921,6 +34297,48 @@ components:
           items:
             type: integer
           example: [16, 17]
+
+    GeneralSetupListItem:
+      type: object
+      description: One row of `GET /general-setup` (the web list columns plus company, currency and language).
+      properties:
+        id:
+          type: integer
+          example: 1
+        company:
+          type: [object, "null"]
+          properties:
+            id: {type: integer, example: 1}
+            name: {type: string, example: test}
+        currency:
+          type: [object, "null"]
+          properties:
+            id: {type: integer, example: 1}
+            name: {type: string, example: test}
+        language:
+          type: [object, "null"]
+          properties:
+            id: {type: integer, example: 1}
+            name: {type: string, example: test}
+        default_datatable_list_number: {type: [integer, string, "null"], example: 25}
+        transaction_edit_days: {type: [integer, string, "null"], example: 10}
+        input_display_type: {type: [string, "null"], example: Horizontal}
+        stock_account_method: {type: [string, "null"], example: FIFO}
+        opening_date: {type: [string, "null"], example: "2026-01-01"}
+        account_approval: {type: [string, "null"], example: Auto Approval}
+        payment_voucher_approval: {type: [string, "null"], example: Pending Approval}
+        receive_voucher_approval: {type: [string, "null"], example: Pending Approval}
+        journal_voucher_approval: {type: [string, "null"], example: Auto Approval}
+        inventory_opening_prefix: {type: [string, "null"], example: IO}
+        supplier_opening_prefix: {type: [string, "null"], example: SO}
+        customer_opening_prefix: {type: [string, "null"], example: CO}
+        inventory_adjust_approval: {type: [string, "null"], example: Auto Approval}
+        status:
+          type: string
+          enum: [Approved, Inactive]
+          example: Approved
+        created_at: {type: [string, "null"], format: date-time}
+        updated_at: {type: [string, "null"], format: date-time}
 
     GeneralSetup:
       type: object
