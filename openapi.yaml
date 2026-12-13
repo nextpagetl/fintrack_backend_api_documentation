@@ -171,6 +171,10 @@ tags:
     description: Chart of account management (Accounts Setup → Chart of Account)
   - name: Payment Vouchers
     description: Payment vouchers (Accounts Transaction → Payment Voucher)
+  - name: Receive Vouchers
+    description: Receive vouchers (Accounts Transaction → Receive Voucher)
+  - name: Journal Vouchers
+    description: Journal vouchers (Accounts Transaction → Journal Voucher)
   - name: Products
     description: Product management and product images (Product Manage → Product)
   - name: Customer Openings
@@ -924,6 +928,8 @@ paths:
         | `accounts-setup` | `account-type` | `GET /account-types` | `id` (SL), `name` (Name), `status` (Status) |
         | `accounts-setup` | `account-group` | `GET /account-groups` | `id` (SL), `account_code` (Account Code), `name` (Name), `account_type_name` (Account Type), `status` (Status) |
         | `accounts-transaction` | `payment-voucher` | `GET /payment-vouchers` | `id` (SL), `status` (Status), `date` (Date), `voucher_no` (Voucher No.), `voucher_type` (Payment For), `account_type` (Account Type), `customer` (Customer), `supplier` (Supplier), `branch` (Branch), `amount` (Amount), `note` (Note) |
+        | `accounts-transaction` | `receive-voucher` | `GET /receive-vouchers` | `id` (Serial), `date` (Date), `voucher_no` (Voucher No.), `voucher_type` (Payment Type), `account_type` (Type), `branch` (Branch), `supplier` (Supplier), `customer` (Customer), `amount` (Amount), `note` (Note), `status` (Status) |
+        | `accounts-transaction` | `journal-voucher` | `GET /journal-vouchers` | `id` (Serial), `date` (Date), `voucher_no` (Voucher No.), `account_type` (Type), `branch` (Branch), `debit` (Debit), `credit` (Credit), `supplier` (Supplier), `customer` (Customer), `note` (Note), `status` (Status) |
         | `accounts-setup` | `account` | `GET /chart-of-accounts` | `id` (SL), `account_code` (Account Code), `name` (Name), `account_type` (Account Type), `group` (Account Group), `parent` (Parent Account), `is_posted` (Posted), `status` (Status) |
         | `accounts-setup` | `pay-head-config` | `GET /pay-head-configs` | `id` (SL), `name` (Name), `note` (Note), `is_default` (Default), `status` (Status) |
         | `accounts-setup` | `debit-note-reason` | `GET /debit-note-reasons` | `id` (SL), `name` (Name), `status` (Status) |
@@ -1017,6 +1023,19 @@ paths:
         `from_date` and `to_date` can be sent too. `account_type`, `customer`, `supplier` and `branch`
         are exported as the names; `amount` is the list's amount (debit when more than 0, otherwise
         credit), formatted like the list.
+
+        **Menu `receive-voucher`:** one row per voucher, the same rows as the list (the user's company,
+        dated on or after the opening date, the user's branch access branches). The list's filters
+        `branch_id`, `voucher_type`, `account_type_id`, `supplier_id`, `customer_id`, `status`,
+        `from_date` and `to_date` can be sent too. `account_type`, `customer`, `supplier` and `branch`
+        are exported as the names; `amount` is the list's amount (debit when more than 0, otherwise
+        credit), formatted like the list.
+
+        **Menu `journal-voucher`:** one row per voucher, the same rows as the list (the user's company,
+        dated on or after the opening date, the user's branch access branches). The list's filters
+        `branch_id`, `account_type_id`, `supplier_id`, `customer_id`, `status`, `from_date` and `to_date`
+        can be sent too. `account_type`, `branch`, `supplier` and `customer` are exported as the names;
+        `debit` and `credit` are the voucher's totals, formatted like the list.
 
         **Menu `inventory-adjustment`:** one row per adjustment, the same rows as the list. The list's
         filters `branch_id`, `store_id`, `reason` (reason ID), `adjustment_type`, `status`,
@@ -1146,7 +1165,8 @@ paths:
             `supplier-openings-2026-12-03.xlsx`, `inventory-openings-2026-12-05.xlsx`,
             `purchases-requisitions-2026-12-05.xlsx`, `purchases-2026-12-06.xlsx`,
             `purchases-mrr-2026-12-06.xlsx`, `purchases-payment-2026-12-06.xlsx`,
-            `inventory-adjustment-2026-12-06.xlsx`, `payment-vouchers-2026-12-12.xlsx` or
+            `inventory-adjustment-2026-12-06.xlsx`, `payment-vouchers-2026-12-12.xlsx`,
+            `receive-vouchers-2026-12-13.xlsx`, `journal-vouchers-2026-12-13.xlsx` or
             `fiscal-years-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
@@ -15943,6 +15963,1721 @@ paths:
                 code: 409
                 success: false
                 message: A Inactive payment voucher cannot be changed to Approved.
+                errors:
+                  status: Inactive
+                  allowed: [Pending]
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /receive-vouchers:
+    get:
+      tags:
+        - Receive Vouchers
+      summary: List receive vouchers
+      description: |
+        Paginated list of receive vouchers (API version of the web list
+        `admin/account-transaction-receiveVoucher-list`). Same rows as the web list: the logged-in user's
+        company, dated on or after the **opening date**, limited to the branches the user's roles have branch
+        access for (superadmin sees every branch).
+
+        - `amount`: `debit` when it is more than 0, otherwise `credit`, formatted like the web list.
+        - `can_edit` / `can_delete` / `can_approve` / `can_change_status` / `status_options` follow the user's
+          permissions **and** the status rules below; `can_show` is the view permission.
+
+        **Status rules (API only; the web has no status checks):**
+
+        | Status | Edit | Delete | Change status |
+        |---|---|---|---|
+        | Pending | Allowed | Allowed | Allowed (to Approved or Inactive) |
+        | Approved | Not allowed | Not allowed | Not allowed |
+        | Cancel | Not allowed | Allowed | Not allowed |
+        | Inactive | Not allowed | Allowed | Allowed (to Pending) |
+
+        Required permission: `module:accounts-transaction.menu:receive-voucher.permission:view`
+      operationId: listReceiveVouchers
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+          example: 1
+        - name: per_page
+          in: query
+          description: 1 to 100. Default 10.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          example: 10
+        - name: search
+          in: query
+          description: Partial match on id, date, voucher no, debit, credit, note, status, account type, customer, supplier or branch name.
+          schema:
+            type: string
+          example: RVID
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: voucher_type
+          in: query
+          description: Payment Type (`Expense`, `Customer`, `Supplier` - setup data 26).
+          schema:
+            type: string
+          example: Supplier
+        - name: account_type_id
+          in: query
+          schema:
+            type: integer
+          example: 5
+        - name: supplier_id
+          in: query
+          schema:
+            type: integer
+        - name: customer_id
+          in: query
+          schema:
+            type: integer
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [Approved, Pending, Inactive, Cancel]
+          example: Pending
+        - name: from_date
+          in: query
+          schema:
+            type: string
+            format: date
+          example: "2026-01-01"
+        - name: to_date
+          in: query
+          description: On or after `from_date`.
+          schema:
+            type: string
+            format: date
+          example: "2026-12-31"
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [id, date, voucher_no, debit, status, created_at]
+            default: id
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+
+      responses:
+        "200":
+          description: Receive vouchers returned.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/ReceiveVoucherRow"
+                          pagination:
+                            type: object
+                            properties:
+                              current_page:
+                                type: integer
+                              per_page:
+                                type: integer
+                              total:
+                                type: integer
+                              last_page:
+                                type: integer
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - id: 25
+                      voucher_no: RVID00000025
+                      date: "2026-12-13"
+                      voucher_type: Supplier
+                      account_type:
+                        id: 5
+                        name: test
+                      customer: null
+                      supplier:
+                        id: 1
+                        name: test
+                      branch:
+                        id: 1
+                        name: test
+                      amount: "5,000.00"
+                      note: test
+                      status: Pending
+                      can_edit: true
+                      can_delete: true
+                      can_show: true
+                      can_approve: true
+                      can_change_status: true
+                      status_options: [Approved, Inactive]
+                  pagination:
+                    current_page: 1
+                    per_page: 10
+                    total: 1
+                    last_page: 1
+        "422":
+          description: A query value is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    post:
+      tags:
+        - Receive Vouchers
+      summary: Create receive voucher
+      description: |
+        Creates a receive voucher (API version of `admin/account-transaction-receiveVoucher-create`, saved by
+        `admin/account-transaction-receiveVoucher-store`) with the existing `ReceiveVoucherService::store()`.
+
+        - Voucher no is generated; `debit` = sum of `credit[]`; one ledger row per credit row plus the debit row.
+        - With "Auto Approval" the voucher is saved Approved with its journal (and a purchases / sales payment
+          for Supplier / Customer), otherwise Pending.
+        - **API checks (as the web page):** credit accounts are distinct and not the debit account; every account
+          is a posted account (not a group account). The account balance is not checked: the money goes into the
+          debit account.
+        - **API checks (API only):** exactly one `debit_id` (the web form has one; the web code writes the full
+          total on every debit row, so more would double the debit); each `credit[]` amount is 0.01 to
+          999999999999; `debit_id`, `credit_id` and `credit` are plain lists (indexes 0, 1, 2 ...); `date` on or
+          after the general setup `opening_date`; `branch_id` one of the user's branches.
+        - The debit ledger row's `memo` is the first row's `memo[0]` (web behaviour; there is no separate debit memo).
+        - `approved_by` is the creator with "Auto Approval", otherwise null until the voucher is approved.
+        - `201` with the new voucher's details; `500` when saving fails (rolled back).
+
+        Required permission: `module:accounts-transaction.menu:receive-voucher.permission:create`
+      operationId: createReceiveVoucher
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReceiveVoucherInput"
+            example:
+              date: "2026-12-13"
+              voucher_type: Customer
+              account_type_id: 1
+              miscellaneous: test
+              debit_id: [4]
+              branch_id: 1
+              customer_id: 1
+              credit_id: [120, 121]
+              credit: [500, 300]
+              memo: [test, test]
+              note: test
+              documents: test
+
+      responses:
+        "201":
+          description: Created. `data` is the new voucher's details (as `GET /receive-vouchers/{id}` without its added fields).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 201
+                success: true
+                message: Receive voucher created successfully.
+                data:
+                  id: 25
+                  voucher_no: RVID00000025
+                  date: "2026-12-13"
+                  voucher_type: Customer
+                  account_type_id: 1
+                  miscellaneous: test
+                  documents: test
+                  branch_id: 1
+                  customer_id: 1
+                  supplier_id: null
+                  debit_id: 4
+                  debit: "800.000000"
+                  credit: null
+                  note: test
+                  status: Pending
+                  approved_by: null
+                  customer:
+                    id: 1
+                    name: test
+                    email: test@example.com
+                    phone: "01700000000"
+                    address: test
+                  supplier: null
+                  receive_voucher_ledger:
+                    - id: 61
+                      account_id: 120
+                      date: "2026-12-13"
+                      debit: null
+                      credit: "500.000000"
+                      memo: test
+                      receive_id: 25
+                      account:
+                        id: 120
+                        account_code: "2001"
+                        name: test
+                    - id: 62
+                      account_id: 121
+                      date: "2026-12-13"
+                      debit: null
+                      credit: "300.000000"
+                      memo: test
+                      receive_id: 25
+                      account:
+                        id: 121
+                        account_code: "2002"
+                        name: test
+                    - id: 63
+                      account_id: 4
+                      date: "2026-12-13"
+                      debit: "800.000000"
+                      credit: null
+                      memo: test
+                      receive_id: 25
+                      account:
+                        id: 4
+                        account_code: "1001"
+                        name: test
+        "422":
+          description: Validation failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                debitAccounts:
+                  summary: More than one debit account
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Only one debit account is allowed. "
+                    errors:
+                      debit_id:
+                        - Only one debit account is allowed.
+                groupAccount:
+                  summary: A group (not posted) account
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected debit account is invalid or is a group account. "
+                    errors:
+                      debit_id.0:
+                        - The selected debit account is invalid or is a group account.
+                amount:
+                  summary: Amount below 0.01
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The credit.0 must be at least 0.01. "
+                    errors:
+                      credit.0:
+                        - The credit.0 must be at least 0.01.
+                openingDate:
+                  summary: Date before the opening date
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The date must be a date after or equal to 2026-01-01. "
+                    errors:
+                      date:
+                        - The date must be a date after or equal to 2026-01-01.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /receive-vouchers/{id}:
+    get:
+      tags:
+        - Receive Vouchers
+      summary: Get receive voucher details
+      description: |
+        API version of `admin/account-transaction-receiveVoucher-show/{id}`. Uses
+        `ReceiveVoucherService::details()` (voucher with customer, supplier and ledger rows with their account).
+
+        Added: `total_debit` / `total_credit` (sum of the ledger rows) and their `_formatted` values,
+        `amount_in_word` (of `total_debit`), each ledger row's `debit_formatted` / `credit_formatted`, `branch` and
+        `account_type` (`{id, name}`), and the action flags `can_edit`, `can_delete`, `can_show`, `can_approve`, `can_change_status`, `status_options`
+        (as the list rows: permissions and status rules). `company_info` is the company header.
+
+        Required permission: `module:accounts-transaction.menu:receive-voucher.permission:view`
+      operationId: getReceiveVoucher
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/ReceiveVoucherId"
+
+      responses:
+        "200":
+          description: Voucher details.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          details:
+                            type: object
+                            description: The receive_vouchers row with `customer`, `supplier`, `receive_voucher_ledger` (rows with their account) and the added fields above.
+                            additionalProperties: true
+                          company_info:
+                            type: object
+                            additionalProperties: true
+              example:
+                code: 200
+                success: true
+                message: Detail data
+                data:
+                  details:
+                    id: 25
+                    voucher_no: RVID00000025
+                    date: "2026-12-13"
+                    voucher_type: Customer
+                    account_type_id: 1
+                    miscellaneous: test
+                    documents: test
+                    branch_id: 1
+                    customer_id: 1
+                    supplier_id: null
+                    debit_id: 4
+                    debit: "800.000000"
+                    credit: null
+                    note: test
+                    status: Pending
+                    approved_by: null
+                    total_debit: 800
+                    total_credit: 800
+                    total_debit_formatted: "800.00"
+                    total_credit_formatted: "800.00"
+                    amount_in_word: Eight Hundred Only
+                    can_edit: true
+                    can_delete: true
+                    can_show: true
+                    can_approve: true
+                    can_change_status: true
+                    status_options: [Approved, Inactive]
+                    customer:
+                      id: 1
+                      name: test
+                      email: test@example.com
+                      phone: "01700000000"
+                      address: test
+                    supplier: null
+                    receive_voucher_ledger:
+                      - id: 61
+                        account_id: 120
+                        date: "2026-12-13"
+                        debit: null
+                        credit: "500.000000"
+                        memo: test
+                        receive_id: 25
+                        debit_formatted: "0.00"
+                        credit_formatted: "500.00"
+                        account:
+                          id: 120
+                          account_code: "2001"
+                          name: test
+                      - id: 62
+                        account_id: 121
+                        date: "2026-12-13"
+                        debit: null
+                        credit: "300.000000"
+                        memo: test
+                        receive_id: 25
+                        debit_formatted: "0.00"
+                        credit_formatted: "300.00"
+                        account:
+                          id: 121
+                          account_code: "2002"
+                          name: test
+                      - id: 63
+                        account_id: 4
+                        date: "2026-12-13"
+                        debit: "800.000000"
+                        credit: null
+                        memo: test
+                        receive_id: 25
+                        debit_formatted: "800.00"
+                        credit_formatted: "0.00"
+                        account:
+                          id: 4
+                          account_code: "1001"
+                          name: test
+                    branch:
+                      id: 1
+                      name: test
+                    account_type:
+                      id: 1
+                      name: test
+                  company_info:
+                    name: test
+        "422":
+          $ref: "#/components/responses/ReceiveVoucherInvalidId"
+        "404":
+          $ref: "#/components/responses/ReceiveVoucherNotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    put:
+      tags:
+        - Receive Vouchers
+      summary: Update receive voucher
+      description: |
+        API version of `admin/account-transaction-receiveVoucher-edit/{id}` (saved by
+        `admin/account-transaction-receiveVoucher-update/{id}`). The edit form's data is `GET /receive-vouchers/{id}`.
+        Body and validation are the same as `POST /receive-vouchers`. Saving uses the existing
+        `ReceiveVoucherService::update()` unchanged, as the web:
+
+        - `debit` = sum of `credit[]`; the voucher's ledger rows are replaced.
+        - The voucher stays **Pending**; with "Auto Approval" its payments and journal are made and it is **Approved**.
+
+        **API only:**
+
+        - Only a **Pending** voucher can be edited; any other status returns `409` (the web has no status check).
+        - Same API checks as create (one `debit_id`, posted accounts, amount limits, `date`, branch access).
+        - `voucher_type` is saved (the web's update does not save it).
+        - `supplier_id` / `customer_id` that do not belong to `voucher_type` are set to null (same transaction).
+
+        Responses: `200` with the voucher's details; `422` (non-numeric ID or validation); `404`; `409`; `500` when saving fails (rolled back).
+
+        Required permission: `module:accounts-transaction.menu:receive-voucher.permission:edit`
+      operationId: updateReceiveVoucher
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/ReceiveVoucherId"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReceiveVoucherInput"
+            example:
+              date: "2026-12-13"
+              voucher_type: Customer
+              account_type_id: 1
+              miscellaneous: test
+              debit_id: [4]
+              branch_id: 1
+              customer_id: 1
+              credit_id: [120, 121]
+              credit: [500, 300]
+              memo: [test, test]
+              note: test
+              documents: test
+
+      responses:
+        "200":
+          description: Updated. `data` is the voucher's details (as `GET /receive-vouchers/{id}` without its added fields).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 200
+                success: true
+                message: Receive voucher updated successfully.
+                data:
+                  id: 25
+                  voucher_no: RVID00000025
+                  date: "2026-12-13"
+                  voucher_type: Customer
+                  account_type_id: 1
+                  miscellaneous: test
+                  documents: test
+                  branch_id: 1
+                  customer_id: 1
+                  supplier_id: null
+                  debit_id: 4
+                  debit: "800.000000"
+                  credit: null
+                  note: test
+                  status: Pending
+                  approved_by: null
+                  customer:
+                    id: 1
+                    name: test
+                    email: test@example.com
+                    phone: "01700000000"
+                    address: test
+                  supplier: null
+                  receive_voucher_ledger:
+                    - id: 61
+                      account_id: 120
+                      date: "2026-12-13"
+                      debit: null
+                      credit: "500.000000"
+                      memo: test
+                      receive_id: 25
+                      account:
+                        id: 120
+                        account_code: "2001"
+                        name: test
+                    - id: 62
+                      account_id: 121
+                      date: "2026-12-13"
+                      debit: null
+                      credit: "300.000000"
+                      memo: test
+                      receive_id: 25
+                      account:
+                        id: 121
+                        account_code: "2002"
+                        name: test
+                    - id: 63
+                      account_id: 4
+                      date: "2026-12-13"
+                      debit: "800.000000"
+                      credit: null
+                      memo: test
+                      receive_id: 25
+                      account:
+                        id: 4
+                        account_code: "1001"
+                        name: test
+        "422":
+          description: The ID is not numeric, or validation failed (same rules as create).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationErrorEnvelope"
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                debitAccounts:
+                  summary: More than one debit account
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Only one debit account is allowed. "
+                    errors:
+                      debit_id:
+                        - Only one debit account is allowed.
+                groupAccount:
+                  summary: A group (not posted) account
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected debit account is invalid or is a group account. "
+                    errors:
+                      debit_id.0:
+                        - The selected debit account is invalid or is a group account.
+                amount:
+                  summary: Amount below 0.01
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The credit.0 must be at least 0.01. "
+                    errors:
+                      credit.0:
+                        - The credit.0 must be at least 0.01.
+                openingDate:
+                  summary: Date before the opening date
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The date must be a date after or equal to 2026-01-01. "
+                    errors:
+                      date:
+                        - The date must be a date after or equal to 2026-01-01.
+        "404":
+          $ref: "#/components/responses/ReceiveVoucherNotFound"
+        "409":
+          description: The voucher's status does not allow this (see the status rules on `GET /receive-vouchers`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Approved receive voucher cannot be edited.
+                errors:
+                  status: Approved
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Receive voucher could not be updated.
+                errors: Server Error
+
+    delete:
+      tags:
+        - Receive Vouchers
+      summary: Delete receive voucher
+      description: |
+        API version of `admin/account-transaction-receiveVoucher-delete/{id}`. Uses the existing
+        `ReceiveVoucherService::destroy()` unchanged, in one transaction:
+
+        - the sales payments / purchases payments made from this voucher (form 3) and their detail rows,
+        - the journal (general and general ledger, form 3),
+        - then the voucher and its ledger rows.
+
+        **API only:** an **Approved** voucher cannot be deleted (`409`); Pending, Cancel and Inactive can
+        (the web has no status check).
+
+        - `200` with `code: 204` "Data Deleted" (the web's response).
+        - `422` "Invalid ID": the ID is not numeric.
+        - `404`: no voucher with this ID, or a voucher of a branch outside the user's branch access.
+        - `500`: the delete failed. The change was rolled back.
+
+        Required permission: `module:accounts-transaction.menu:receive-voucher.permission:delete`
+      operationId: deleteReceiveVoucher
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/ReceiveVoucherId"
+
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Data Deleted
+                data: Deleted Successfully
+        "422":
+          $ref: "#/components/responses/ReceiveVoucherInvalidId"
+        "404":
+          $ref: "#/components/responses/ReceiveVoucherNotFound"
+        "409":
+          description: The voucher's status does not allow this (see the status rules on `GET /receive-vouchers`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Approved receive voucher cannot be deleted.
+                errors:
+                  status: Approved
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: The delete failed. Nothing was deleted and the change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Receive voucher could not be deleted.
+                errors: Server Error
+
+  /receive-vouchers/{id}/voucher-status/{status}:
+    patch:
+      tags:
+        - Receive Vouchers
+      summary: Change receive voucher status (approve / inactive / pending)
+      description: |
+        API version of `admin/account-transaction-receiveVoucher-accountApproved/{id}/{status}` (Approved, the
+        show page's "Approved ?" button) and `admin/account-transaction-receiveVoucher-status/{id}/{status}`
+        (Pending / Inactive).
+
+        **Allowed changes (API only):** Pending → `Approved` or `Inactive`; Inactive → `Pending`. Any other
+        change returns `409` (Approved and Cancel cannot change). An Inactive voucher is approved by setting it
+        Pending first.
+
+        - `Approved`: the existing `ReceiveVoucherService::accountApproved()` - saves the purchases payment
+          (Supplier) or sales payment (Customer), the journal, and sets the status Approved and `approved_by` (the
+          approving user).
+          Needs `module:accounts-transaction.menu:receive-voucher.permission:approve`.
+        - `Pending` / `Inactive`: the existing `ReceiveVoucherService::statusUpdate()` - sets the status only
+          (these vouchers have no journal). Needs `module:accounts-transaction.menu:receive-voucher.permission:change-status`.
+        - The permission is checked in the controller (it depends on `status`): `403` without it.
+        - `500`: saving failed (rolled back).
+      operationId: changeReceiveVoucherStatus
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/ReceiveVoucherId"
+        - name: status
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [Approved, Pending, Inactive]
+
+      responses:
+        "200":
+          description: Status changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Status Update
+                data: Updata Successfully
+        "422":
+          description: The ID is not numeric, or `status` is not `Approved`, `Pending` or `Inactive`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                status:
+                  summary: Unknown status
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected status is invalid. "
+                    errors:
+                      status:
+                        - The selected status is invalid.
+                invalidId:
+                  summary: Non-numeric ID
+                  value:
+                    code: 203
+                    success: false
+                    message: Invalid ID
+                    errors: abc
+        "404":
+          $ref: "#/components/responses/ReceiveVoucherNotFound"
+        "409":
+          description: The change is not allowed for the voucher's status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Inactive receive voucher cannot be changed to Approved.
+                errors:
+                  status: Inactive
+                  allowed: [Pending]
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /journal-vouchers:
+    get:
+      tags:
+        - Journal Vouchers
+      summary: List journal vouchers
+      description: |
+        Paginated list of journal vouchers (API version of the web list
+        `admin/account-transaction-journalVoucher-list`). Same rows as the web list: the logged-in user's
+        company, dated on or after the **opening date**, limited to the branches the user's roles have branch
+        access for (superadmin sees every branch).
+
+        - `debit` / `credit`: the voucher's totals, formatted like the web list.
+        - `account_type`, `branch`, `supplier` and `customer` are `{id, name}` or `null`.
+        - `can_edit` / `can_delete` / `can_approve` / `can_change_status` / `status_options` follow the user's
+          permissions **and** the status rules below; `can_show` is the view permission.
+
+        **Status rules (API only; the web saves every voucher as Approved and has no status checks):**
+
+        | Status | Edit | Delete | Change status |
+        |---|---|---|---|
+        | Pending | Allowed | Allowed | Allowed (to Approved or Inactive) |
+        | Approved | Not allowed | Not allowed | Not allowed |
+        | Cancel | Not allowed | Allowed | Not allowed |
+        | Inactive | Not allowed | Allowed | Allowed (to Pending) |
+
+        Required permission: `module:accounts-transaction.menu:journal-voucher.permission:view`
+      operationId: listJournalVouchers
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+          example: 1
+        - name: per_page
+          in: query
+          description: 1 to 100. Default 10.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          example: 10
+        - name: search
+          in: query
+          description: Partial match on id, date, voucher no, debit, credit, note, status, account type, customer, supplier or branch name.
+          schema:
+            type: string
+          example: JVID
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: account_type_id
+          in: query
+          schema:
+            type: integer
+          example: 5
+        - name: supplier_id
+          in: query
+          schema:
+            type: integer
+        - name: customer_id
+          in: query
+          schema:
+            type: integer
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [Approved, Pending, Inactive, Cancel]
+          example: Pending
+        - name: from_date
+          in: query
+          schema:
+            type: string
+            format: date
+          example: "2026-01-01"
+        - name: to_date
+          in: query
+          description: On or after `from_date`.
+          schema:
+            type: string
+            format: date
+          example: "2026-12-31"
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [id, date, voucher_no, debit, credit, status, created_at]
+            default: id
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+
+      responses:
+        "200":
+          description: Journal vouchers returned.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/JournalVoucherRow"
+                          pagination:
+                            type: object
+                            properties:
+                              current_page:
+                                type: integer
+                              per_page:
+                                type: integer
+                              total:
+                                type: integer
+                              last_page:
+                                type: integer
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - id: 25
+                      date: "2026-12-13"
+                      voucher_no: JVID00000025
+                      account_type:
+                        id: 5
+                        name: test
+                      branch:
+                        id: 1
+                        name: test
+                      debit: "5,000.00"
+                      credit: "5,000.00"
+                      supplier: null
+                      customer: null
+                      note: test
+                      status: Pending
+                      can_edit: true
+                      can_delete: true
+                      can_show: true
+                      can_approve: true
+                      can_change_status: true
+                      status_options: [Approved, Inactive]
+                  pagination:
+                    current_page: 1
+                    per_page: 10
+                    total: 1
+                    last_page: 1
+        "422":
+          description: A query value is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    post:
+      tags:
+        - Journal Vouchers
+      summary: Create journal voucher
+      description: |
+        Creates a journal voucher (API version of `admin/account-transaction-journalVoucher-create`, saved by
+        `admin/account-transaction-journalVoucher-store`) with the existing `JournalVoucherService::store()`.
+
+        - Voucher no is generated; `debit` / `credit` = sum of `debit[]` / `credit[]`; one ledger row per account.
+        - With the general setup's `journal_voucher_approval` "Auto Approval" the voucher is saved **Approved** with
+          its journal, otherwise **Pending** without a journal (the web always saves it Approved). A Pending voucher's
+          journal is made when it is approved (`PATCH /journal-vouchers/{id}/voucher-status/Approved`).
+        - **API checks (as the web page):** accounts are distinct and posted (not group accounts); each row has a
+          debit **or** a credit amount, not both; total debit equals total credit.
+        - **API checks (API only):** at least two rows; amounts have up to 6 decimal places and are, like the totals,
+          at most 99999999999999; `debit_id`, `debit`, `credit` and `memo` are plain lists (indexes 0, 1, 2 ...);
+          `date` on or after the general setup `opening_date`; `branch_id` one of the user's branches.
+        - `201` with the new voucher's details; `500` when saving fails (rolled back).
+
+        Required permission: `module:accounts-transaction.menu:journal-voucher.permission:create`
+      operationId: createJournalVoucher
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JournalVoucherInput"
+            example:
+              date: "2026-12-13"
+              branch_id: 1
+              customer_id: 1
+              miscellaneous: test
+              debit_id: [4, 120, 121]
+              debit: [500, 300, 0]
+              credit: [0, 0, 800]
+              memo: [test, test, test]
+              note: test
+              documents: test
+
+      responses:
+        "201":
+          description: Created. `data` is the new voucher's details (as `GET /journal-vouchers/{id}` without its added fields).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 201
+                success: true
+                message: Journal voucher created successfully.
+                data:
+                  id: 25
+                  voucher_no: JVID00000025
+                  date: "2026-12-13"
+                  account_type_id: null
+                  miscellaneous: test
+                  documents: test
+                  branch_id: 1
+                  customer_id: 1
+                  supplier_id: null
+                  debit: "800.000000"
+                  credit: "800.000000"
+                  note: test
+                  status: Pending
+                  approved_by: null
+                  customer:
+                    id: 1
+                    name: test
+                    email: test@example.com
+                    phone: "01700000000"
+                    address: test
+                  supplier: null
+                  journal_voucher_ledger:
+                    - id: 61
+                      account_id: 4
+                      date: "2026-12-13"
+                      debit: "500.000000"
+                      credit: "0.000000"
+                      memo: test
+                      journal_id: 25
+                      account:
+                        id: 4
+                        account_code: "1001"
+                        name: test
+                    - id: 62
+                      account_id: 120
+                      date: "2026-12-13"
+                      debit: "300.000000"
+                      credit: "0.000000"
+                      memo: test
+                      journal_id: 25
+                      account:
+                        id: 120
+                        account_code: "2001"
+                        name: test
+                    - id: 63
+                      account_id: 121
+                      date: "2026-12-13"
+                      debit: "0.000000"
+                      credit: "800.000000"
+                      memo: test
+                      journal_id: 25
+                      account:
+                        id: 121
+                        account_code: "2002"
+                        name: test
+        "422":
+          description: Validation failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                notEqual:
+                  summary: Total debit and total credit are not equal
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Total debit must be equal to total credit. "
+                    errors:
+                      debit:
+                        - Total debit must be equal to total credit.
+                row:
+                  summary: A row with both amounts, or without any
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Row 1 must have either a debit or a credit amount. "
+                    errors:
+                      debit.0:
+                        - Row 1 must have either a debit or a credit amount.
+                decimals:
+                  summary: More than 6 decimal places
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The debit.0 field must have 0-6 decimal places. "
+                    errors:
+                      debit.0:
+                        - The debit.0 field must have 0-6 decimal places.
+                openingDate:
+                  summary: Date before the opening date
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The date must be a date after or equal to 2026-01-01. "
+                    errors:
+                      date:
+                        - The date must be a date after or equal to 2026-01-01.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Journal voucher could not be saved.
+                errors: Server Error
+
+  /journal-vouchers/{id}:
+    get:
+      tags:
+        - Journal Vouchers
+      summary: Get journal voucher details
+      description: |
+        API version of `admin/account-transaction-journalVoucher-show/{id}`. Uses
+        `JournalVoucherService::details()` (voucher with customer, supplier and ledger rows with their account).
+
+        Added: `total_debit` / `total_credit` (sum of the ledger rows) and their `_formatted` values,
+        `amount_in_word` (of `total_debit`), each ledger row's `debit_formatted` / `credit_formatted`, `branch` and
+        `account_type` (`{id, name}`), and the action flags `can_edit`, `can_delete`, `can_show`, `can_approve`, `can_change_status`, `status_options`
+        (as the list rows: permissions and status rules). `company_info` is the company header.
+
+        Required permission: `module:accounts-transaction.menu:journal-voucher.permission:view`
+      operationId: getJournalVoucher
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/JournalVoucherId"
+
+      responses:
+        "200":
+          description: Voucher details.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          details:
+                            type: object
+                            description: The journal_vouchers row with `customer`, `supplier`, `journal_voucher_ledger` (rows with their account) and the added fields above.
+                            additionalProperties: true
+                          company_info:
+                            type: object
+                            additionalProperties: true
+              example:
+                code: 200
+                success: true
+                message: Detail data
+                data:
+                  details:
+                    id: 25
+                    voucher_no: JVID00000025
+                    date: "2026-12-13"
+                    account_type_id: null
+                    miscellaneous: test
+                    documents: test
+                    branch_id: 1
+                    customer_id: 1
+                    supplier_id: null
+                    debit: "800.000000"
+                    credit: "800.000000"
+                    note: test
+                    status: Pending
+                    approved_by: null
+                    total_debit: 800
+                    total_credit: 800
+                    total_debit_formatted: "800.00"
+                    total_credit_formatted: "800.00"
+                    amount_in_word: Eight Hundred Only
+                    can_edit: true
+                    can_delete: true
+                    can_show: true
+                    can_approve: true
+                    can_change_status: true
+                    status_options: [Approved, Inactive]
+                    customer:
+                      id: 1
+                      name: test
+                      email: test@example.com
+                      phone: "01700000000"
+                      address: test
+                    supplier: null
+                    journal_voucher_ledger:
+                      - id: 61
+                        account_id: 4
+                        date: "2026-12-13"
+                        debit: "500.000000"
+                        credit: "0.000000"
+                        memo: test
+                        journal_id: 25
+                        debit_formatted: "500.00"
+                        credit_formatted: "0.00"
+                        account:
+                          id: 4
+                          account_code: "1001"
+                          name: test
+                      - id: 62
+                        account_id: 120
+                        date: "2026-12-13"
+                        debit: "300.000000"
+                        credit: "0.000000"
+                        memo: test
+                        journal_id: 25
+                        debit_formatted: "300.00"
+                        credit_formatted: "0.00"
+                        account:
+                          id: 120
+                          account_code: "2001"
+                          name: test
+                      - id: 63
+                        account_id: 121
+                        date: "2026-12-13"
+                        debit: "0.000000"
+                        credit: "800.000000"
+                        memo: test
+                        journal_id: 25
+                        debit_formatted: "0.00"
+                        credit_formatted: "800.00"
+                        account:
+                          id: 121
+                          account_code: "2002"
+                          name: test
+                    branch:
+                      id: 1
+                      name: test
+                    account_type: null
+                  company_info:
+                    name: test
+        "422":
+          $ref: "#/components/responses/JournalVoucherInvalidId"
+        "404":
+          $ref: "#/components/responses/JournalVoucherNotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    put:
+      tags:
+        - Journal Vouchers
+      summary: Update journal voucher
+      description: |
+        API version of `admin/account-transaction-journalVoucher-edit/{id}` (saved by
+        `admin/account-transaction-journalVoucher-update/{id}`). The edit form's data is `GET /journal-vouchers/{id}`.
+        Body and validation are the same as `POST /journal-vouchers`. Saving uses the existing
+        `JournalVoucherService::update()`:
+
+        - `debit` / `credit` = sum of `debit[]` / `credit[]`; the voucher's ledger rows are replaced.
+        - Optional fields that are not sent are saved empty: send the whole voucher.
+        - The voucher stays **Pending**; with "Auto Approval" its journal is made and it is **Approved**.
+
+        **API only:** only a **Pending** voucher can be edited; any other status returns `409` (the web has no status check).
+
+        Responses: `200` with the voucher's details; `422` (non-numeric ID or validation); `404`; `409`; `500` when saving fails (rolled back).
+
+        Required permission: `module:accounts-transaction.menu:journal-voucher.permission:edit`
+      operationId: updateJournalVoucher
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/JournalVoucherId"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JournalVoucherInput"
+            example:
+              date: "2026-12-13"
+              branch_id: 1
+              customer_id: 1
+              miscellaneous: test
+              debit_id: [4, 120, 121]
+              debit: [500, 300, 0]
+              credit: [0, 0, 800]
+              memo: [test, test, test]
+              note: test
+              documents: test
+
+      responses:
+        "200":
+          description: Updated. `data` is the voucher's details (as `GET /journal-vouchers/{id}` without its added fields).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 200
+                success: true
+                message: Journal voucher updated successfully.
+                data:
+                  id: 25
+                  voucher_no: JVID00000025
+                  date: "2026-12-13"
+                  account_type_id: null
+                  miscellaneous: test
+                  documents: test
+                  branch_id: 1
+                  customer_id: 1
+                  supplier_id: null
+                  debit: "800.000000"
+                  credit: "800.000000"
+                  note: test
+                  status: Pending
+                  approved_by: null
+                  customer:
+                    id: 1
+                    name: test
+                    email: test@example.com
+                    phone: "01700000000"
+                    address: test
+                  supplier: null
+                  journal_voucher_ledger:
+                    - id: 61
+                      account_id: 4
+                      date: "2026-12-13"
+                      debit: "500.000000"
+                      credit: "0.000000"
+                      memo: test
+                      journal_id: 25
+                      account:
+                        id: 4
+                        account_code: "1001"
+                        name: test
+                    - id: 62
+                      account_id: 120
+                      date: "2026-12-13"
+                      debit: "300.000000"
+                      credit: "0.000000"
+                      memo: test
+                      journal_id: 25
+                      account:
+                        id: 120
+                        account_code: "2001"
+                        name: test
+                    - id: 63
+                      account_id: 121
+                      date: "2026-12-13"
+                      debit: "0.000000"
+                      credit: "800.000000"
+                      memo: test
+                      journal_id: 25
+                      account:
+                        id: 121
+                        account_code: "2002"
+                        name: test
+        "422":
+          description: The ID is not numeric, or validation failed (same rules as create).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationErrorEnvelope"
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                notEqual:
+                  summary: Total debit and total credit are not equal
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Total debit must be equal to total credit. "
+                    errors:
+                      debit:
+                        - Total debit must be equal to total credit.
+                row:
+                  summary: A row with both amounts, or without any
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Row 1 must have either a debit or a credit amount. "
+                    errors:
+                      debit.0:
+                        - Row 1 must have either a debit or a credit amount.
+                decimals:
+                  summary: More than 6 decimal places
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The debit.0 field must have 0-6 decimal places. "
+                    errors:
+                      debit.0:
+                        - The debit.0 field must have 0-6 decimal places.
+                openingDate:
+                  summary: Date before the opening date
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The date must be a date after or equal to 2026-01-01. "
+                    errors:
+                      date:
+                        - The date must be a date after or equal to 2026-01-01.
+        "404":
+          $ref: "#/components/responses/JournalVoucherNotFound"
+        "409":
+          description: The voucher's status does not allow this (see the status rules on `GET /journal-vouchers`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Approved journal voucher cannot be edited.
+                errors:
+                  status: Approved
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Journal voucher could not be updated.
+                errors: Server Error
+
+    delete:
+      tags:
+        - Journal Vouchers
+      summary: Delete journal voucher
+      description: |
+        API version of `admin/account-transaction-journalVoucher-delete/{id}`. Uses the existing
+        `JournalVoucherService::destroy()` unchanged, in one transaction:
+
+        - the journal (general and general ledger, form 1), if there is one,
+        - then the voucher and its ledger rows.
+
+        **API only:** an **Approved** voucher cannot be deleted (`409`); Pending, Cancel and Inactive can
+        (the web has no status check).
+
+        - `200` with `code: 204` "Data Deleted" (the web's response).
+        - `422` "Invalid ID": the ID is not numeric.
+        - `404`: no voucher with this ID, or a voucher of a branch outside the user's branch access.
+        - `500`: the delete failed. The change was rolled back.
+
+        Required permission: `module:accounts-transaction.menu:journal-voucher.permission:delete`
+      operationId: deleteJournalVoucher
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/JournalVoucherId"
+
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Data Deleted
+                data: Deleted Successfully
+        "422":
+          $ref: "#/components/responses/JournalVoucherInvalidId"
+        "404":
+          $ref: "#/components/responses/JournalVoucherNotFound"
+        "409":
+          description: The voucher's status does not allow this (see the status rules on `GET /journal-vouchers`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Approved journal voucher cannot be deleted.
+                errors:
+                  status: Approved
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: The delete failed. Nothing was deleted and the change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Journal voucher could not be deleted.
+                errors: Server Error
+
+  /journal-vouchers/{id}/voucher-status/{status}:
+    patch:
+      tags:
+        - Journal Vouchers
+      summary: Change journal voucher status (approve / inactive / pending)
+      description: |
+        API version of `admin/account-transaction-journalVoucher-status/{id}/{status}`.
+
+        **Allowed changes (API only):** Pending → `Approved` or `Inactive`; Inactive → `Pending`. Any other
+        change returns `409` (Approved and Cancel cannot change). An Inactive voucher is approved by setting it
+        Pending first.
+
+        - `Approved`: `JournalVoucherService::accountApproved()` - makes the journal (general and general ledger)
+          from the voucher's ledger rows and sets the status Approved and `approved_by` (the approving user).
+          Needs `module:accounts-transaction.menu:journal-voucher.permission:approve`.
+        - `Pending` / `Inactive`: the existing `JournalVoucherService::statusUpdate()` - sets the status only
+          (these vouchers have no journal). Needs `module:accounts-transaction.menu:journal-voucher.permission:change-status`.
+        - The permission is checked in the controller (it depends on `status`): `403` without it.
+        - `500`: saving failed (rolled back).
+      operationId: changeJournalVoucherStatus
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/JournalVoucherId"
+        - name: status
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [Approved, Pending, Inactive]
+
+      responses:
+        "200":
+          description: Status changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Status Update
+                data: Updata Successfully
+        "422":
+          description: The ID is not numeric, or `status` is not `Approved`, `Pending` or `Inactive`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                status:
+                  summary: Unknown status
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected status is invalid. "
+                    errors:
+                      status:
+                        - The selected status is invalid.
+                invalidId:
+                  summary: Non-numeric ID
+                  value:
+                    code: 203
+                    success: false
+                    message: Invalid ID
+                    errors: abc
+        "404":
+          $ref: "#/components/responses/JournalVoucherNotFound"
+        "409":
+          description: The change is not allowed for the voucher's status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Inactive journal voucher cannot be changed to Approved.
                 errors:
                   status: Inactive
                   allowed: [Pending]
@@ -30851,6 +32586,28 @@ components:
         type: integer
       example: 25
 
+    ReceiveVoucherId:
+      name: id
+      in: path
+      required: true
+      description: |
+        Receive voucher ID. A non-numeric ID returns `422`; an unknown ID, or a voucher of a branch outside
+        the user's branch access, returns `404`.
+      schema:
+        type: integer
+      example: 25
+
+    JournalVoucherId:
+      name: id
+      in: path
+      required: true
+      description: |
+        Journal voucher ID. A non-numeric ID returns `422`; an unknown ID, or a voucher of a branch outside
+        the user's branch access, returns `404`.
+      schema:
+        type: integer
+      example: 25
+
     PurchasesPaymentId:
       name: id
       in: path
@@ -35708,6 +37465,300 @@ components:
           example: test
         documents:
           type: string
+          maxLength: 255
+          description: Saved as the sent text (the web form posts no file).
+          example: test
+
+    ReceiveVoucherRow:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 25
+        voucher_no:
+          type: string
+          example: RVID00000025
+        date:
+          type: string
+          format: date
+          example: "2026-12-13"
+        voucher_type:
+          type: [string, "null"]
+          example: Supplier
+        account_type:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+              example: test
+        customer:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+              example: test
+        supplier:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+              example: test
+        branch:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+              example: test
+        amount:
+          type: string
+          description: "`debit` when more than 0, otherwise `credit`, formatted like the web list."
+          example: "5,000.00"
+        note:
+          type: [string, "null"]
+          example: test
+        status:
+          type: string
+          example: Pending
+        can_edit:
+          type: boolean
+          description: The edit permission and the voucher is Pending.
+        can_delete:
+          type: boolean
+          description: The delete permission and the voucher is not Approved.
+        can_show:
+          type: boolean
+        can_approve:
+          type: boolean
+          description: The approve permission and the voucher is Pending.
+        can_change_status:
+          type: boolean
+          description: "`status_options` is not empty."
+        status_options:
+          type: array
+          description: Statuses the user can change it to (status rules and the approve / change-status permissions).
+          items:
+            type: string
+            enum: [Approved, Pending, Inactive]
+          example: [Approved, Inactive]
+
+    JournalVoucherRow:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 25
+        voucher_no:
+          type: string
+          example: JVID00000025
+        date:
+          type: string
+          format: date
+          example: "2026-12-13"
+        account_type:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+              example: test
+        customer:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+              example: test
+        supplier:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+              example: test
+        branch:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+              example: test
+        debit:
+          type: string
+          description: Total debit, formatted like the web list.
+          example: "5,000.00"
+        credit:
+          type: string
+          description: Total credit, formatted like the web list.
+          example: "5,000.00"
+        note:
+          type: [string, "null"]
+          example: test
+        status:
+          type: string
+          example: Pending
+        can_edit:
+          type: boolean
+          description: The edit permission and the voucher is Pending.
+        can_delete:
+          type: boolean
+          description: The delete permission and the voucher is not Approved.
+        can_show:
+          type: boolean
+        can_approve:
+          type: boolean
+          description: The approve permission and the voucher is Pending.
+        can_change_status:
+          type: boolean
+          description: "`status_options` is not empty."
+        status_options:
+          type: array
+          description: Statuses the user can change it to (status rules and the approve / change-status permissions).
+          items:
+            type: string
+            enum: [Approved, Pending, Inactive]
+          example: [Approved, Inactive]
+
+    ReceiveVoucherInput:
+      type: object
+      required: [date, account_type_id, debit_id, branch_id, credit_id, credit]
+      properties:
+        date:
+          type: string
+          format: date
+          description: On or after the general setup `opening_date` (not checked when it is not set); an earlier date returns `422`.
+          example: "2026-12-13"
+        voucher_type:
+          type: string
+          description: Payment Type (setup data 26, e.g. `Expense`, `Customer`, `Supplier`).
+          example: Customer
+        account_type_id:
+          type: integer
+          example: 5
+        miscellaneous:
+          type: string
+          maxLength: 255
+          example: test
+        debit_id:
+          type: array
+          description: Select Account (DR), the account the money goes into. Exactly one posted account (as the web form); more than one returns `422` "Only one debit account is allowed."
+          minItems: 1
+          maxItems: 1
+          items:
+            type: integer
+          example: [4]
+        branch_id:
+          type: integer
+          description: One of the user's branches.
+          example: 1
+        supplier_id:
+          type: integer
+          description: Required when `voucher_type` is `Supplier`.
+        customer_id:
+          type: integer
+          description: Required when `voucher_type` is `Customer`.
+        credit_id:
+          type: array
+          description: Credit accounts (posted accounts), distinct and not the `debit_id`.
+          minItems: 1
+          items:
+            type: integer
+          example: [120, 121]
+        credit:
+          type: array
+          description: One amount per `credit_id`, same order.
+          items:
+            type: number
+            minimum: 0.01
+            maximum: 999999999999
+          example: [500, 300]
+        memo:
+          type: array
+          description: One memo per row, same order. Missing values are sent as null.
+          items:
+            type: [string, "null"]
+          example: [test, test]
+        note:
+          type: string
+          example: test
+        documents:
+          type: string
+          maxLength: 255
+          description: Saved as the sent text (the web form posts no file).
+          example: test
+
+    JournalVoucherInput:
+      type: object
+      required: [date, branch_id, debit_id, debit, credit]
+      properties:
+        date:
+          type: string
+          format: date
+          description: On or after the general setup `opening_date` (not checked when it is not set); an earlier date returns `422`.
+          example: "2026-12-13"
+        branch_id:
+          type: integer
+          description: One of the user's branches.
+          example: 1
+        account_type_id:
+          type: [integer, "null"]
+          description: Type. The web form does not show this field.
+          example: 5
+        supplier_id:
+          type: [integer, "null"]
+        customer_id:
+          type: [integer, "null"]
+          example: 1
+        miscellaneous:
+          type: [string, "null"]
+          maxLength: 255
+          example: test
+        debit_id:
+          type: array
+          description: The account of each row (debit and credit rows; the web form's field name). Distinct posted accounts, at least two.
+          minItems: 2
+          uniqueItems: true
+          items:
+            type: integer
+          example: [4, 120, 121]
+        debit:
+          type: array
+          description: Debit amount per `debit_id`, same order and count. 0 or null on a credit row. Up to 6 decimal places.
+          items:
+            type: [number, "null"]
+            minimum: 0
+            maximum: 99999999999999
+          example: [500, 300, 0]
+        credit:
+          type: array
+          description: Credit amount per `debit_id`, same order and count. 0 or null on a debit row. Up to 6 decimal places. The total must equal the total debit.
+          items:
+            type: [number, "null"]
+            minimum: 0
+            maximum: 99999999999999
+          example: [0, 0, 800]
+        memo:
+          type: array
+          description: One memo per row, same order. Missing values are saved empty.
+          items:
+            type: [string, "null"]
+          example: [test, test, test]
+        note:
+          type: [string, "null"]
+          example: test
+        documents:
+          type: [string, "null"]
           maxLength: 255
           description: Saved as the sent text (the web form posts no file).
           example: test
@@ -40805,6 +42856,54 @@ components:
             errors: Data Not Found
 
     PaymentVoucherInvalidId:
+      description: The ID is not numeric.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 203
+            success: false
+            message: Invalid ID
+            errors: abc
+
+    ReceiveVoucherNotFound:
+      description: No receive voucher with this ID, or a voucher of a branch outside the user's branch access.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 404
+            success: false
+            message: Not Found
+            errors: Data Not Found
+
+    JournalVoucherNotFound:
+      description: No journal voucher with this ID, or a voucher of a branch outside the user's branch access.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 404
+            success: false
+            message: Not Found
+            errors: Data Not Found
+
+    ReceiveVoucherInvalidId:
+      description: The ID is not numeric.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 203
+            success: false
+            message: Invalid ID
+            errors: abc
+
+    JournalVoucherInvalidId:
       description: The ID is not numeric.
       content:
         application/json:
