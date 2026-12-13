@@ -24000,7 +24000,9 @@ paths:
 
         - `total_payment` = paid so far + the purchase's returns; `due_amount` = due − returns.
         - Only rows with `due_amount` > 0 are listed.
-        - `totals` are the web table footer — they count every row with a due, also the ones not listed.
+        - `totals` are the table footer and add up the **listed rows only** (Σ `purchases_amount`,
+          Σ `total_payment`, Σ `due_amount` of `items`), so the footer matches the table. A fully paid
+          voucher is neither listed nor counted.
         - `supplier_id` is required and must be an existing supplier; otherwise `422`.
 
         Required permission: `module:purchases-manage.menu:purchases-payment.permission:create`
@@ -24614,6 +24616,11 @@ paths:
         - `adjustment_type` (`In` or `Out`) and the product rows (`product_id`, `quantity`, `unit_price`,
           `total_price`, one value per row in the same order) are **required**; a missing or invalid value
           returns `422`. Only `Out` lowers the stock; `In` raises it.
+        - **Out stock check:** for `Out`, each row's `quantity` can't be more than the stock of that
+          product and batch (`batch_no`, or the product's default batch when not sent) in the sent
+          branch / store (or the defaults). Rows with the same product and batch are added up. Too much
+          returns `422` on `quantity.{i}`: "Quantity can't be more than the batch stock (X)." (with
+          " for this product and batch together." when several rows share it). Nothing is saved.
         - The voucher no is always generated (a sent `voucher_no` is not used). It comes from the last
           adjustment ID + 1, so it does not always match the new `id`.
         - `grand_total` = sum of `total_price`, `subtotal` = `sub_total` as sent, `status` `Pending`.
@@ -24993,12 +25000,10 @@ paths:
         `GET /inventory-adjustments/{id}`). Same body and rules as create. Saving uses the existing web
         code unchanged (`InventoryAdjustmentService::update()`).
 
-        > **Currently always fails with `500`** — the existing update writes a `discount` column the
-        > `inventory_adjustments` table does not have (`Unknown column 'discount'`), so nothing is
-        > saved. The web edit page fails the same way. The API works without changes once that line is
-        > removed from the existing code.
+        - **Out stock check:** as in create, for an `Out` adjustment (the saved `adjustment_type`) each
+          row's `quantity` can't be more than the batch stock; too much returns `422` on `quantity.{i}`.
 
-        What the existing update does (once it saves), as on the web:
+        What the existing update does, as on the web:
 
         - **Status rules:** only a `Pending` adjustment can be updated; any other status gets `409`
           and nothing is changed (the web has no status check).
@@ -25108,7 +25113,7 @@ paths:
           $ref: "#/components/responses/InventoryAdjustmentValidationError"
 
         "500":
-          description: Saving failed in the existing web code; nothing is changed. `errors` is the error message (currently always the `discount` column error).
+          description: Saving failed in the existing web code; nothing is changed. `errors` is the error message.
           content:
             application/json:
               schema:
@@ -25117,7 +25122,7 @@ paths:
                 code: 500
                 success: false
                 message: Inventory adjustment could not be updated.
-                errors: "SQLSTATE[42S22]: Column not found: 1054 Unknown column 'discount' in 'field list' (...)"
+                errors: "SQLSTATE[...]: (the database error message)"
 
     delete:
       tags:
@@ -35036,12 +35041,13 @@ components:
         with the supplier's per-voucher `purchasesAmount` = sum debit, `totalPayment` = sum credit,
         `dueAmount` = sum (debit − credit), form 6 left out). Worked out exactly as the web blade:
 
-        - `paid` = the row's `credit`; `return` = `helper::getSalesReturnAmount(voucher_id)` (as on the web);
+        - `paid` = the row's `credit`; `return` = `helper::getPurchaseReturnAmount(voucher_id)` (the
+          purchase's returns);
         - row `total_payment` = (return + totalPayment) − paid; row `due_amount` = (dueAmount + paid) − return;
         - only rows with `due_amount` > 0 are in `items` (as on the web);
-        - `totals` count **every** row, also the ones not in `items`, as the web footer:
-          `purchases_amount` = Σ purchasesAmount, `total_payment` = Σ (totalPayment + return),
-          `due_amount` = Σ dueAmount — so they need not match the sum of `items`.
+        - `totals` add up the rows in `items` only: `purchases_amount` = Σ purchasesAmount,
+          `total_payment` = Σ row `total_payment`, `due_amount` = Σ row `due_amount` — so the footer
+          matches the table.
 
         The footer's "Paid Amount" and "Present Due", and each row's "Present Due", are worked out by the web
         page's JS from the inputs, so they are not sent: row present due = `due_amount` − `paid_amount`;
@@ -40134,7 +40140,7 @@ components:
             errors: Data Not Found
 
     InventoryAdjustmentValidationError:
-      description: "`date` is missing or not `Y-m-d`, `store_id` or `reason` is missing or does not exist, `branch_id` is not a branch or is outside the user's branch access, or `documents` is neither a file nor the user's upload path from the last 24 hours."
+      description: "`date` is missing or not `Y-m-d`, `store_id` or `reason` is missing or does not exist, `branch_id` is not a branch or is outside the user's branch access, `documents` is neither a file nor the user's upload path from the last 24 hours, or (`Out`) a row's `quantity` is more than the batch stock."
       content:
         application/json:
           schema:
