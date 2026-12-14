@@ -196,7 +196,7 @@ tags:
   - name: Users
     description: User management (System Configuration → User)
   - name: General Setup
-    description: Company settings (System Configuration → General Setup)
+    description: The company's general setup (System Configuration → General Setup)
   - name: Purchases Requisitions
     description: Purchases requisitions (Purchases Manage → Purchases Requisition)
   - name: Purchases Orders
@@ -924,7 +924,6 @@ paths:
         | `system-configuration` | `department` | `GET /departments` | `id` (SL), `name` (Name), `status` (Status) |
         | `system-configuration` | `employee` | `GET /employees` | `id` (SL), `name` (Name), `designation` (Designation), `branch` (Branch), `supervisor` (Supervisor), `email` (Email), `phone` (Phone), `address` (Address), `status` (Status) |
         | `system-configuration` | `currency` | `GET /currencies` | `id` (SL), `name` (Name), `currency_symbol` (Symbol), `exchange_rate` (Exchange Rate), `status` (Status) |
-        | `system-configuration` | `general-setup` | `GET /general-setup` | `company` (Company Category), `default_datatable_list_number` (Voucher List [Skip Type 0]), `transaction_edit_days` (Transaction Edit Days [Skip Type 0]), `input_display_type` (Input Display Type), `stock_account_method` (Stock Store Type), `opening_date` (Opening Date), `account_approval` (Account Approval), `payment_voucher_approval` (Payment Voucher Approval), `receive_voucher_approval` (Receive Voucher Approval), `journal_voucher_approval` (Journal Voucher Approval), `inventory_opening_prefix` (Inventory Opening Prefix), `supplier_opening_prefix` (Supplier Opening Prefix), `customer_opening_prefix` (Customer Opening Prefix), `inventory_adjust_approval` (Inventory Adjustment Approval) |
         | `accounts-setup` | `bank` | `GET /bank-accounts` | `id` (SL), `bank_name` (Bank Name), `account_name` (Account Name), `account_number` (Account Number), `branch` (Branch), `status` (Status) |
         | `accounts-setup` | `account-type` | `GET /account-types` | `id` (SL), `name` (Name), `status` (Status) |
         | `accounts-setup` | `account-group` | `GET /account-groups` | `id` (SL), `account_code` (Account Code), `name` (Name), `account_type_name` (Account Type), `status` (Status) |
@@ -15129,6 +15128,9 @@ paths:
       description: |
         Sets the account's status to `Approved` or `Inactive`. Only the status changes.
 
+        An account used in the general setup (COA configuration) cannot be set to `Inactive` (`422`); choose another
+        account in the general setup first.
+
         Required permission: `module:accounts-setup.menu:account.permission:change-status`
       operationId: updateChartOfAccountStatus
 
@@ -15179,18 +15181,30 @@ paths:
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          description: Status is missing or not `Approved` / `Inactive`.
+          description: Status is missing or not `Approved` / `Inactive`, or the account is used in the general setup.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ValidationErrorEnvelope"
-              example:
-                code: 422
-                success: false
-                message: "Validation Failed. The selected status is invalid. "
-                errors:
-                  status:
-                    - The selected status is invalid.
+              examples:
+                invalidStatus:
+                  summary: Status missing or not Approved / Inactive
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected status is invalid. "
+                    errors:
+                      status:
+                        - The selected status is invalid.
+                usedInGeneralSetup:
+                  summary: Account used in the general setup set to Inactive
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The account used in the general setup cannot be Inactive. Choose another account in the general setup first. "
+                    errors:
+                      status:
+                        - The account used in the general setup cannot be Inactive. Choose another account in the general setup first.
 
   /payment-vouchers:
     get:
@@ -22191,74 +22205,29 @@ paths:
     get:
       tags:
         - General Setup
-      summary: List general setups
+      summary: Get the general setup
       description: |
-        Paginated list of general setups (API version of the web list `admin/settings-general_setup-list`,
-        whose table loads from `admin/dataProcessingSetup`). Same scope as the web list: the superadmin
-        (role 1) sees every company's setup and may filter by `company_id`; other users see only their own
-        company's setup (`company_id` is ignored for them). Soft-deleted setups are not listed.
+        The general setup with the dropdown options of its form (API version of the edit page
+        `admin/settings-general_setup-edit/{id}`). There is one company and one general setup, so no ID is
+        needed; every user gets the same setup.
 
-        Each item carries the columns the web list can show plus `company`, `currency` and `language`
-        (`null` when the saved one does not exist).
-        The setups are in `data.items` and the pagination info in `data.pagination`.
+        - The values are grouped by tab; each key is a `form_name` of `PUT /general-setup`.
+        - `coa_configuration` accounts are `{id, name}` (`null` when not set); `cheque_clearance_accounts` is a
+          list of them. The update takes only the IDs.
+        - `general.currency` is the saved currency, or `null` when it does not exist.
+        - `options`: `separator` is for both separator fields, `approval` for every approval field and `yes_no`
+          for every Yes/No field. `accounts` (posting accounts) and `account_groups` are Approved accounts;
+          filter them by `account_type_id` (see the table in `PUT /general-setup`).
 
         Required permission: `module:system-configuration.menu:general-setup.permission:view`
-      operationId: listGeneralSetups
+      operationId: getGeneralSetup
 
       security:
         - sessionCookie: []
 
-      parameters:
-        - name: search
-          in: query
-          description: |
-            Partial match on id, input display type, stock account method, the opening prefixes
-            (inventory / supplier / customer) or the company name.
-          schema:
-            type: string
-            maxLength: 255
-          example: test
-        - name: status
-          in: query
-          description: Only setups with this status.
-          schema:
-            type: string
-            enum: [Approved, Inactive]
-        - name: company_id
-          in: query
-          description: Only this company's setup. Used only for the superadmin (role 1).
-          schema:
-            type: integer
-        - name: per_page
-          in: query
-          description: Items per page (1–100).
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 10
-        - name: page
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            default: 1
-        - name: sort_by
-          in: query
-          schema:
-            type: string
-            enum: [id, company_id, opening_date, status, created_at, updated_at]
-            default: id
-        - name: sort_dir
-          in: query
-          schema:
-            type: string
-            enum: [asc, desc]
-            default: desc
-
       responses:
         "200":
-          description: General setup list
+          description: General setup details
           content:
             application/json:
               schema:
@@ -22267,51 +22236,146 @@ paths:
                   - type: object
                     properties:
                       data:
-                        type: object
-                        properties:
-                          items:
-                            type: array
-                            items:
-                              $ref: "#/components/schemas/GeneralSetupListItem"
-                          pagination:
-                            $ref: "#/components/schemas/PaginationMeta"
+                        allOf:
+                          - $ref: "#/components/schemas/GeneralSetup"
+                          - type: object
+                            properties:
+                              options:
+                                $ref: "#/components/schemas/GeneralSetupOptions"
               example:
                 code: 200
                 success: true
-                message: List Data
+                message: General setup details.
                 data:
-                  items:
-                    - id: 1
-                      company:
-                        id: 1
-                        name: test
-                      currency:
-                        id: 1
-                        name: test
-                      language:
-                        id: 1
-                        name: test
-                      default_datatable_list_number: 25
-                      transaction_edit_days: 10
-                      input_display_type: Horizontal
-                      stock_account_method: FIFO
-                      opening_date: "2026-01-01"
-                      account_approval: Auto Approval
-                      payment_voucher_approval: Pending Approval
-                      receive_voucher_approval: Pending Approval
-                      journal_voucher_approval: Auto Approval
-                      inventory_opening_prefix: IO
-                      supplier_opening_prefix: SO
-                      customer_opening_prefix: CO
-                      inventory_adjust_approval: Auto Approval
-                      status: Approved
-                      created_at: "2026-10-01T10:00:00.000000Z"
-                      updated_at: "2026-10-27T17:56:39.000000Z"
-                  pagination:
-                    current_page: 1
-                    per_page: 10
-                    total: 1
-                    last_page: 1
+                  id: 1
+                  status: Approved
+                  general:
+                    is_branch: Single Branch
+                    is_store: true
+                    is_vat_and_sd: true
+                    default_vat: "15"
+                    default_supplementary_duty: "0"
+                    default_datatable_list_number: 10
+                    transaction_edit_days: 10
+                    input_display_type: Horizontal
+                    stock_account_method: FIFO
+                    currencie_id: 1
+                    currency_position: Left
+                    timezone: Asia/Dhaka
+                    dateformat: DD-MM-YYYY
+                    opening_date: "2026-01-01"
+                    decimal_separate: ","
+                    thousand_separate: ","
+                    price_calculate_type: Round
+                    price_decimal_point: 2
+                    discount_type: Discount %
+                    voucher_length: "8"
+                    currency:
+                      id: 1
+                      name: test
+                      currency_symbol: "৳"
+                  purchases:
+                    product_prefix: PRID
+                    supplier_prefix: SUID
+                    purchases_requisition_prefix: PRID
+                    purchases_order_prefix: POID
+                    purchases_prefix: PUID
+                    purchases_payment_prefix: PAID
+                    purchases_pending_cheque_prefix: PEID
+                    inventory_approval: Auto Approval
+                    purchases_return_approval: Auto Approval
+                    purchases_mrr: "Yes"
+                    mrr_approval: Auto Approval
+                    purchases_sms: "No"
+                    purchases_email: "No"
+                    purchases_download: "No"
+                  sales:
+                    customer_prefix: CUID
+                    customer_adjust_prefix: CAID
+                    sales_quatation_prefix: SQID
+                    sales_prefix: SAID
+                    sales_payment_prefix: SAIP
+                    sales_pending_cheque_prefix: SEID
+                    sales_return_prefix: SRID
+                    sales_loan_prefix: SLID
+                    delivery_challans_prefix: DCID
+                    sales_approval: Auto Approval
+                    sales_return_approval: Auto Approval
+                    sales_loan_approval: Auto Approval
+                    delivery_challan: "Yes"
+                    challan_approval: Auto Approval
+                    sales_commission: "No"
+                    sales_commission_type: Commission %
+                    sales_sms: "No"
+                    sales_email: "No"
+                    sales_download: "No"
+                  account:
+                    head_prefix: ACID
+                    payment_voucher_prefix: PVID
+                    receive_voucher_prefix: RVID
+                    journal_voucher_prefix: JVID
+                    contra_voucher_prefix: CVID
+                    account_approval: Auto Approval
+                    payment_voucher_approval: Auto Approval
+                    receive_voucher_approval: Auto Approval
+                    journal_voucher_approval: Auto Approval
+                    account_sms: "No"
+                    account_email: "No"
+                    account_download: "No"
+                  opening:
+                    customer_opening_prefix: COID
+                    supplier_opening_prefix: SOID
+                    inventory_opening_prefix: IOID
+                  inventory_adjustment:
+                    inventory_adjust_prefix: IAID
+                    inventory_adjust_approval: Auto Approval
+                  manufacturing:
+                    bom_prefix: BOMID
+                    wip_prefix: WIPID
+                  coa_configuration:
+                    accounts_payable: {id: 20, name: test}
+                    accounts_receivable: {id: 11, name: test}
+                    cheque_in_hand: {id: 12, name: test}
+                    work_in_progress: {id: 13, name: test}
+                    adjustment_account: {id: 42, name: test}
+                    inventory_stock: {id: 9, name: test}
+                    sales: {id: 33, name: test}
+                    cost_of_goods: {id: 36, name: test}
+                    bad_debts_reserve_fund: {id: 25, name: test}
+                    wip_adjusted_expense: {id: 37, name: test}
+                    loan_stock: {id: 10, name: test}
+                    default_cash_in_hand: {id: 4, name: test}
+                    vat_and_sd_payable: {id: 22, name: test}
+                    vat_and_sd_expense: {id: 58, name: test}
+                    assets: {id: 1, name: test}
+                    liability: {id: 18, name: test}
+                    owners_equity: {id: 26, name: test}
+                    sales_revenue: {id: 32, name: test}
+                    income: {id: 31, name: test}
+                    expense: {id: 39, name: test}
+                    cheque_clearance_accounts:
+                      - {id: 7, name: test}
+                      - {id: 8, name: test}
+                  updated_at: "2026-12-14T07:39:18.000000Z"
+                  options:
+                    timezone: [Asia/Dhaka]
+                    dateformat: [DD-MM-YYYY, YYYY-MM-DD, DD.MM.YYYY, YYYY.MM.DD, "DD,MM,YYYY", "YYYY,MM,DD", MmmDDYYYY]
+                    separator: [",", "-"]
+                    approval: [Auto Approval, Pending Approval]
+                    discount_type: [Discount %, Fixed Dis, Dis./PCS]
+                    currency_position: [Left, Right]
+                    input_display_type: [Horizontal, Vertical]
+                    stock_account_method: [FIFO, LIFO]
+                    is_branch: ["No", Single Branch, Multiple Branch]
+                    price_calculate_type: [Round, Faction]
+                    sales_commission_type: [Commission %, Fixed Comm, Comm./PCS]
+                    yes_no: ["Yes", "No"]
+                    currencies:
+                      - {id: 1, name: test, currency_symbol: "৳"}
+                    accounts:
+                      - {id: 4, name: test, parent_id: 3, account_type_id: 1}
+                    account_groups:
+                      - {id: 1, name: test, parent_id: 0, account_type_id: 1}
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -22319,129 +22383,201 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
-        "422":
-          description: Request validation failed.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ValidationErrorEnvelope"
-              example:
-                code: 422
-                success: false
-                message: "Validation Failed. The selected status is invalid. "
-                errors:
-                  status:
-                    - The selected status is invalid.
+        "404":
+          $ref: "#/components/responses/GeneralSetupNotFound"
 
-  /general-setup/{section}:
     put:
       tags:
         - General Setup
-      summary: Update a general setup section
+      summary: Update one tab of the general setup
       description: |
-        Saves one section (tab) of the logged-in user's company general setup, the same way the web
-        edit page saves a tab (`admin/settings-general_setup-update/{id}`). There is no id: each
-        company has exactly one general setup (it cannot be added or deleted), so the setup of the
-        logged-in user's company is updated. Send only that section's fields, in the same
-        shape as the web form. The response is the whole setup (see `GeneralSetup`).
+        Saves one tab of the general setup (API version of `admin/settings-general_setup-update/{id}`, using the
+        same save code as the web). `form_name` chooses the tab; send only that tab's fields. Fields of
+        other tabs and unknown fields are ignored. The response is the whole setup, without `options`.
 
-        It works exactly like the web save:
+        - **Required fields:** `general`: `is_branch`, `is_store`, `is_vat_and_sd`; `purchases`:
+          `purchases_mrr`, and `mrr_approval` when it is `Yes`; `sales`: `delivery_challan`, and
+          `challan_approval` when it is `Yes`.
+        - **Other fields are optional:** a field not sent, or sent as `null`, keeps its current value.
+        - **Clearing:** only `opening_date` (`null`) and `cheque_clearance_accounts` (`null` or `[]`) can be
+          cleared; leave them out to keep them.
+        - Dropdown values must be one of the `options` of `GET /general-setup`, or the value already saved.
+        - Prefixes are text of at most 25 characters.
+        - `is_store` is saved as `false` when `is_branch` is `No`.
+        - `status` is set to `Approved`, and the whole application cache is cleared after saving.
 
-        - The only validation is the web form settings, where every field is optional.
-          Values are not checked against the web dropdown options; a value that does not fit the
-          database column fails with `500`.
-        - An empty or missing value keeps the current value (a field cannot be cleared).
-        - `general`: `is_store` and `is_vat_and_sd` not sent are saved as `0`. `is_branch` not sent
-          or `No` saves `0` and turns off the Branch and Store menus; otherwise the Branch menu
-          (and the Store menu when `is_store` is set) is turned on.
-        - `purchases`: `purchases_mrr` empty clears `mrr_approval` and turns off the MRR menu;
-          any value turns the MRR menu on (also `No`).
-        - `sales`: `delivery_challan` empty clears `challan_approval` and turns off the Delivery
-          Challan menu; any value turns it on (also `No`).
-        - `coa_configuration`: every field is an array of chart of account ids
-          (`cheque_clearance_accounts` can have several, the others one).
-        - `service_payment_prefix`, `service_pending_cheque_prefix` and `pos_prefix` are returned
-          in the response but never saved.
-        - `status` is set to `Approved`, and `company_id` to the logged-in user's company.
-        - The whole application cache is cleared after saving.
+        **`coa_configuration` accounts** must be Approved and of the right account type
+        (`account_type_id`: 1 Assets, 2 Liability, 3 Owner's Equity, 4 Income, 5 Expense):
+
+        | Field | Takes | Account type |
+        |---|---|---|
+        | `accounts_payable` | posting account | Liability |
+        | `accounts_receivable` | posting account | Assets |
+        | `cheque_in_hand` | posting account | Assets |
+        | `work_in_progress` | posting account | Assets |
+        | `adjustment_account` | posting account | Income or Expense |
+        | `inventory_stock` | posting account | Assets |
+        | `sales` | posting account | Income |
+        | `cost_of_goods` | posting account | Income or Expense |
+        | `bad_debts_reserve_fund` | posting account | Liability |
+        | `wip_adjusted_expense` | posting account | Income or Expense |
+        | `loan_stock` | posting account | Assets |
+        | `default_cash_in_hand` | posting account | Assets |
+        | `vat_and_sd_payable` | posting account | Liability |
+        | `vat_and_sd_expense` | posting account | Expense |
+        | `assets` | account group | Assets |
+        | `liability` | account group | Liability |
+        | `owners_equity` | account group | Owner's Equity |
+        | `sales_revenue` | account group | Income |
+        | `income` | account group | Income |
+        | `expense` | account group | Expense |
+        | `cheque_clearance_accounts` | array of posting accounts | Assets |
 
         Required permission: `module:system-configuration.menu:general-setup.permission:edit`
-      operationId: updateGeneralSetupSection
+      operationId: updateGeneralSetup
 
       security:
         - sessionCookie: []
 
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/GeneralSetupSection"
 
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              description: |
-                The fields of the section in the path, with the same names as in
-                the `GeneralSetup` schema. Fields of other sections are ignored.
-              additionalProperties: true
+              $ref: "#/components/schemas/GeneralSetupInput"
             examples:
               general:
-                summary: "section = general"
+                summary: "form_name = general"
                 value:
+                  form_name: general
                   is_branch: Single Branch
-                  is_store: 1
-                  is_vat_and_sd: 0
-                  default_datatable_list_number: 25
+                  is_store: true
+                  is_vat_and_sd: true
+                  default_vat: 15
+                  default_supplementary_duty: 0
+                  default_datatable_list_number: 10
                   transaction_edit_days: 10
                   input_display_type: Horizontal
                   stock_account_method: FIFO
-                  currencie_id: 10
-                  language_id: 7
+                  currencie_id: 1
                   currency_position: Left
                   timezone: Asia/Dhaka
-                  dateformat: YYYY-MM-DD
-                  opening_date: "2024-12-31"
+                  dateformat: DD-MM-YYYY
+                  opening_date: "2026-01-01"
                   decimal_separate: ","
-                  price_calculate_type: Faction
-                  price_decimal_point: 4
                   thousand_separate: ","
+                  price_calculate_type: Round
+                  price_decimal_point: 2
                   discount_type: Discount %
-                  voucher_length: "8"
+                  voucher_length: 8
               purchases:
-                summary: "section = purchases"
+                summary: "form_name = purchases"
                 value:
+                  form_name: purchases
                   product_prefix: PRID
                   supplier_prefix: SUID
-                  purchases_order_prefix: POID
                   purchases_requisition_prefix: PRID
+                  purchases_order_prefix: POID
                   purchases_prefix: PUID
-                  purchases_pending_cheque_prefix: PEID
                   purchases_payment_prefix: PAID
+                  purchases_pending_cheque_prefix: PEID
                   inventory_approval: Auto Approval
                   purchases_return_approval: Auto Approval
                   purchases_mrr: "Yes"
-                  mrr_approval: Pending Approval
+                  mrr_approval: Auto Approval
                   purchases_sms: "No"
                   purchases_email: "No"
                   purchases_download: "No"
-              opening:
-                summary: "section = opening"
+              sales:
+                summary: "form_name = sales"
                 value:
+                  form_name: sales
+                  customer_prefix: CUID
+                  customer_adjust_prefix: CAID
+                  sales_quatation_prefix: SQID
+                  sales_prefix: SAID
+                  sales_payment_prefix: SAIP
+                  sales_pending_cheque_prefix: SEID
+                  sales_return_prefix: SRID
+                  sales_loan_prefix: SLID
+                  delivery_challans_prefix: DCID
+                  sales_approval: Auto Approval
+                  sales_return_approval: Auto Approval
+                  sales_loan_approval: Auto Approval
+                  delivery_challan: "Yes"
+                  challan_approval: Auto Approval
+                  sales_commission: "No"
+                  sales_commission_type: Commission %
+                  sales_sms: "No"
+                  sales_email: "No"
+                  sales_download: "No"
+              account:
+                summary: "form_name = account"
+                value:
+                  form_name: account
+                  head_prefix: ACID
+                  payment_voucher_prefix: PVID
+                  receive_voucher_prefix: RVID
+                  journal_voucher_prefix: JVID
+                  contra_voucher_prefix: CVID
+                  account_approval: Auto Approval
+                  payment_voucher_approval: Auto Approval
+                  receive_voucher_approval: Auto Approval
+                  journal_voucher_approval: Auto Approval
+                  account_sms: "No"
+                  account_email: "No"
+                  account_download: "No"
+              opening:
+                summary: "form_name = opening"
+                value:
+                  form_name: opening
                   customer_opening_prefix: COID
                   supplier_opening_prefix: SOID
                   inventory_opening_prefix: IOID
-              coa_configuration:
-                summary: "section = coa_configuration"
+              inventory_adjustment:
+                summary: "form_name = inventory_adjustment"
                 value:
-                  cheque_clearance_accounts: [4, 44, 45]
-                  accounts_payable: [18]
-                  accounts_receivable: [11]
-                  default_cash_in_hand: [4]
+                  form_name: inventory_adjustment
+                  inventory_adjust_prefix: IAID
+                  inventory_adjust_approval: Auto Approval
+              coa_configuration:
+                summary: "form_name = coa_configuration"
+                value:
+                  form_name: coa_configuration
+                  accounts_payable: 20
+                  accounts_receivable: 11
+                  cheque_in_hand: 12
+                  work_in_progress: 13
+                  adjustment_account: 42
+                  inventory_stock: 9
+                  sales: 33
+                  cost_of_goods: 36
+                  bad_debts_reserve_fund: 25
+                  wip_adjusted_expense: 37
+                  loan_stock: 10
+                  default_cash_in_hand: 4
+                  vat_and_sd_payable: 22
+                  vat_and_sd_expense: 58
+                  assets: 1
+                  liability: 18
+                  owners_equity: 26
+                  sales_revenue: 32
+                  income: 31
+                  expense: 39
+                  cheque_clearance_accounts: [4, 7, 8]
+              manufacturing:
+                summary: "form_name = manufacturing"
+                value:
+                  form_name: manufacturing
+                  bom_prefix: BOMID
+                  wip_prefix: WIPID
 
       responses:
         "200":
-          description: Section saved; the whole setup is returned
+          description: Tab saved; the whole setup is returned
           content:
             application/json:
               schema:
@@ -22458,12 +22594,114 @@ paths:
                 data:
                   id: 1
                   status: Approved
-                  updated_at: "2026-11-14T11:00:00.000000Z"
+                  general:
+                    is_branch: Single Branch
+                    is_store: true
+                    is_vat_and_sd: true
+                    default_vat: "15"
+                    default_supplementary_duty: "0"
+                    default_datatable_list_number: 10
+                    transaction_edit_days: 10
+                    input_display_type: Horizontal
+                    stock_account_method: FIFO
+                    currencie_id: 1
+                    currency_position: Left
+                    timezone: Asia/Dhaka
+                    dateformat: DD-MM-YYYY
+                    opening_date: "2026-01-01"
+                    decimal_separate: ","
+                    thousand_separate: ","
+                    price_calculate_type: Round
+                    price_decimal_point: 2
+                    discount_type: Discount %
+                    voucher_length: "8"
+                    currency:
+                      id: 1
+                      name: test
+                      currency_symbol: "৳"
+                  purchases:
+                    product_prefix: PRID
+                    supplier_prefix: SUID
+                    purchases_requisition_prefix: PRID
+                    purchases_order_prefix: POID
+                    purchases_prefix: PUID
+                    purchases_payment_prefix: PAID
+                    purchases_pending_cheque_prefix: PEID
+                    inventory_approval: Auto Approval
+                    purchases_return_approval: Auto Approval
+                    purchases_mrr: "Yes"
+                    mrr_approval: Auto Approval
+                    purchases_sms: "No"
+                    purchases_email: "No"
+                    purchases_download: "No"
+                  sales:
+                    customer_prefix: CUID
+                    customer_adjust_prefix: CAID
+                    sales_quatation_prefix: SQID
+                    sales_prefix: SAID
+                    sales_payment_prefix: SAIP
+                    sales_pending_cheque_prefix: SEID
+                    sales_return_prefix: SRID
+                    sales_loan_prefix: SLID
+                    delivery_challans_prefix: DCID
+                    sales_approval: Auto Approval
+                    sales_return_approval: Auto Approval
+                    sales_loan_approval: Auto Approval
+                    delivery_challan: "Yes"
+                    challan_approval: Auto Approval
+                    sales_commission: "No"
+                    sales_commission_type: Commission %
+                    sales_sms: "No"
+                    sales_email: "No"
+                    sales_download: "No"
+                  account:
+                    head_prefix: ACID
+                    payment_voucher_prefix: PVID
+                    receive_voucher_prefix: RVID
+                    journal_voucher_prefix: JVID
+                    contra_voucher_prefix: CVID
+                    account_approval: Auto Approval
+                    payment_voucher_approval: Auto Approval
+                    receive_voucher_approval: Auto Approval
+                    journal_voucher_approval: Auto Approval
+                    account_sms: "No"
+                    account_email: "No"
+                    account_download: "No"
                   opening:
                     customer_opening_prefix: COID
                     supplier_opening_prefix: SOID
                     inventory_opening_prefix: IOID
-                  "...": "(every other section, see GeneralSetup)"
+                  inventory_adjustment:
+                    inventory_adjust_prefix: IAID
+                    inventory_adjust_approval: Auto Approval
+                  manufacturing:
+                    bom_prefix: BOMID
+                    wip_prefix: WIPID
+                  coa_configuration:
+                    accounts_payable: {id: 20, name: test}
+                    accounts_receivable: {id: 11, name: test}
+                    cheque_in_hand: {id: 12, name: test}
+                    work_in_progress: {id: 13, name: test}
+                    adjustment_account: {id: 42, name: test}
+                    inventory_stock: {id: 9, name: test}
+                    sales: {id: 33, name: test}
+                    cost_of_goods: {id: 36, name: test}
+                    bad_debts_reserve_fund: {id: 25, name: test}
+                    wip_adjusted_expense: {id: 37, name: test}
+                    loan_stock: {id: 10, name: test}
+                    default_cash_in_hand: {id: 4, name: test}
+                    vat_and_sd_payable: {id: 22, name: test}
+                    vat_and_sd_expense: {id: 58, name: test}
+                    assets: {id: 1, name: test}
+                    liability: {id: 18, name: test}
+                    owners_equity: {id: 26, name: test}
+                    sales_revenue: {id: 32, name: test}
+                    income: {id: 31, name: test}
+                    expense: {id: 39, name: test}
+                    cheque_clearance_accounts:
+                      - {id: 7, name: test}
+                      - {id: 8, name: test}
+                  updated_at: "2026-12-14T07:39:18.000000Z"
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -22476,6 +22714,41 @@ paths:
 
         "419":
           $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          description: Request validation failed. Nothing is saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                unknownForm:
+                  summary: Unknown form_name
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected form name is invalid. "
+                    errors:
+                      form_name:
+                        - The selected form name is invalid.
+                mrrApproval:
+                  summary: purchases_mrr is Yes without mrr_approval
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The mrr approval field is required when purchases mrr is Yes. "
+                    errors:
+                      mrr_approval:
+                        - The mrr approval field is required when purchases mrr is Yes.
+                wrongAccount:
+                  summary: Account of the wrong type, inactive or unknown
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected accounts payable is invalid. "
+                    errors:
+                      accounts_payable:
+                        - The selected accounts payable is invalid.
 
   /purchases-requisitions:
     get:
@@ -25651,6 +25924,92 @@ paths:
                 success: false
                 message: Purchases MRR could not be deleted.
                 errors: Insufficient stock
+
+  /purchases-mrrs/{id}/status/{status}:
+    patch:
+      tags:
+        - Purchases MRR
+      summary: Change purchases MRR status (approve / inactive / pending)
+      description: |
+        API version of `admin/inventory-transaction-purchases-mrr-status/{id}/{status}` (the web route sets any
+        status without a check; no web page button calls it).
+
+        **Allowed changes (API only):** Pending → `Approved` or `Inactive`; Inactive → `Pending`. Any other
+        change returns `409` (Approved and Cancel cannot change). An MRR saved by the web or the API is always
+        Approved, so only an MRR set Pending or Inactive by the web status route can change.
+
+        - `Approved`: the existing `PurchasesMrrService::statusUpdate()` sets the status and, in the same
+          transaction, `approved_by` is set to the logged-in user (as purchases approval does).
+          Needs `module:purchases-manage.menu:purchases-mrr.permission:approve`.
+        - `Pending` / `Inactive`: `PurchasesMrrService::statusUpdate()` unchanged - sets the status only.
+          Needs `module:purchases-manage.menu:purchases-mrr.permission:change-status`.
+        - Stock, the stock summary and the purchase's received quantity are not changed by any status
+          (they are made when the MRR is saved).
+        - `status` and the permission (it depends on `status`) are checked in the controller before the MRR is
+          looked up: `422`, then `403`, then `404` / `409`.
+        - `500`: saving failed (rolled back).
+      operationId: changePurchasesMrrStatus
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: id
+          in: path
+          required: true
+          description: MRR ID. A non-numeric ID returns 404.
+          schema:
+            type: integer
+          example: 488
+        - name: status
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [Approved, Pending, Inactive]
+
+      responses:
+        "200":
+          description: Status changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Status Update
+                data: Updata Successfully
+        "422":
+          $ref: "#/components/responses/PurchasesMrrValidationError"
+        "404":
+          $ref: "#/components/responses/PurchasesMrrNotFound"
+        "409":
+          description: The change is not allowed for the MRR's status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Approved purchases MRR cannot be changed to Inactive.
+                errors:
+                  status: Approved
+                  allowed: []
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
 
   /purchases-payments:
     get:
@@ -32266,16 +32625,6 @@ components:
         type: integer
       example: 12
 
-    GeneralSetupSection:
-      name: section
-      in: path
-      required: true
-      description: The section (tab of the web edit page) to save. Any other value returns `404`.
-      schema:
-        type: string
-        enum: [general, purchases, sales, account, service, opening, pos, inventory_adjustment, coa_configuration, manufacturing]
-      example: opening
-
     PurchasesRequisitionId:
       name: id
       in: path
@@ -35805,54 +36154,11 @@ components:
             type: integer
           example: [16, 17]
 
-    GeneralSetupListItem:
-      type: object
-      description: One row of `GET /general-setup` (the web list columns plus company, currency and language).
-      properties:
-        id:
-          type: integer
-          example: 1
-        company:
-          type: [object, "null"]
-          properties:
-            id: {type: integer, example: 1}
-            name: {type: string, example: test}
-        currency:
-          type: [object, "null"]
-          properties:
-            id: {type: integer, example: 1}
-            name: {type: string, example: test}
-        language:
-          type: [object, "null"]
-          properties:
-            id: {type: integer, example: 1}
-            name: {type: string, example: test}
-        default_datatable_list_number: {type: [integer, string, "null"], example: 25}
-        transaction_edit_days: {type: [integer, string, "null"], example: 10}
-        input_display_type: {type: [string, "null"], example: Horizontal}
-        stock_account_method: {type: [string, "null"], example: FIFO}
-        opening_date: {type: [string, "null"], example: "2026-01-01"}
-        account_approval: {type: [string, "null"], example: Auto Approval}
-        payment_voucher_approval: {type: [string, "null"], example: Pending Approval}
-        receive_voucher_approval: {type: [string, "null"], example: Pending Approval}
-        journal_voucher_approval: {type: [string, "null"], example: Auto Approval}
-        inventory_opening_prefix: {type: [string, "null"], example: IO}
-        supplier_opening_prefix: {type: [string, "null"], example: SO}
-        customer_opening_prefix: {type: [string, "null"], example: CO}
-        inventory_adjust_approval: {type: [string, "null"], example: Auto Approval}
-        status:
-          type: string
-          enum: [Approved, Inactive]
-          example: Approved
-        created_at: {type: [string, "null"], format: date-time}
-        updated_at: {type: [string, "null"], format: date-time}
-
     GeneralSetup:
       type: object
       description: |
-        The company's general setup, grouped by the sections (tabs) of the web edit page.
-        Text values are returned as saved. Dropdown values in the web form:
-        approvals `Auto Approval` / `Pending Approval`; Yes/No fields `Yes` / `No`.
+        The general setup, grouped by the tabs of the web edit page. Each group's name is a `form_name` of
+        `PUT /general-setup`.
       properties:
         id:
           type: integer
@@ -35861,149 +36167,370 @@ components:
           type: string
           enum: [Approved, Inactive, Pending]
           example: Approved
-        updated_at:
-          type: [string, "null"]
-          format: date-time
         general:
           type: object
           properties:
-            is_branch:
-              type: [string, "null"]
-              description: "`No`, `Single Branch` or `Multiple Branch` (`0` when switched off)."
-            is_store:
-              type: [integer, "null"]
-              enum: [0, 1, null]
-            default_supplementary_duty:
-              type: [number, "null"]
-            is_vat_and_sd:
-              type: [integer, "null"]
-              enum: [0, 1, null]
-            default_vat:
-              type: [number, "null"]
-            default_datatable_list_number:
-              type: [integer, "null"]
-            transaction_edit_days:
-              type: [integer, "null"]
-            input_display_type:
-              type: [string, "null"]
-              description: "`Horizontal` or `Vertical`."
-            stock_account_method:
-              type: [string, "null"]
-              description: "`FIFO` or `LIFO`."
-            currencie_id:
-              type: [integer, "null"]
-            language_id:
-              type: [integer, "null"]
-            currency_position:
-              type: [string, "null"]
-              description: "`Left` or `Right`."
-            timezone:
-              type: [string, "null"]
-            dateformat:
-              type: [string, "null"]
-              example: YYYY-MM-DD
-            opening_date:
-              type: [string, "null"]
-              format: date
-            decimal_separate:
-              type: [string, "null"]
-            price_calculate_type:
-              type: [string, "null"]
-              description: "`Round` or `Faction`."
-            price_decimal_point:
-              type: [integer, "null"]
-              description: 1–6.
-            thousand_separate:
-              type: [string, "null"]
-            discount_type:
-              type: [string, "null"]
-              description: "`Discount %`, `Fixed Dis` or `Dis./PCS`."
-            voucher_length:
-              type: [string, "null"]
+            is_branch: {type: string, enum: ["No", Single Branch, Multiple Branch], example: Single Branch}
+            is_store: {type: boolean, description: Saved as `false` when `is_branch` is `No`., example: true}
+            is_vat_and_sd: {type: boolean, example: true}
+            default_vat: {type: [string, "null"], example: "15"}
+            default_supplementary_duty: {type: [string, "null"], example: "0"}
+            default_datatable_list_number: {type: [integer, "null"], minimum: 1, maximum: 127, example: 10}
+            transaction_edit_days: {type: [integer, "null"], minimum: 0, maximum: 127, example: 10}
+            input_display_type: {type: [string, "null"], description: One of `options.input_display_type`., example: Horizontal}
+            stock_account_method: {type: [string, "null"], description: One of `options.stock_account_method`., example: FIFO}
+            currencie_id: {type: [integer, "null"], description: ID of an Approved currency (`options.currencies`)., example: 1}
+            currency_position: {type: [string, "null"], description: One of `options.currency_position`., example: Left}
+            timezone: {type: [string, "null"], description: One of `options.timezone`., example: Asia/Dhaka}
+            dateformat: {type: [string, "null"], description: One of `options.dateformat`., example: DD-MM-YYYY}
+            opening_date: {type: [string, "null"], format: date, example: "2026-01-01"}
+            decimal_separate: {type: [string, "null"], description: One of `options.separator`., example: ","}
+            thousand_separate: {type: [string, "null"], description: One of `options.separator`., example: ","}
+            price_calculate_type: {type: [string, "null"], description: One of `options.price_calculate_type`., example: Round}
+            price_decimal_point: {type: [integer, "null"], minimum: 0, maximum: 6, example: 2}
+            discount_type: {type: [string, "null"], description: One of `options.discount_type`., example: Discount %}
+            voucher_length: {type: [string, "null"], example: "8"}
             currency:
+              type: [object, "null"]
               description: The saved currency, or `null` when it does not exist.
-              oneOf:
-                - $ref: "#/components/schemas/NamedRef"
-                - type: "null"
-            language:
-              description: The saved language, or `null` when it does not exist.
-              oneOf:
-                - $ref: "#/components/schemas/NamedRef"
-                - type: "null"
+              properties:
+                id: {type: integer, example: 1}
+                name: {type: string, example: test}
+                currency_symbol: {type: string, example: "৳"}
         purchases:
           type: object
-          description: |
-            `product_prefix`, `supplier_prefix`, `purchases_order_prefix`, `purchases_requisition_prefix`,
-            `purchases_prefix`, `purchases_pending_cheque_prefix`, `purchases_payment_prefix`,
-            `inventory_approval`, `purchases_return_approval`, `purchases_mrr`, `mrr_approval`,
-            `purchases_sms`, `purchases_email`, `purchases_download`.
-          additionalProperties:
-            type: [string, "null"]
+          properties:
+            product_prefix: {type: [string, "null"], maxLength: 25, example: PRID}
+            supplier_prefix: {type: [string, "null"], maxLength: 25, example: SUID}
+            purchases_requisition_prefix: {type: [string, "null"], maxLength: 25, example: PRID}
+            purchases_order_prefix: {type: [string, "null"], maxLength: 25, example: POID}
+            purchases_prefix: {type: [string, "null"], maxLength: 25, example: PUID}
+            purchases_payment_prefix: {type: [string, "null"], maxLength: 25, example: PAID}
+            purchases_pending_cheque_prefix: {type: [string, "null"], maxLength: 25, example: PEID}
+            inventory_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            purchases_return_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            purchases_mrr: {type: string, enum: ["Yes", "No"], example: "Yes"}
+            mrr_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            purchases_sms: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
+            purchases_email: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
+            purchases_download: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
         sales:
           type: object
-          description: |
-            `customer_prefix`, `sales_prefix`, `sales_payment_prefix`, `sales_loan_prefix`, `sales_return_prefix`,
-            `delivery_challans_prefix`, `sales_quatation_prefix`, `sales_pending_cheque_prefix`,
-            `customer_adjust_prefix`, `sales_approval`, `sales_loan_approval`, `sales_return_approval`,
-            `delivery_challan`, `challan_approval`, `sales_commission`,
-            `sales_commission_type` (`Commission %`, `Fixed Comm` or `Comm./PCS`),
-            `sales_sms`, `sales_email`, `sales_download`.
-          additionalProperties:
-            type: [string, "null"]
+          properties:
+            customer_prefix: {type: [string, "null"], maxLength: 25, example: CUID}
+            customer_adjust_prefix: {type: [string, "null"], maxLength: 25, example: CAID}
+            sales_quatation_prefix: {type: [string, "null"], maxLength: 25, example: SQID}
+            sales_prefix: {type: [string, "null"], maxLength: 25, example: SAID}
+            sales_payment_prefix: {type: [string, "null"], maxLength: 25, example: SAIP}
+            sales_pending_cheque_prefix: {type: [string, "null"], maxLength: 25, example: SEID}
+            sales_return_prefix: {type: [string, "null"], maxLength: 25, example: SRID}
+            sales_loan_prefix: {type: [string, "null"], maxLength: 25, example: SLID}
+            delivery_challans_prefix: {type: [string, "null"], maxLength: 25, example: DCID}
+            sales_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            sales_return_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            sales_loan_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            delivery_challan: {type: string, enum: ["Yes", "No"], example: "Yes"}
+            challan_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            sales_commission: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
+            sales_commission_type: {type: [string, "null"], enum: [Commission %, Fixed Comm, Comm./PCS, null], example: Commission %}
+            sales_sms: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
+            sales_email: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
+            sales_download: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
         account:
           type: object
-          description: |
-            `head_prefix`, `payment_voucher_prefix`, `receive_voucher_prefix`, `journal_voucher_prefix`,
-            `contra_voucher_prefix`, `account_approval`, `payment_voucher_approval`,
-            `receive_voucher_approval`, `journal_voucher_approval`, `account_sms`, `account_email`,
-            `account_download`.
-          additionalProperties:
-            type: [string, "null"]
-        service:
-          type: object
-          description: |
-            `service_prefix`, `service_invoice_prefix`, `service_quatation_prefix`, `service_payment_prefix`,
-            `service_pending_cheque_prefix`, `service_invoice_approbal`, `service_sms`, `service_email`,
-            `service_download`. `service_payment_prefix` and `service_pending_cheque_prefix` cannot be
-            changed through the update endpoint.
-          additionalProperties:
-            type: [string, "null"]
+          properties:
+            head_prefix: {type: [string, "null"], maxLength: 25, example: ACID}
+            payment_voucher_prefix: {type: [string, "null"], maxLength: 25, example: PVID}
+            receive_voucher_prefix: {type: [string, "null"], maxLength: 25, example: RVID}
+            journal_voucher_prefix: {type: [string, "null"], maxLength: 25, example: JVID}
+            contra_voucher_prefix: {type: [string, "null"], maxLength: 25, example: CVID}
+            account_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            payment_voucher_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            receive_voucher_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            journal_voucher_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            account_sms: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
+            account_email: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
+            account_download: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
         opening:
           type: object
-          description: "`customer_opening_prefix`, `supplier_opening_prefix`, `inventory_opening_prefix`."
-          additionalProperties:
-            type: [string, "null"]
-        pos:
-          type: object
-          description: |
-            `pos_prefix` (cannot be changed through the update endpoint), `pos_approval`,
-            `deposit_account_id` (chart of account ID or `null`).
-          additionalProperties:
-            type: [string, integer, "null"]
+          properties:
+            customer_opening_prefix: {type: [string, "null"], maxLength: 25, example: COID}
+            supplier_opening_prefix: {type: [string, "null"], maxLength: 25, example: SOID}
+            inventory_opening_prefix: {type: [string, "null"], maxLength: 25, example: IOID}
         inventory_adjustment:
           type: object
-          description: "`inventory_adjust_prefix`, `inventory_adjust_approval`."
-          additionalProperties:
-            type: [string, "null"]
+          properties:
+            inventory_adjust_prefix: {type: [string, "null"], maxLength: 25, example: IAID}
+            inventory_adjust_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
         coa_configuration:
           type: object
-          description: |
-            Chart of account IDs, each field an array (empty when not set):
-            `cheque_clearance_accounts` (several), `accounts_payable`, `accounts_receivable`,
-            `work_in_progress`, `cheque_in_hand`, `adjustment_account`, `inventory_stock`, `sales`,
-            `cost_of_goods`, `wip_adjusted_expense`, `bad_debts_reserve_fund`,
-            `loan_stock`, `default_cash_in_hand`, `assets`, `liability`,
-            `owners_equity`, `sales_revenue`, `income`, `expense`, `vat_and_sd_payable`,
-            `vat_and_sd_expense`, `service_sales`.
-          additionalProperties:
-            type: array
-            items:
-              type: integer
+          properties:
+            accounts_payable:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            accounts_receivable:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            cheque_in_hand:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            work_in_progress:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            adjustment_account:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            inventory_stock:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            sales:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            cost_of_goods:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            bad_debts_reserve_fund:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            wip_adjusted_expense:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            loan_stock:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            default_cash_in_hand:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            vat_and_sd_payable:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            vat_and_sd_expense:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            assets:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            liability:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            owners_equity:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            sales_revenue:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            income:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            expense:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            cheque_clearance_accounts:
+              type: array
+              items:
+                $ref: "#/components/schemas/GeneralSetupAccount"
         manufacturing:
           type: object
-          description: "`bom_prefix`, `wip_prefix`."
-          additionalProperties:
-            type: [string, "null"]
+          properties:
+            bom_prefix: {type: [string, "null"], maxLength: 25, example: BOMID}
+            wip_prefix: {type: [string, "null"], maxLength: 25, example: WIPID}
+        updated_at:
+          type: [string, "null"]
+          format: date-time
+
+    GeneralSetupAccount:
+      type: [object, "null"]
+      description: A chart of account used in the general setup, or `null` when not set.
+      properties:
+        id: {type: integer, example: 4}
+        name: {type: string, example: test}
+
+    GeneralSetupOptions:
+      type: object
+      description: Dropdown options of the general setup form.
+      properties:
+        timezone:
+          type: array
+          items: {type: string}
+        dateformat:
+          type: array
+          items: {type: string}
+        separator:
+          type: array
+          items: {type: string}
+        approval:
+          type: array
+          items: {type: string}
+        discount_type:
+          type: array
+          items: {type: string}
+        currency_position:
+          type: array
+          items: {type: string}
+        input_display_type:
+          type: array
+          items: {type: string}
+        stock_account_method:
+          type: array
+          items: {type: string}
+        is_branch:
+          type: array
+          items: {type: string}
+        price_calculate_type:
+          type: array
+          items: {type: string}
+        sales_commission_type:
+          type: array
+          items: {type: string}
+        yes_no:
+          type: array
+          items: {type: string}
+        currencies:
+          type: array
+          description: Approved currencies.
+          items:
+            type: object
+            properties:
+              id: {type: integer, example: 1}
+              name: {type: string, example: test}
+              currency_symbol: {type: string, example: "৳"}
+        accounts:
+          type: array
+          description: Approved posting accounts.
+          items:
+            type: object
+            properties:
+              id: {type: integer, example: 4}
+              name: {type: string, example: test}
+              parent_id: {type: integer, example: 3}
+              account_type_id: {type: integer, description: "1 Assets, 2 Liability, 3 Owner's Equity, 4 Income, 5 Expense.", example: 1}
+        account_groups:
+          type: array
+          description: Approved account groups.
+          items:
+            type: object
+            properties:
+              id: {type: integer, example: 4}
+              name: {type: string, example: test}
+              parent_id: {type: integer, example: 3}
+              account_type_id: {type: integer, description: "1 Assets, 2 Liability, 3 Owner's Equity, 4 Income, 5 Expense.", example: 1}
+
+    GeneralSetupInput:
+      description: Body of `PUT /general-setup` - `form_name` and the fields of that tab.
+      oneOf:
+        - title: general
+          type: object
+          required: [form_name, is_branch, is_store, is_vat_and_sd]
+          properties:
+            form_name: {type: string, const: general}
+            is_branch: {type: string, enum: ["No", Single Branch, Multiple Branch], example: Single Branch}
+            is_store: {type: boolean, description: Saved as `false` when `is_branch` is `No`., example: true}
+            is_vat_and_sd: {type: boolean, example: true}
+            default_vat: {type: [number, "null"], minimum: 0, maximum: 100, example: 15}
+            default_supplementary_duty: {type: [number, "null"], minimum: 0, maximum: 100, example: 0}
+            default_datatable_list_number: {type: [integer, "null"], minimum: 1, maximum: 127, example: 10}
+            transaction_edit_days: {type: [integer, "null"], minimum: 0, maximum: 127, example: 10}
+            input_display_type: {type: [string, "null"], description: One of `options.input_display_type`., example: Horizontal}
+            stock_account_method: {type: [string, "null"], description: One of `options.stock_account_method`., example: FIFO}
+            currencie_id: {type: [integer, "null"], description: ID of an Approved currency (`options.currencies`)., example: 1}
+            currency_position: {type: [string, "null"], description: One of `options.currency_position`., example: Left}
+            timezone: {type: [string, "null"], description: One of `options.timezone`., example: Asia/Dhaka}
+            dateformat: {type: [string, "null"], description: One of `options.dateformat`., example: DD-MM-YYYY}
+            opening_date: {type: [string, "null"], format: date, description: "`Y-m-d`. `null` clears the date.", example: "2026-01-01"}
+            decimal_separate: {type: [string, "null"], description: One of `options.separator`., example: ","}
+            thousand_separate: {type: [string, "null"], description: One of `options.separator`., example: ","}
+            price_calculate_type: {type: [string, "null"], description: One of `options.price_calculate_type`., example: Round}
+            price_decimal_point: {type: [integer, "null"], minimum: 0, maximum: 6, example: 2}
+            discount_type: {type: [string, "null"], description: One of `options.discount_type`., example: Discount %}
+            voucher_length: {type: [integer, "null"], minimum: 1, maximum: 20, example: 8}
+        - title: purchases
+          type: object
+          required: [form_name, purchases_mrr]
+          properties:
+            form_name: {type: string, const: purchases}
+            product_prefix: {type: [string, "null"], maxLength: 25, example: PRID}
+            supplier_prefix: {type: [string, "null"], maxLength: 25, example: SUID}
+            purchases_requisition_prefix: {type: [string, "null"], maxLength: 25, example: PRID}
+            purchases_order_prefix: {type: [string, "null"], maxLength: 25, example: POID}
+            purchases_prefix: {type: [string, "null"], maxLength: 25, example: PUID}
+            purchases_payment_prefix: {type: [string, "null"], maxLength: 25, example: PAID}
+            purchases_pending_cheque_prefix: {type: [string, "null"], maxLength: 25, example: PEID}
+            inventory_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            purchases_return_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            purchases_mrr: {type: string, enum: ["Yes", "No"], example: "Yes"}
+            mrr_approval: {description: "Required when `purchases_mrr` is `Yes`.", type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            purchases_sms: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
+            purchases_email: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
+            purchases_download: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
+        - title: sales
+          type: object
+          required: [form_name, delivery_challan]
+          properties:
+            form_name: {type: string, const: sales}
+            customer_prefix: {type: [string, "null"], maxLength: 25, example: CUID}
+            customer_adjust_prefix: {type: [string, "null"], maxLength: 25, example: CAID}
+            sales_quatation_prefix: {type: [string, "null"], maxLength: 25, example: SQID}
+            sales_prefix: {type: [string, "null"], maxLength: 25, example: SAID}
+            sales_payment_prefix: {type: [string, "null"], maxLength: 25, example: SAIP}
+            sales_pending_cheque_prefix: {type: [string, "null"], maxLength: 25, example: SEID}
+            sales_return_prefix: {type: [string, "null"], maxLength: 25, example: SRID}
+            sales_loan_prefix: {type: [string, "null"], maxLength: 25, example: SLID}
+            delivery_challans_prefix: {type: [string, "null"], maxLength: 25, example: DCID}
+            sales_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            sales_return_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            sales_loan_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            delivery_challan: {type: string, enum: ["Yes", "No"], example: "Yes"}
+            challan_approval: {description: "Required when `delivery_challan` is `Yes`.", type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            sales_commission: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
+            sales_commission_type: {type: [string, "null"], enum: [Commission %, Fixed Comm, Comm./PCS, null], example: Commission %}
+            sales_sms: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
+            sales_email: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
+            sales_download: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
+        - title: account
+          type: object
+          required: [form_name]
+          properties:
+            form_name: {type: string, const: account}
+            head_prefix: {type: [string, "null"], maxLength: 25, example: ACID}
+            payment_voucher_prefix: {type: [string, "null"], maxLength: 25, example: PVID}
+            receive_voucher_prefix: {type: [string, "null"], maxLength: 25, example: RVID}
+            journal_voucher_prefix: {type: [string, "null"], maxLength: 25, example: JVID}
+            contra_voucher_prefix: {type: [string, "null"], maxLength: 25, example: CVID}
+            account_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            payment_voucher_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            receive_voucher_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            journal_voucher_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            account_sms: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
+            account_email: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
+            account_download: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
+        - title: opening
+          type: object
+          required: [form_name]
+          properties:
+            form_name: {type: string, const: opening}
+            customer_opening_prefix: {type: [string, "null"], maxLength: 25, example: COID}
+            supplier_opening_prefix: {type: [string, "null"], maxLength: 25, example: SOID}
+            inventory_opening_prefix: {type: [string, "null"], maxLength: 25, example: IOID}
+        - title: inventory_adjustment
+          type: object
+          required: [form_name]
+          properties:
+            form_name: {type: string, const: inventory_adjustment}
+            inventory_adjust_prefix: {type: [string, "null"], maxLength: 25, example: IAID}
+            inventory_adjust_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+        - title: coa_configuration
+          type: object
+          required: [form_name]
+          properties:
+            form_name: {type: string, const: coa_configuration}
+            accounts_payable: {type: [integer, "null"], description: "Posting account - Liability.", example: 20}
+            accounts_receivable: {type: [integer, "null"], description: "Posting account - Assets.", example: 11}
+            cheque_in_hand: {type: [integer, "null"], description: "Posting account - Assets.", example: 12}
+            work_in_progress: {type: [integer, "null"], description: "Posting account - Assets.", example: 13}
+            adjustment_account: {type: [integer, "null"], description: "Posting account - Income or Expense.", example: 42}
+            inventory_stock: {type: [integer, "null"], description: "Posting account - Assets.", example: 9}
+            sales: {type: [integer, "null"], description: "Posting account - Income.", example: 33}
+            cost_of_goods: {type: [integer, "null"], description: "Posting account - Income or Expense.", example: 36}
+            bad_debts_reserve_fund: {type: [integer, "null"], description: "Posting account - Liability.", example: 25}
+            wip_adjusted_expense: {type: [integer, "null"], description: "Posting account - Income or Expense.", example: 37}
+            loan_stock: {type: [integer, "null"], description: "Posting account - Assets.", example: 10}
+            default_cash_in_hand: {type: [integer, "null"], description: "Posting account - Assets.", example: 4}
+            vat_and_sd_payable: {type: [integer, "null"], description: "Posting account - Liability.", example: 22}
+            vat_and_sd_expense: {type: [integer, "null"], description: "Posting account - Expense.", example: 58}
+            assets: {type: [integer, "null"], description: "Account group - Assets.", example: 1}
+            liability: {type: [integer, "null"], description: "Account group - Liability.", example: 18}
+            owners_equity: {type: [integer, "null"], description: "Account group - Owner's Equity.", example: 26}
+            sales_revenue: {type: [integer, "null"], description: "Account group - Income.", example: 32}
+            income: {type: [integer, "null"], description: "Account group - Income.", example: 31}
+            expense: {type: [integer, "null"], description: "Account group - Expense.", example: 39}
+            cheque_clearance_accounts: {type: [array, "null"], description: "Posting accounts - Assets, no duplicates. `null` or `[]` clears the list.", items: {type: integer}, example: [4, 7, 8]}
+        - title: manufacturing
+          type: object
+          required: [form_name]
+          properties:
+            form_name: {type: string, const: manufacturing}
+            bom_prefix: {type: [string, "null"], maxLength: 25, example: BOMID}
+            wip_prefix: {type: [string, "null"], maxLength: 25, example: WIPID}
 
     PurchasesRequisitionRow:
       type: object
@@ -38217,6 +38744,20 @@ components:
           type: boolean
           description: View permission.
           example: true
+        can_change_status:
+          type: boolean
+          description: "`status_options` is not empty."
+          example: false
+        status_options:
+          type: array
+          description: >-
+            Statuses this MRR can be changed to with `PATCH /purchases-mrrs/{id}/status/{status}`: the allowed
+            changes (Pending → Approved | Inactive, Inactive → Pending) the user has the permission for
+            (Approved needs approve, the others change-status). Empty for an Approved or Cancel MRR.
+          items:
+            type: string
+            enum: [Approved, Pending, Inactive]
+          example: []
 
     PurchasesMrrInput:
       type: object
@@ -38430,6 +38971,20 @@ components:
                 documents_url:
                   type: string
                   description: Relative URL of `documents` (`imageUrl()`); empty when there is none.
+                can_change_status:
+                  type: boolean
+                  description: "`status_options` is not empty."
+                  example: false
+                status_options:
+                  type: array
+                  description: >-
+                    Statuses this MRR can be changed to with `PATCH /purchases-mrrs/{id}/status/{status}`: the allowed
+                    changes (Pending → Approved | Inactive, Inactive → Pending) the user has the permission for
+                    (Approved needs approve, the others change-status). Empty for an Approved or Cancel MRR.
+                  items:
+                    type: string
+                    enum: [Approved, Pending, Inactive]
+                  example: []
         active_columns:
           type: array
           description: MRR details form columns; the page shows Batch No, Pack Size and Pack No. only when listed.
@@ -42348,7 +42903,7 @@ components:
                     - You cannot set your own account to Inactive.
 
     GeneralSetupNotFound:
-      description: The logged-in user's company has no general setup, or the section is unknown.
+      description: There is no general setup.
       content:
         application/json:
           schema:
