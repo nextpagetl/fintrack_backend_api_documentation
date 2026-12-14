@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: FinTrack360 Backend API
-  version: 1.34.0
+  version: 1.36.0
   description: |
     FinTrack360 Backend REST API Documentation.
 
@@ -235,6 +235,8 @@ tags:
     description: Lent goods coming back from the customer (Loan Transaction → Loan Return)
   - name: Return Reports
     description: Return and loan-return reports (All Reports)
+  - name: Loan Reports
+    description: Loan reports (All Reports → Inventory)
 
 paths:
   /csrf-token:
@@ -4099,7 +4101,8 @@ paths:
       summary: Create division
       description: |
         Creates a division (API version of the web form `admin/division-create`). The
-        validation rules are the same as the web form, read from the division form settings, plus:
+        validation rules are written in the API (the same rules the old division form settings had,
+        which were read from the dropped `navigations` / `company_resources` tables, issue #151), plus:
 
         - `name` must be unique (not case-sensitive). Soft-deleted divisions are not counted.
         - `bn_name` may be at most 100 characters and `url` at most 255.
@@ -4548,7 +4551,8 @@ paths:
       summary: Create district
       description: |
         Creates a district (API version of the web form `admin/district-create`). The
-        validation rules are the same as the web form, read from the district form settings, plus:
+        validation rules are written in the API (the same rules the old district form settings had,
+        which were read from the dropped `navigations` / `company_resources` tables, issue #151), plus:
 
         - `division_id` must be an existing (not soft-deleted) division.
         - `name` must be unique across all districts, whatever the division (not
@@ -5028,7 +5032,8 @@ paths:
       summary: Create upazila
       description: |
         Creates an upazila (API version of the web form `admin/upazila-create`). The validation
-        rules are the same as the web form, read from the upazila form settings, plus:
+        rules are written in the API (the same rules the old upazila form settings had, which were
+        read from the dropped `navigations` / `company_resources` tables, issue #151), plus:
 
         - `district_id` must be an existing (not soft-deleted) district.
         - `name` must be unique **within the district** (not case-sensitive; soft-deleted upazilas
@@ -5483,7 +5488,8 @@ paths:
       summary: Create union
       description: |
         Creates a union (API version of the web form `admin/union-create`). The validation rules
-        are the same as the web form, read from the union form settings, plus:
+        are written in the API (the same rules the old union form settings had, which were read
+        from the dropped `navigations` / `company_resources` tables, issue #151), plus:
 
         - `upazila_id` must be an existing (not soft-deleted) upazila.
         - `name` must be unique **within the upazila** (not case-sensitive; soft-deleted unions
@@ -20333,8 +20339,9 @@ paths:
       description: |
         Updates a company (API version of the web edit form `admin/settings-company-edit/{id}`).
         Send the full company data as **JSON**: every field below is saved from the body. The
-        validation rules are the same as the web form (company form settings), plus unique email
-        and phone checks and a required status.
+        validation rules are written in the API (the same rules the old company form settings had;
+        issue #151), plus unique email and phone checks and a required status. `name` and `email`
+        are required; `tax_identification_number`, `website` and `address` are optional.
 
         - `email` and `phone` must not be used by another company; the company's own values may be kept.
         - `status` is taken from the body (`Approved`, `Inactive` or `Pending`).
@@ -21872,7 +21879,9 @@ paths:
       summary: Create user
       description: |
         Creates a user (API version of the web form `admin/usermanage-user-create`). The validation
-        rules come from the user form settings (same as the web form), with these checks on top:
+        rules are written in the API (the same rules the old user form settings had: `name` 2–100
+        characters, `email` a unique email, `phone` a unique Bangladeshi number; issue #151), with
+        these checks on top:
 
         - `password` is required (min 6) and must match `password_confirmation`.
         - `role_id` must be an `Active` Spatie role (`GET /roles`). The role is assigned to the user;
@@ -33517,8 +33526,8 @@ paths:
         - Keep `page`, `per_page`, `search`, filters and `sort` / `direction` in the page URL, so reload / back keeps the view.
           Go back to `page=1` whenever the search, a filter or the sort changes.
         - Search box: wait 300–500 ms after the last key press (debounce) before calling, and cancel the previous call
-          (AbortController). The search matches **from the start**: voucher number (`SRID0000012` → `SRID00000123`), a bare
-          number as the full voucher number (`123` → `SRID00000123`) and the party's name (`Rah` → `Rahim Traders`). Text
+          (AbortController). The search matches **from the start**: voucher number (`SRWR0000012` → `SRWR00000123`), a bare
+          number as the full voucher number (`123` → `SRWR00000123`) and the party's name (`Rah` → `Rahim Traders`). Text
           in the middle of a word is not found; say so in the placeholder ("Voucher no. or name…").
         - Amounts are plain numbers: format them in the client (decimals, thousand separator).
         - After a create, edit, approval or delete, call the list again: the new total shows at once.
@@ -33547,7 +33556,7 @@ paths:
           schema:
             type: string
             maxLength: 100
-          example: SRID0000012
+          example: SRWR0000012
         - name: status
           in: query
           schema:
@@ -33601,7 +33610,7 @@ paths:
                   data:
                     - id: 115
                       date: '2026-12-14'
-                      voucher_no: SRID00000001
+                      voucher_no: SRWR00000001
                       customer:
                         id: 1
                         name: Ananta Knit Ltd
@@ -33664,7 +33673,9 @@ paths:
         The products, prices and batches are entered by the user. The server works out the
         amounts (base = quantity × unit price; SD and VAT on the base when VAT & SD is on; grand total = Σ line total −
         discount; commission and cost of goods for the report). `Pending`, or posted at once with automatic approval
-        (customer credit, journal, the goods into the store; for `Cash` the refund).
+        (customer credit, journal, the goods into the store; for `Cash` the refund). The voucher number uses its own
+        prefix, general setup `sales_return_without_ref_prefix` (default `SRWR`, e.g. `SRWR00000001`), so it never repeats
+        a sale return's `SRID` number. Returns saved before keep their numbers.
 
         Required permission: `module:return.menu:sales-return-without-reference.permission:create`
 
@@ -33752,7 +33763,7 @@ paths:
                 data:
                   id: 111
                   date: '2026-12-14'
-                  voucher_no: SRID00000001
+                  voucher_no: SRWR00000001
                   customer:
                     id: 1
                     name: Ananta Knit Ltd
@@ -34431,7 +34442,7 @@ paths:
                 data:
                   id: 113
                   date: '2026-12-14'
-                  voucher_no: SRID00000001
+                  voucher_no: SRWR00000001
                   customer:
                     id: 1
                     name: Ananta Knit Ltd
@@ -34618,7 +34629,7 @@ paths:
                 data:
                   id: 111
                   date: '2026-12-14'
-                  voucher_no: SRID00000001
+                  voucher_no: SRWR00000001
                   customer:
                     id: 1
                     name: Ananta Knit Ltd
@@ -34847,7 +34858,7 @@ paths:
                 data:
                   id: 112
                   date: '2026-12-14'
-                  voucher_no: SRID00000001
+                  voucher_no: SRWR00000001
                   customer:
                     id: 1
                     name: Ananta Knit Ltd
@@ -35811,9 +35822,12 @@ paths:
       operationId: approvePurchaseReturn
       description: |
         Only a `Pending` return. `Approved` first checks every store still has the goods (`422`
-        `errors.record` otherwise), then posts (supplier credit, journal Dr Accounts Payable / Cr Inventory Stock, with VAT
-        & SD Dr VAT & SD Expense / Cr VAT & SD Payable, for `Cash` Dr Cash in Hand / Cr Accounts Payable, goods out of the
-        stores). `Cancel` gives the purchase lines their quantities back.
+        `errors.record` otherwise), then posts (supplier credit, journal Dr Accounts Payable (grand total) + Dr the
+        deduction account (deduction, memo "Purchase Return Deduction") / Cr Inventory Stock (grand total + deduction, the
+        full value of the goods), with VAT & SD Dr VAT & SD Expense / Cr VAT & SD Payable, for `Cash` Dr Cash in Hand / Cr
+        Accounts Payable, goods out of the stores). Example: goods 1000, deduction 10% → Dr Accounts Payable 900, Dr
+        deduction 100 / Cr Inventory Stock 1000. The deduction account is general setup `purchases_return_deduction_account`
+        (starts as `expense`); with neither set, approval is `422` `errors.record`. `Cancel` gives the purchase lines their quantities back.
 
         Required permission: `module:return.menu:purchases-return.permission:approve`
         **Frontend: errors**
@@ -39205,6 +39219,746 @@ paths:
                 message: Validation Failed.
                 errors:
                   to_date: [The to date field is required.]
+  /reports/inventory/loan-only-ledger:
+    get:
+      tags: [Loan Reports]
+      summary: Loan Only Ledger
+      operationId: loanOnlyLedger
+      description: |
+        Loans: one row per lent stock line (form 12, stock type `lout`), ordered by date, branch, store, product.
+        Only the user's company and branches; a user without *all employees* sees only the customers of their own
+        sales reps.
+
+        **Period** (required): `from_date` + `to_date`, or `fiscal_year_id`, as in the return reports. A period that
+        starts before the company opening date starts at the opening date.
+
+        **Pages:** `page` (default 1) and `per_page` (1–2000, default 500). `totals` = the sums of the whole period
+        (the footer); `before` = the sums of the earlier pages (a running total starts from it).
+
+        **Speed** (5 lakh loan lines in the database): a month about 0.1 s a page; a year 0.4–1.2 s; seven years at
+        once 3–4.5 s; one customer over seven years under 0.15 s. Open the page with a short period.
+
+        Required permission: `module:inventory-report.menu:loan-only-ledger.permission:view`
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: from_date
+          in: query
+          schema:
+            type: string
+            format: date
+          example: '2026-12-01'
+          description: Required unless `fiscal_year_id` is sent. Before the company opening date starts at the opening date.
+        - name: to_date
+          in: query
+          schema:
+            type: string
+            format: date
+          example: '2026-12-31'
+          description: Required unless `fiscal_year_id` is sent. On or after `from_date`.
+        - name: fiscal_year_id
+          in: query
+          schema:
+            type: integer
+          description: The period is this fiscal year (`from_date` / `to_date` are then ignored). Unknown = `422`.
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: per_page
+          in: query
+          description: 1–2000 (more gives `422`).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2000
+            default: 500
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+        - name: store_id
+          in: query
+          schema:
+            type: integer
+        - name: product_id
+          in: query
+          schema:
+            type: integer
+        - name: category_id
+          in: query
+          schema:
+            type: integer
+        - name: brand_id
+          in: query
+          schema:
+            type: integer
+        - name: customer_id
+          in: query
+          schema:
+            type: integer
+        - name: supervisor_id
+          in: query
+          schema:
+            type: integer
+          description: Customers of the sales reps under this supervisor.
+        - name: sr_id
+          in: query
+          schema:
+            type: integer
+          description: Customers of this sales rep.
+      responses:
+        '200':
+          description: One page of the report
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          rows:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                date:
+                                  type: string
+                                  format: date
+                                voucher_no:
+                                  type: string
+                                voucher_form:
+                                  type: string
+                                  enum: [loan]
+                                voucher_id:
+                                  type: integer
+                                  description: The loan's id (`loan`) or the loan return's id (`loan_return`).
+                                party_name:
+                                  type: [string, 'null']
+                                sr_name:
+                                  type: [string, 'null']
+                                product_name:
+                                  type: string
+                                batch_no:
+                                  type: [string, 'null']
+                                branch_name:
+                                  type: string
+                                store_name:
+                                  type: string
+                                quantity:
+                                  type: number
+                                unit_price:
+                                  type: number
+                                amount:
+                                  type: number
+                          meta:
+                            type: object
+                            properties:
+                              current_page: {type: integer}
+                              last_page: {type: integer}
+                              per_page: {type: integer}
+                              total: {type: integer}
+                              from: {type: [integer, 'null']}
+                              to: {type: [integer, 'null']}
+                          totals:
+                            type: object
+                            properties:
+                              quantity: {type: number}
+                              amount: {type: number}
+                          before:
+                            type: object
+                            properties:
+                              quantity: {type: number}
+                              amount: {type: number}
+                          period:
+                            type: object
+                            properties:
+                              from_date: {type: string, format: date}
+                              to_date: {type: string, format: date}
+              example:
+                code: 200
+                success: true
+                message: Report
+                data:
+                  rows:
+                    - {date: '2026-12-14', voucher_no: SLID00000012, voucher_form: loan, voucher_id: 12, party_name: Rahim Traders, sr_name: Karim, product_name: Rice 25kg, batch_no: B-01, branch_name: Head office, store_name: Main store, quantity: 3, unit_price: 50, amount: 150}
+                  meta: {current_page: 1, last_page: 1, per_page: 500, total: 1, from: 1, to: 1}
+                  totals: {quantity: 3, amount: 150}
+                  before: {quantity: 0, amount: 0}
+                  period: {from_date: '2026-12-14', to_date: '2026-12-14'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: Missing or wrong dates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                success: false
+                message: Validation Failed.
+                errors:
+                  to_date: [The to date field is required.]
+  /reports/inventory/loan-ledger-details:
+    get:
+      tags: [Loan Reports]
+      summary: Loan Ledger Details
+      operationId: loanLedgerDetails
+      description: |
+        Loans and loan returns together, in date order. **Loan return lines are negative** (`quantity` and `amount`),
+        so the running total of `amount` is what the customers still hold; `totals` and `before` are signed the same
+        way.
+        Only the user's company and branches; a user without *all employees* sees only the customers of their own
+        sales reps.
+
+        **Period** (required): `from_date` + `to_date`, or `fiscal_year_id`, as in the return reports. A period that
+        starts before the company opening date starts at the opening date.
+
+        **Pages:** `page` (default 1) and `per_page` (1–2000, default 500). `totals` = the sums of the whole period
+        (the footer); `before` = the sums of the earlier pages (a running total starts from it).
+
+        **Speed** (5 lakh loan lines in the database): a month about 0.1 s a page; a year 0.4–1.2 s; seven years at
+        once 3–4.5 s; one customer over seven years under 0.15 s. Open the page with a short period.
+
+        Required permission: `module:inventory-report.menu:loan-ledger-details.permission:view`
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: from_date
+          in: query
+          schema:
+            type: string
+            format: date
+          example: '2026-12-01'
+          description: Required unless `fiscal_year_id` is sent. Before the company opening date starts at the opening date.
+        - name: to_date
+          in: query
+          schema:
+            type: string
+            format: date
+          example: '2026-12-31'
+          description: Required unless `fiscal_year_id` is sent. On or after `from_date`.
+        - name: fiscal_year_id
+          in: query
+          schema:
+            type: integer
+          description: The period is this fiscal year (`from_date` / `to_date` are then ignored). Unknown = `422`.
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: per_page
+          in: query
+          description: 1–2000 (more gives `422`).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2000
+            default: 500
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+        - name: store_id
+          in: query
+          schema:
+            type: integer
+        - name: product_id
+          in: query
+          schema:
+            type: integer
+        - name: category_id
+          in: query
+          schema:
+            type: integer
+        - name: brand_id
+          in: query
+          schema:
+            type: integer
+        - name: customer_id
+          in: query
+          schema:
+            type: integer
+        - name: supervisor_id
+          in: query
+          schema:
+            type: integer
+          description: Customers of the sales reps under this supervisor.
+        - name: sr_id
+          in: query
+          schema:
+            type: integer
+          description: Customers of this sales rep.
+      responses:
+        '200':
+          description: One page of the report
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          rows:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                date:
+                                  type: string
+                                  format: date
+                                voucher_no:
+                                  type: string
+                                voucher_form:
+                                  type: string
+                                  enum: [loan, loan_return]
+                                voucher_id:
+                                  type: integer
+                                  description: The loan's id (`loan`) or the loan return's id (`loan_return`).
+                                party_name:
+                                  type: [string, 'null']
+                                sr_name:
+                                  type: [string, 'null']
+                                product_name:
+                                  type: string
+                                batch_no:
+                                  type: [string, 'null']
+                                branch_name:
+                                  type: string
+                                store_name:
+                                  type: string
+                                quantity:
+                                  type: number
+                                unit_price:
+                                  type: number
+                                amount:
+                                  type: number
+                          meta:
+                            type: object
+                            properties:
+                              current_page: {type: integer}
+                              last_page: {type: integer}
+                              per_page: {type: integer}
+                              total: {type: integer}
+                              from: {type: [integer, 'null']}
+                              to: {type: [integer, 'null']}
+                          totals:
+                            type: object
+                            properties:
+                              quantity: {type: number}
+                              amount: {type: number}
+                          before:
+                            type: object
+                            properties:
+                              quantity: {type: number}
+                              amount: {type: number}
+                          period:
+                            type: object
+                            properties:
+                              from_date: {type: string, format: date}
+                              to_date: {type: string, format: date}
+              example:
+                code: 200
+                success: true
+                message: Report
+                data:
+                  rows:
+                    - {date: '2026-12-14', voucher_no: SLID00000012, voucher_form: loan, voucher_id: 12, party_name: Rahim Traders, sr_name: Karim, product_name: Rice 25kg, batch_no: B-01, branch_name: Head office, store_name: Main store, quantity: 3, unit_price: 50, amount: 150}
+                    - {date: '2026-12-14', voucher_no: SLRID00000004, voucher_form: loan_return, voucher_id: 4, party_name: Rahim Traders, sr_name: Karim, product_name: Rice 25kg, batch_no: B-01, branch_name: Head office, store_name: Main store, quantity: -2, unit_price: 50, amount: -100}
+                  meta: {current_page: 1, last_page: 1, per_page: 500, total: 2, from: 1, to: 2}
+                  totals: {quantity: 1, amount: 50}
+                  before: {quantity: 0, amount: 0}
+                  period: {from_date: '2026-12-14', to_date: '2026-12-14'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: Missing or wrong dates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                success: false
+                message: Validation Failed.
+                errors:
+                  to_date: [The to date field is required.]
+  /reports/inventory/loan-report-by-customer:
+    get:
+      tags: [Loan Reports]
+      summary: Loan Report by Customer
+      operationId: loanReportByCustomer
+      description: |
+        Lent goods summed per customer (ordered by name), each with its products under `products` (ordered by
+        name). The pages count customers (`meta.total` = number of customers). Average unit price =
+        `total_price / total_quantity` (worked out by the frontend). Loan returns are not subtracted (as the legacy
+        report).
+        Only the user's company and branches; a user without *all employees* sees only the customers of their own
+        sales reps.
+
+        **Period** (required): `from_date` + `to_date`, or `fiscal_year_id`, as in the return reports. A period that
+        starts before the company opening date starts at the opening date.
+
+        **Pages:** `page` (default 1) and `per_page` (1–2000, default 500). `totals` = the sums of the whole period
+        (the footer); `before` = the sums of the earlier pages (a running total starts from it).
+
+        **Speed** (5 lakh loan lines in the database): a month about 0.1 s a page; a year 0.4–1.2 s; seven years at
+        once 3–4.5 s; one customer over seven years under 0.15 s. Open the page with a short period.
+
+        Required permission: `module:inventory-report.menu:loan-report-by-customer.permission:view`
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: from_date
+          in: query
+          schema:
+            type: string
+            format: date
+          example: '2026-12-01'
+          description: Required unless `fiscal_year_id` is sent. Before the company opening date starts at the opening date.
+        - name: to_date
+          in: query
+          schema:
+            type: string
+            format: date
+          example: '2026-12-31'
+          description: Required unless `fiscal_year_id` is sent. On or after `from_date`.
+        - name: fiscal_year_id
+          in: query
+          schema:
+            type: integer
+          description: The period is this fiscal year (`from_date` / `to_date` are then ignored). Unknown = `422`.
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: per_page
+          in: query
+          description: 1–2000 (more gives `422`).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2000
+            default: 500
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+        - name: store_id
+          in: query
+          schema:
+            type: integer
+        - name: product_id
+          in: query
+          schema:
+            type: integer
+        - name: category_id
+          in: query
+          schema:
+            type: integer
+        - name: brand_id
+          in: query
+          schema:
+            type: integer
+        - name: customer_id
+          in: query
+          schema:
+            type: integer
+        - name: supervisor_id
+          in: query
+          schema:
+            type: integer
+          description: Customers of the sales reps under this supervisor.
+        - name: sr_id
+          in: query
+          schema:
+            type: integer
+          description: Customers of this sales rep.
+      responses:
+        '200':
+          description: One page of the report
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          rows:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                customer_id: {type: integer}
+                                customer_name: {type: string}
+                                sr_name: {type: [string, 'null']}
+                                total_quantity: {type: number}
+                                total_price: {type: number}
+                                products:
+                                  type: array
+                                  items:
+                                    type: object
+                                    properties:
+                                      product_id: {type: integer}
+                                      product_name: {type: string}
+                                      total_quantity: {type: number}
+                                      total_price: {type: number}
+                          meta:
+                            type: object
+                            properties:
+                              current_page: {type: integer}
+                              last_page: {type: integer}
+                              per_page: {type: integer}
+                              total: {type: integer}
+                              from: {type: [integer, 'null']}
+                              to: {type: [integer, 'null']}
+                          totals:
+                            type: object
+                            properties:
+                              total_quantity: {type: number}
+                              total_price: {type: number}
+                          before:
+                            type: object
+                            properties:
+                              total_quantity: {type: number}
+                              total_price: {type: number}
+                          period:
+                            type: object
+                            properties:
+                              from_date: {type: string, format: date}
+                              to_date: {type: string, format: date}
+              example:
+                code: 200
+                success: true
+                message: Report
+                data:
+                  rows:
+                    - customer_id: 3
+                      customer_name: Rahim Traders
+                      sr_name: Karim
+                      total_quantity: 5
+                      total_price: 250
+                      products:
+                        - {product_id: 7, product_name: Rice 25kg, total_quantity: 5, total_price: 250}
+                  meta: {current_page: 1, last_page: 1, per_page: 500, total: 1, from: 1, to: 1}
+                  totals: {total_quantity: 5, total_price: 250}
+                  before: {total_quantity: 0, total_price: 0}
+                  period: {from_date: '2026-12-14', to_date: '2026-12-14'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: Missing or wrong dates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                success: false
+                message: Validation Failed.
+                errors:
+                  to_date: [The to date field is required.]
+  /reports/inventory/loan-report-by-product:
+    get:
+      tags: [Loan Reports]
+      summary: Loan Report by Product
+      operationId: loanReportByProduct
+      description: |
+        Lent goods summed per product (ordered by name), each with its customers under `customers` (ordered by
+        name). The pages count products. Loan returns are not subtracted (as the legacy report).
+        Only the user's company and branches; a user without *all employees* sees only the customers of their own
+        sales reps.
+
+        **Period** (required): `from_date` + `to_date`, or `fiscal_year_id`, as in the return reports. A period that
+        starts before the company opening date starts at the opening date.
+
+        **Pages:** `page` (default 1) and `per_page` (1–2000, default 500). `totals` = the sums of the whole period
+        (the footer); `before` = the sums of the earlier pages (a running total starts from it).
+
+        **Speed** (5 lakh loan lines in the database): a month about 0.1 s a page; a year 0.4–1.2 s; seven years at
+        once 3–4.5 s; one customer over seven years under 0.15 s. Open the page with a short period.
+
+        Required permission: `module:inventory-report.menu:loan-report-by-product.permission:view`
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: from_date
+          in: query
+          schema:
+            type: string
+            format: date
+          example: '2026-12-01'
+          description: Required unless `fiscal_year_id` is sent. Before the company opening date starts at the opening date.
+        - name: to_date
+          in: query
+          schema:
+            type: string
+            format: date
+          example: '2026-12-31'
+          description: Required unless `fiscal_year_id` is sent. On or after `from_date`.
+        - name: fiscal_year_id
+          in: query
+          schema:
+            type: integer
+          description: The period is this fiscal year (`from_date` / `to_date` are then ignored). Unknown = `422`.
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: per_page
+          in: query
+          description: 1–2000 (more gives `422`).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2000
+            default: 500
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+        - name: store_id
+          in: query
+          schema:
+            type: integer
+        - name: product_id
+          in: query
+          schema:
+            type: integer
+        - name: category_id
+          in: query
+          schema:
+            type: integer
+        - name: brand_id
+          in: query
+          schema:
+            type: integer
+        - name: customer_id
+          in: query
+          schema:
+            type: integer
+        - name: supervisor_id
+          in: query
+          schema:
+            type: integer
+          description: Customers of the sales reps under this supervisor.
+        - name: sr_id
+          in: query
+          schema:
+            type: integer
+          description: Customers of this sales rep.
+      responses:
+        '200':
+          description: One page of the report
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          rows:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                product_id: {type: integer}
+                                product_name: {type: string}
+                                total_quantity: {type: number}
+                                total_price: {type: number}
+                                customers:
+                                  type: array
+                                  items:
+                                    type: object
+                                    properties:
+                                      customer_id: {type: integer}
+                                      customer_name: {type: string}
+                                      sr_name: {type: [string, 'null']}
+                                      total_quantity: {type: number}
+                                      total_price: {type: number}
+                          meta:
+                            type: object
+                            properties:
+                              current_page: {type: integer}
+                              last_page: {type: integer}
+                              per_page: {type: integer}
+                              total: {type: integer}
+                              from: {type: [integer, 'null']}
+                              to: {type: [integer, 'null']}
+                          totals:
+                            type: object
+                            properties:
+                              total_quantity: {type: number}
+                              total_price: {type: number}
+                          before:
+                            type: object
+                            properties:
+                              total_quantity: {type: number}
+                              total_price: {type: number}
+                          period:
+                            type: object
+                            properties:
+                              from_date: {type: string, format: date}
+                              to_date: {type: string, format: date}
+              example:
+                code: 200
+                success: true
+                message: Report
+                data:
+                  rows:
+                    - product_id: 7
+                      product_name: Rice 25kg
+                      total_quantity: 5
+                      total_price: 250
+                      customers:
+                        - {customer_id: 3, customer_name: Rahim Traders, sr_name: Karim, total_quantity: 5, total_price: 250}
+                  meta: {current_page: 1, last_page: 1, per_page: 500, total: 1, from: 1, to: 1}
+                  totals: {total_quantity: 5, total_price: 250}
+                  before: {total_quantity: 0, total_price: 0}
+                  period: {from_date: '2026-12-14', to_date: '2026-12-14'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: Missing or wrong dates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                success: false
+                message: Validation Failed.
+                errors:
+                  to_date: [The to date field is required.]
 
 components:
   securitySchemes:
@@ -40238,8 +40992,8 @@ components:
     DivisionRequest:
       type: object
       description: |
-        Body for create. Rules come from the division form settings (same as the web form), plus
-        a unique name. `status` is not taken from the body; the division is always saved as `Approved`.
+        Body for create. Rules are written in the API (the same as the old division form settings),
+        plus a unique name. `status` is not taken from the body; the division is always saved as `Approved`.
       required:
         - name
       properties:
@@ -40313,8 +41067,8 @@ components:
     DistrictRequest:
       type: object
       description: |
-        Body for create. Rules come from the district form settings (same as the web form), plus
-        an existing division and a unique name. `status` is not taken from the body; the district
+        Body for create. Rules are written in the API (the same as the old district form settings),
+        plus an existing division and a unique name. `status` is not taken from the body; the district
         is always saved as `Approved`.
       required:
         - division_id
@@ -40394,8 +41148,8 @@ components:
     UpazilaRequest:
       type: object
       description: |
-        Upazila fields. Rules come from the upazila form settings (same as the web form), plus an
-        existing district and a name unique within the district. `district_id` and `name` are
+        Upazila fields. Rules are written in the API (the same as the old upazila form settings),
+        plus an existing district and a name unique within the district. `district_id` and `name` are
         required on create; on update every field is optional (see the endpoint).
       properties:
         district_id:
@@ -40471,8 +41225,8 @@ components:
     UnionRequest:
       type: object
       description: |
-        Union fields. Rules come from the union form settings (same as the web form), plus an
-        existing upazila and a name unique within the upazila. `upazila_id` and `name` are
+        Union fields. Rules are written in the API (the same as the old union form settings), plus
+        an existing upazila and a name unique within the upazila. `upazila_id` and `name` are
         required on create; on update every field is optional (see the endpoint).
       properties:
         upazila_id:
@@ -42803,14 +43557,13 @@ components:
     CompanyUpdateRequest:
       type: object
       description: |
-        Body for `PUT /companies/{id}` (JSON). Rules come from the company form settings (same as
-        the web form), with these checks on top. Files are not accepted; images are sent as paths
+        Body for `PUT /companies/{id}` (JSON). Rules are written in the API (the same as the old
+        company form settings, issue #151), with these checks on top. Files are not accepted; images are sent as paths
         from `POST /companies/images`.
       required:
         - name
         - email
         - phone
-        - tax_identification_number
         - status
       properties:
         name:
@@ -42830,7 +43583,8 @@ components:
             be used by another company.
           example: "01700000001"
         tax_identification_number:
-          type: string
+          type: [string, "null"]
+          description: Optional (the company form settings have it as `nullable`).
           example: "123456789"
         website:
           type: [string, "null"]
@@ -43263,6 +44017,7 @@ components:
             purchases_order_prefix: {type: [string, "null"], maxLength: 25, example: POID}
             purchases_prefix: {type: [string, "null"], maxLength: 25, example: PUID}
             purchases_payment_prefix: {type: [string, "null"], maxLength: 25, example: PAID}
+            purchases_return_prefix: {type: [string, "null"], maxLength: 20, description: "Voucher prefix of purchase returns (return API).", example: PRID}
             purchases_pending_cheque_prefix: {type: [string, "null"], maxLength: 25, example: PEID}
             inventory_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
             purchases_return_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
@@ -43281,6 +44036,7 @@ components:
             sales_payment_prefix: {type: [string, "null"], maxLength: 25, example: SAIP}
             sales_pending_cheque_prefix: {type: [string, "null"], maxLength: 25, example: SEID}
             sales_return_prefix: {type: [string, "null"], maxLength: 25, example: SRID}
+            sales_return_without_ref_prefix: {type: [string, "null"], maxLength: 20, description: "Voucher prefix of sales returns without reference (return API).", example: SRWR}
             sales_loan_prefix: {type: [string, "null"], maxLength: 25, example: SLID}
             delivery_challans_prefix: {type: [string, "null"], maxLength: 25, example: DCID}
             sales_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
@@ -43361,6 +44117,8 @@ components:
             income:
               $ref: "#/components/schemas/GeneralSetupAccount"
             expense:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            purchases_return_deduction_account:
               $ref: "#/components/schemas/GeneralSetupAccount"
             cheque_clearance_accounts:
               type: array
@@ -43491,6 +44249,7 @@ components:
             purchases_order_prefix: {type: [string, "null"], maxLength: 25, example: POID}
             purchases_prefix: {type: [string, "null"], maxLength: 25, example: PUID}
             purchases_payment_prefix: {type: [string, "null"], maxLength: 25, example: PAID}
+            purchases_return_prefix: {type: [string, "null"], maxLength: 20, description: "Voucher prefix of purchase returns (return API).", example: PRID}
             purchases_pending_cheque_prefix: {type: [string, "null"], maxLength: 25, example: PEID}
             inventory_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
             purchases_return_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
@@ -43511,6 +44270,7 @@ components:
             sales_payment_prefix: {type: [string, "null"], maxLength: 25, example: SAIP}
             sales_pending_cheque_prefix: {type: [string, "null"], maxLength: 25, example: SEID}
             sales_return_prefix: {type: [string, "null"], maxLength: 25, example: SRID}
+            sales_return_without_ref_prefix: {type: [string, "null"], maxLength: 20, description: "Voucher prefix of sales returns without reference (return API).", example: SRWR}
             sales_loan_prefix: {type: [string, "null"], maxLength: 25, example: SLID}
             delivery_challans_prefix: {type: [string, "null"], maxLength: 25, example: DCID}
             sales_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
@@ -43580,6 +44340,7 @@ components:
             sales_revenue: {type: [integer, "null"], description: "Account group - Income.", example: 32}
             income: {type: [integer, "null"], description: "Account group - Income.", example: 31}
             expense: {type: [integer, "null"], description: "Account group - Expense.", example: 39}
+            purchases_return_deduction_account: {type: [integer, "null"], description: "Posting account - debited with the deduction a supplier keeps on a purchase return (starts as `expense`).", example: 39}
             cheque_clearance_accounts: {type: [array, "null"], description: "Posting accounts - Assets, no duplicates. `null` or `[]` clears the list.", items: {type: integer}, example: [4, 7, 8]}
         - title: manufacturing
           type: object
