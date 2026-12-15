@@ -175,6 +175,8 @@ tags:
     description: Receive vouchers (Accounts Transaction → Receive Voucher)
   - name: Journal Vouchers
     description: Journal vouchers (Accounts Transaction → Journal Voucher)
+  - name: Contra Vouchers
+    description: Contra vouchers (Accounts Transaction → Contra Voucher)
   - name: Products
     description: Product management and product images (Product Manage → Product)
   - name: Customer Openings
@@ -930,6 +932,7 @@ paths:
         | `accounts-transaction` | `payment-voucher` | `GET /payment-vouchers` | `id` (SL), `status` (Status), `date` (Date), `voucher_no` (Voucher No.), `voucher_type` (Payment For), `account_type` (Account Type), `customer` (Customer), `supplier` (Supplier), `branch` (Branch), `amount` (Amount), `note` (Note) |
         | `accounts-transaction` | `receive-voucher` | `GET /receive-vouchers` | `id` (Serial), `date` (Date), `voucher_no` (Voucher No.), `voucher_type` (Payment Type), `account_type` (Type), `branch` (Branch), `supplier` (Supplier), `customer` (Customer), `amount` (Amount), `note` (Note), `status` (Status) |
         | `accounts-transaction` | `journal-voucher` | `GET /journal-vouchers` | `id` (Serial), `date` (Date), `voucher_no` (Voucher No.), `account_type` (Type), `branch` (Branch), `debit` (Debit), `credit` (Credit), `supplier` (Supplier), `customer` (Customer), `note` (Note), `status` (Status) |
+        | `accounts-transaction` | `contra-voucher` | `GET /contra-vouchers` | `id` (Serial), `date` (Date), `voucher_no` (Voucher No.), `account_type` (Type), `branch` (Branch), `debit` (Debit), `credit` (Credit), `note` (Note), `status` (Status) |
         | `accounts-setup` | `account` | `GET /chart-of-accounts` | `id` (SL), `account_code` (Account Code), `name` (Name), `account_type` (Account Type), `group` (Account Group), `parent` (Parent Account), `is_posted` (Posted), `status` (Status) |
         | `accounts-setup` | `pay-head-config` | `GET /pay-head-configs` | `id` (SL), `name` (Name), `note` (Note), `is_default` (Default), `status` (Status) |
         | `accounts-setup` | `debit-note-reason` | `GET /debit-note-reasons` | `id` (SL), `name` (Name), `status` (Status) |
@@ -952,6 +955,10 @@ paths:
         | `sales-transaction` | `receive-sales-payment` | `GET /sales-payments` | `id` (Serial), `status` (Payment Status), `date` (Payment Date), `voucher_no` (Voucher No.), `customer` (Customer), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `branch` (Branch), `credit` (Total Payment) |
 
         Any other `module` + `menu` returns `422`.
+
+        **Formula safety:** a text starting with `=` (e.g. a note `=1+1`) is written as text in Excel, not as a
+        formula. In CSV a text a spreadsheet would read as a formula (starts with `=`, `+`, `-` or `@`) gets a
+        leading `'`; numbers, amounts and phone numbers are not changed.
 
         **Menu `product`:** the list's filters `product_category_id`, `product_brand_id`,
         `product_unit_id`, `product_type_id` and `status` can be sent too. A PDF of many products
@@ -1036,6 +1043,12 @@ paths:
         `branch_id`, `account_type_id`, `supplier_id`, `customer_id`, `status`, `from_date` and `to_date`
         can be sent too. `account_type`, `branch`, `supplier` and `customer` are exported as the names;
         `debit` and `credit` are the voucher's totals, formatted like the list.
+
+        **Menu `contra-voucher`:** one row per voucher, the same rows as the list (the company's vouchers,
+        dated on or after the opening date, the user's branch access branches). The list's filters
+        `branch_id`, `account_type_id`, `supplier_id`, `customer_id`, `status`, `from_date` and `to_date`
+        can be sent too. `account_type` and `branch` are exported as the names; `debit` and `credit` are
+        the voucher's totals, formatted like the list.
 
         **Menu `inventory-adjustment`:** one row per adjustment, the same rows as the list. The list's
         filters `branch_id`, `store_id`, `reason` (reason ID), `adjustment_type`, `status`,
@@ -1166,7 +1179,8 @@ paths:
             `purchases-requisitions-2026-12-05.xlsx`, `purchases-2026-12-06.xlsx`,
             `purchases-mrr-2026-12-06.xlsx`, `purchases-payment-2026-12-06.xlsx`,
             `inventory-adjustment-2026-12-06.xlsx`, `payment-vouchers-2026-12-12.xlsx`,
-            `receive-vouchers-2026-12-13.xlsx`, `journal-vouchers-2026-12-13.xlsx` or
+            `receive-vouchers-2026-12-13.xlsx`, `journal-vouchers-2026-12-13.xlsx`,
+            `contra-vouchers-2026-12-14.xlsx` or
             `fiscal-years-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
@@ -17709,6 +17723,944 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  /contra-vouchers:
+    get:
+      tags:
+        - Contra Vouchers
+      summary: List contra vouchers
+      description: |
+        Paginated list of contra vouchers (API version of the web list
+        `admin/account-transaction-contralVoucher-list`). Same rows as the web list: the company's vouchers,
+        dated on or after the **opening date**, limited to the branches the user's roles have branch
+        access for (superadmin sees every branch).
+
+        - `debit` / `credit`: the voucher's totals, formatted like the web list.
+        - `account_type`, `branch`, `supplier` and `customer` are `{id, name}` or `null`.
+        - `can_edit` / `can_delete` / `can_change_status` / `status_options` follow the user's permissions
+          **and** the status rules below; `can_show` is the view permission.
+
+        **Status rules (API only; the web has no status checks).** A contra voucher is always saved as
+        `Approved` with its journal, as on the web:
+
+        | Status | Edit | Delete | Change status |
+        |---|---|---|---|
+        | Approved | Allowed | Allowed | Allowed (to Inactive) |
+        | Pending | Allowed (becomes Approved) | Allowed | Allowed (to Approved or Inactive) |
+        | Inactive | Not allowed | Allowed | Allowed (to Approved) |
+        | Cancel | Not allowed | Allowed | Not allowed |
+
+        Required permission: `module:accounts-transaction.menu:contra-voucher.permission:view`
+      operationId: listContraVouchers
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+          example: 1
+        - name: per_page
+          in: query
+          description: 1 to 100. Default 10.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          example: 10
+        - name: search
+          in: query
+          description: Partial match on id, date, voucher no, debit, credit, note, status, account type, customer, supplier or branch name.
+          schema:
+            type: string
+          example: CVID
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: account_type_id
+          in: query
+          schema:
+            type: integer
+          example: 5
+        - name: supplier_id
+          in: query
+          schema:
+            type: integer
+        - name: customer_id
+          in: query
+          schema:
+            type: integer
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [Approved, Pending, Inactive, Cancel]
+          example: Approved
+        - name: from_date
+          in: query
+          schema:
+            type: string
+            format: date
+          example: "2026-01-01"
+        - name: to_date
+          in: query
+          description: On or after `from_date`.
+          schema:
+            type: string
+            format: date
+          example: "2026-12-31"
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [id, date, voucher_no, debit, credit, status, created_at]
+            default: id
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+
+      responses:
+        "200":
+          description: Contra vouchers returned.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/ContraVoucherRow"
+                          pagination:
+                            type: object
+                            properties:
+                              current_page:
+                                type: integer
+                              per_page:
+                                type: integer
+                              total:
+                                type: integer
+                              last_page:
+                                type: integer
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - id: 25
+                      date: "2026-12-14"
+                      voucher_no: CVID00000025
+                      account_type:
+                        id: 5
+                        name: test
+                      branch:
+                        id: 1
+                        name: test
+                      debit: "800.00"
+                      credit: "800.00"
+                      supplier: null
+                      customer: null
+                      note: test
+                      status: Approved
+                      can_edit: true
+                      can_delete: true
+                      can_show: true
+                      can_change_status: true
+                      status_options: [Inactive]
+                  pagination:
+                    current_page: 1
+                    per_page: 10
+                    total: 1
+                    last_page: 1
+        "422":
+          description: A query value is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    post:
+      tags:
+        - Contra Vouchers
+      summary: Create contra voucher
+      description: |
+        Creates a contra voucher (API version of `admin/account-transaction-contralVoucher-create`, saved by
+        `admin/account-transaction-contralVoucher-store`) with the existing `ContraVoucherService::store()`.
+
+        - Voucher no is generated; `debit` / `credit` = sum of `debit[]` / `credit[]`; one ledger row per account.
+        - The voucher is saved **Approved** with its journal (general and general ledger, form 15), as on the web.
+        - **Document (optional):** upload the file with `POST /contra-vouchers/documents` first and send its
+          `path` in `documents`. The file is moved to `public/uploads/contraVoucher/{id}/` with the voucher. A
+          file sent in `documents` is **not** accepted (`422`).
+        - **API checks (as the web page):** accounts are distinct and posted (not group accounts); each row has a
+          debit **or** a credit amount, not both; total debit equals total credit.
+        - **API checks (API only):** at least two rows; amounts have up to 6 decimal places and are, like the totals,
+          at most 99999999999999; `debit_id`, `debit`, `credit` and `memo` are plain lists (indexes 0, 1, 2 ...);
+          `date` on or after the general setup `opening_date`; `branch_id` one of the user's branches.
+        - `201` with the new voucher's details; `500` when saving fails, the document included (everything is
+          rolled back and the uploaded temporary file is kept, so it can be sent again).
+
+        Required permission: `module:accounts-transaction.menu:contra-voucher.permission:create`
+      operationId: createContraVoucher
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContraVoucherInput"
+            example:
+              date: "2026-12-14"
+              branch_id: 1
+              account_type_id: 5
+              miscellaneous: test
+              debit_id: [4, 5]
+              debit: [800, 0]
+              credit: [0, 800]
+              memo: [test, test]
+              note: test
+              documents: public/uploads/contraVoucher/tmp/1/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
+
+      responses:
+        "201":
+          description: Created. `data` is the new voucher's details (as `details` of `GET /contra-vouchers/{id}`).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ContraVoucherDetails"
+              example:
+                code: 201
+                success: true
+                message: Contra voucher created successfully.
+                data:
+                  id: 25
+                  company_id: 1
+                  date: "2026-12-14"
+                  voucher_no: CVID00000025
+                  miscellaneous: test
+                  account_type_id: 5
+                  branch_id: 1
+                  documents: public/uploads/contraVoucher/25/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
+                  supplier_id: null
+                  customer_id: null
+                  debit: "800.000000"
+                  credit: "800.000000"
+                  note: test
+                  status: Approved
+                  approved_by: null
+                  documents_url: http://localhost/storage/uploads/contraVoucher/25/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
+                  total_debit: 800
+                  total_credit: 800
+                  total_debit_formatted: "800.00"
+                  total_credit_formatted: "800.00"
+                  amount_in_word: "Eight Hundred Only"
+                  can_edit: true
+                  can_delete: true
+                  can_show: true
+                  can_change_status: true
+                  status_options: [Inactive]
+                  customer: null
+                  supplier: null
+                  contra_voucher_ledger:
+                    - id: 61
+                      account_id: 4
+                      date: "2026-12-14"
+                      debit: "800.000000"
+                      credit: "0.000000"
+                      memo: test
+                      contra_voucher_id: 25
+                      debit_formatted: "800.00"
+                      credit_formatted: "0.00"
+                      account:
+                        id: 4
+                        account_code: "1001"
+                        name: test
+                    - id: 62
+                      account_id: 5
+                      date: "2026-12-14"
+                      debit: "0.000000"
+                      credit: "800.000000"
+                      memo: test
+                      contra_voucher_id: 25
+                      debit_formatted: "0.00"
+                      credit_formatted: "800.00"
+                      account:
+                        id: 5
+                        account_code: "1002"
+                        name: test
+                  account_type:
+                    id: 5
+                    name: test
+                  branch:
+                    id: 1
+                    name: test
+        "422":
+          description: Validation failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                notEqual:
+                  summary: Total debit and total credit are not equal
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Total debit must be equal to total credit. "
+                    errors:
+                      debit:
+                        - Total debit must be equal to total credit.
+                row:
+                  summary: A row with both amounts, or without any
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Row 1 must have either a debit or a credit amount. "
+                    errors:
+                      debit.0:
+                        - Row 1 must have either a debit or a credit amount.
+                document:
+                  summary: Not an uploaded document path
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The documents must be a path from POST /contra-vouchers/documents (uploaded within 24 hours). "
+                    errors:
+                      documents:
+                        - The documents must be a path from POST /contra-vouchers/documents (uploaded within 24 hours).
+                openingDate:
+                  summary: Date before the opening date
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The date must be a date after or equal to 2026-01-01. "
+                    errors:
+                      date:
+                        - The date must be a date after or equal to 2026-01-01.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Contra voucher could not be saved.
+                errors: Server Error
+
+  /contra-vouchers/documents:
+    post:
+      tags:
+        - Contra Vouchers
+      summary: Upload contra voucher document
+      description: |
+        Step 1 of the two-step document upload (like the product images). The file is saved in the
+        logged-in user's temporary folder `public/uploads/contraVoucher/tmp/{user_id}/` as
+        `{uuid}.{ext}`, and its `path` is returned. **Nothing is written to the database.**
+
+        - Allowed: `jpg`, `jpeg`, `png`, `webp`, `pdf`, `doc`, `docx`, `xls`, `xlsx`, `csv`; max 5 MB.
+        - The file name's extension is checked. A `jpg` / `jpeg` / `png` / `webp` file must really be an
+          image; it is scaled to fit 500×500. Any other file is saved as it is.
+
+        Step 2: send the `path` in `documents` to `POST /contra-vouchers` or `PUT /contra-vouchers/{id}`.
+        The file is then moved to `public/uploads/contraVoucher/{id}/` when the voucher is saved.
+        Temporary files never used are deleted after 24 hours (`uploads:clean-tmp`).
+
+        Required permission: `module:accounts-transaction.menu:contra-voucher.permission:create` or
+        `...permission:edit`
+      operationId: uploadContraVoucherDocument
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [document]
+              properties:
+                document:
+                  type: string
+                  format: binary
+                  description: jpg, jpeg, png, webp, pdf, doc, docx, xls, xlsx or csv; max 5 MB.
+
+      responses:
+        "201":
+          description: Uploaded to the temporary folder.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          path:
+                            type: string
+                            description: Send this in `documents` when saving the voucher (within 24 hours).
+                          url:
+                            type: string
+                            description: Full URL to view / download the file (any file type).
+              example:
+                code: 201
+                success: true
+                message: Document uploaded successfully.
+                data:
+                  path: public/uploads/contraVoucher/tmp/1/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
+                  url: http://localhost/storage/uploads/contraVoucher/tmp/1/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
+        "422":
+          description: "`document` is missing, not one of the allowed types, larger than 5 MB, or named as an image but not an image."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The document field must have one of the following extensions: jpg, jpeg, png, webp, pdf, doc, docx, xls, xlsx, csv. "
+                errors:
+                  document:
+                    - "The document field must have one of the following extensions: jpg, jpeg, png, webp, pdf, doc, docx, xls, xlsx, csv."
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+  /contra-vouchers/{id}:
+    get:
+      tags:
+        - Contra Vouchers
+      summary: Get contra voucher details
+      description: |
+        API version of `admin/account-transaction-contralVoucher-show/{id}` (also the edit form's data). Uses
+        `ContraVoucherService::details()` (voucher with customer, supplier and ledger rows with their account).
+
+        Added: `documents_url` (full URL of the document, or `null`), `total_debit` / `total_credit` (sum of the
+        ledger rows) and their `_formatted` values, `amount_in_word` (of `total_debit`), each ledger row's
+        `debit_formatted` / `credit_formatted`, `branch` and `account_type` (`{id, name}`), and the action flags
+        `can_edit`, `can_delete`, `can_show`, `can_change_status`, `status_options` (as the list rows:
+        permissions and status rules). `company_info` is the company header.
+
+        Required permission: `module:accounts-transaction.menu:contra-voucher.permission:view`
+      operationId: getContraVoucher
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/ContraVoucherId"
+
+      responses:
+        "200":
+          description: Voucher details.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          details:
+                            $ref: "#/components/schemas/ContraVoucherDetails"
+                          company_info:
+                            type: object
+                            additionalProperties: true
+              example:
+                code: 200
+                success: true
+                message: Detail data
+                data:
+                  details:
+                    id: 25
+                    company_id: 1
+                    date: "2026-12-14"
+                    voucher_no: CVID00000025
+                    miscellaneous: test
+                    account_type_id: 5
+                    branch_id: 1
+                    documents: public/uploads/contraVoucher/25/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
+                    supplier_id: null
+                    customer_id: null
+                    debit: "800.000000"
+                    credit: "800.000000"
+                    note: test
+                    status: Approved
+                    approved_by: null
+                    documents_url: http://localhost/storage/uploads/contraVoucher/25/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
+                    total_debit: 800
+                    total_credit: 800
+                    total_debit_formatted: "800.00"
+                    total_credit_formatted: "800.00"
+                    amount_in_word: "Eight Hundred Only"
+                    can_edit: true
+                    can_delete: true
+                    can_show: true
+                    can_change_status: true
+                    status_options: [Inactive]
+                    customer: null
+                    supplier: null
+                    contra_voucher_ledger:
+                      - id: 61
+                        account_id: 4
+                        date: "2026-12-14"
+                        debit: "800.000000"
+                        credit: "0.000000"
+                        memo: test
+                        contra_voucher_id: 25
+                        debit_formatted: "800.00"
+                        credit_formatted: "0.00"
+                        account:
+                          id: 4
+                          account_code: "1001"
+                          name: test
+                      - id: 62
+                        account_id: 5
+                        date: "2026-12-14"
+                        debit: "0.000000"
+                        credit: "800.000000"
+                        memo: test
+                        contra_voucher_id: 25
+                        debit_formatted: "0.00"
+                        credit_formatted: "800.00"
+                        account:
+                          id: 5
+                          account_code: "1002"
+                          name: test
+                    account_type:
+                      id: 5
+                      name: test
+                    branch:
+                      id: 1
+                      name: test
+                  company_info:
+                    name: test
+        "422":
+          $ref: "#/components/responses/ContraVoucherInvalidId"
+        "404":
+          $ref: "#/components/responses/ContraVoucherNotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    put:
+      tags:
+        - Contra Vouchers
+      summary: Update contra voucher
+      description: |
+        API version of `admin/account-transaction-contralVoucher-edit/{id}` (saved by
+        `admin/account-transaction-contralVoucher-update/{id}`). The edit form's data is `GET /contra-vouchers/{id}`.
+        Body and validation are the same as `POST /contra-vouchers`. Saving uses the existing
+        `ContraVoucherService::update()`:
+
+        - `debit` / `credit` = sum of `debit[]` / `credit[]`; the voucher's ledger rows and its journal are replaced.
+        - Optional fields that are not sent are saved empty (except `documents`): send the whole voucher.
+        - The voucher is saved **Approved**, as on the web.
+        - `documents`:
+          - not sent, or the voucher's current path — kept;
+          - a new path from `POST /contra-vouchers/documents` — replaced, the old file is deleted;
+          - `null` or `""` — removed with its file.
+
+        **API only:** an **Inactive** or **Cancel** voucher cannot be edited (`409`), because saving would approve it
+        again (the web has no status check).
+
+        Responses: `200` with the voucher's details; `422` (non-numeric ID or validation); `404`; `409`; `500` when saving fails (rolled back).
+
+        Required permission: `module:accounts-transaction.menu:contra-voucher.permission:edit`
+      operationId: updateContraVoucher
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/ContraVoucherId"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContraVoucherInput"
+            example:
+              date: "2026-12-14"
+              branch_id: 1
+              account_type_id: 5
+              miscellaneous: test
+              debit_id: [4, 5]
+              debit: [800, 0]
+              credit: [0, 800]
+              memo: [test, test]
+              note: test
+
+      responses:
+        "200":
+          description: Updated. `data` is the voucher's details (as `details` of `GET /contra-vouchers/{id}`).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/ContraVoucherDetails"
+              example:
+                code: 200
+                success: true
+                message: Contra voucher updated successfully.
+                data:
+                  id: 25
+                  company_id: 1
+                  date: "2026-12-14"
+                  voucher_no: CVID00000025
+                  miscellaneous: test
+                  account_type_id: 5
+                  branch_id: 1
+                  documents: public/uploads/contraVoucher/25/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
+                  supplier_id: null
+                  customer_id: null
+                  debit: "800.000000"
+                  credit: "800.000000"
+                  note: test
+                  status: Approved
+                  approved_by: null
+                  documents_url: http://localhost/storage/uploads/contraVoucher/25/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
+                  total_debit: 800
+                  total_credit: 800
+                  total_debit_formatted: "800.00"
+                  total_credit_formatted: "800.00"
+                  amount_in_word: "Eight Hundred Only"
+                  can_edit: true
+                  can_delete: true
+                  can_show: true
+                  can_change_status: true
+                  status_options: [Inactive]
+                  customer: null
+                  supplier: null
+                  contra_voucher_ledger:
+                    - id: 61
+                      account_id: 4
+                      date: "2026-12-14"
+                      debit: "800.000000"
+                      credit: "0.000000"
+                      memo: test
+                      contra_voucher_id: 25
+                      debit_formatted: "800.00"
+                      credit_formatted: "0.00"
+                      account:
+                        id: 4
+                        account_code: "1001"
+                        name: test
+                    - id: 62
+                      account_id: 5
+                      date: "2026-12-14"
+                      debit: "0.000000"
+                      credit: "800.000000"
+                      memo: test
+                      contra_voucher_id: 25
+                      debit_formatted: "0.00"
+                      credit_formatted: "800.00"
+                      account:
+                        id: 5
+                        account_code: "1002"
+                        name: test
+                  account_type:
+                    id: 5
+                    name: test
+                  branch:
+                    id: 1
+                    name: test
+        "422":
+          description: The ID is not numeric, or validation failed (same rules as create).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationErrorEnvelope"
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                notEqual:
+                  summary: Total debit and total credit are not equal
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Total debit must be equal to total credit. "
+                    errors:
+                      debit:
+                        - Total debit must be equal to total credit.
+                row:
+                  summary: A row with both amounts, or without any
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Row 1 must have either a debit or a credit amount. "
+                    errors:
+                      debit.0:
+                        - Row 1 must have either a debit or a credit amount.
+                document:
+                  summary: Not an uploaded document path
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The documents must be a path from POST /contra-vouchers/documents (uploaded within 24 hours). "
+                    errors:
+                      documents:
+                        - The documents must be a path from POST /contra-vouchers/documents (uploaded within 24 hours).
+                openingDate:
+                  summary: Date before the opening date
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The date must be a date after or equal to 2026-01-01. "
+                    errors:
+                      date:
+                        - The date must be a date after or equal to 2026-01-01.
+        "404":
+          $ref: "#/components/responses/ContraVoucherNotFound"
+        "409":
+          description: The voucher's status does not allow this (see the status rules on `GET /contra-vouchers`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Inactive contra voucher cannot be edited.
+                errors:
+                  status: Inactive
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Contra voucher could not be updated.
+                errors: Server Error
+
+    delete:
+      tags:
+        - Contra Vouchers
+      summary: Delete contra voucher
+      description: |
+        API version of `admin/account-transaction-contralVoucher-delete/{id}`. Uses the existing
+        `ContraVoucherService::destroy()` in one transaction:
+
+        - the journal (general and general ledger, form 15), if there is one,
+        - then the voucher and its ledger rows.
+
+        After that the voucher's uploaded document file is deleted. A voucher of **any status** can be deleted,
+        as on the web.
+
+        - `200` with `code: 204` "Data Deleted" (the web's response).
+        - `422` "Invalid ID": the ID is not numeric.
+        - `404`: no voucher with this ID, or a voucher of a branch outside the user's branch access.
+        - `500`: the delete failed. The change was rolled back.
+
+        Required permission: `module:accounts-transaction.menu:contra-voucher.permission:delete`
+      operationId: deleteContraVoucher
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/ContraVoucherId"
+
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Data Deleted
+                data: Deleted Successfully
+        "422":
+          $ref: "#/components/responses/ContraVoucherInvalidId"
+        "404":
+          $ref: "#/components/responses/ContraVoucherNotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: The delete failed. Nothing was deleted and the change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Contra voucher could not be deleted.
+                errors: Server Error
+
+  /contra-vouchers/{id}/voucher-status/{status}:
+    patch:
+      tags:
+        - Contra Vouchers
+      summary: Change contra voucher status (approve / inactive)
+      description: |
+        API version of `admin/account-transaction-contralVoucher-status/{id}/{status}`.
+
+        **Allowed changes (API only):** Approved → `Inactive`; Inactive → `Approved`; Pending → `Approved` or
+        `Inactive`. Any other change returns `409` (Cancel cannot change).
+
+        The journal follows the status, in one transaction (the web sets the status only):
+
+        - `Inactive`: the voucher's journal (general and general ledger) is removed.
+        - `Approved`: the journal is made again from the voucher's ledger rows, and `approved_by` is the user.
+
+        `500`: saving failed (rolled back).
+
+        Required permission: `module:accounts-transaction.menu:contra-voucher.permission:change-status`
+      operationId: changeContraVoucherStatus
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/ContraVoucherId"
+        - name: status
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [Approved, Inactive]
+          example: Inactive
+
+      responses:
+        "200":
+          description: Status changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Status Update
+                data: Updata Successfully
+        "422":
+          description: The ID is not numeric, or `status` is not `Approved` or `Inactive`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                status:
+                  summary: Unknown status
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected status is invalid. "
+                    errors:
+                      status:
+                        - The selected status is invalid.
+                invalidId:
+                  summary: Non-numeric ID
+                  value:
+                    code: 203
+                    success: false
+                    message: Invalid ID
+                    errors: abc
+        "404":
+          $ref: "#/components/responses/ContraVoucherNotFound"
+        "409":
+          description: The change is not allowed for the voucher's status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Approved contra voucher cannot be changed to Approved.
+                errors:
+                  status: Approved
+                  allowed: [Inactive]
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Contra voucher status could not be changed.
+                errors: Server Error
+
   /products:
     get:
       tags:
@@ -25242,8 +26194,8 @@ paths:
           web list.
         - **Branch limit:** only MRRs of the branches the user's roles have a branch access permission
           for. Superadmin sees every branch.
-        - `can_edit`, `can_delete` and `can_show` come from the permissions only, with no status check
-          (as the web list buttons).
+        - `can_show` is the view permission. `can_edit` / `can_delete` are the permission and the status rule
+          (API only): edit only `Pending`; delete `Pending`, `Cancel` or `Inactive` (not `Approved`).
         - `total_qty` is formatted like the web list. `order_date` is `Y-m-d`; `status` is the plain value.
 
         Required permission: `module:purchases-manage.menu:purchases-mrr.permission:view`
@@ -25397,17 +26349,23 @@ paths:
           same order; a row is saved only when it has an `approved_quantity`. Take the rows from
           `GET /purchases/{id}` (remaining = `quantity - approved_quantity`; the web form lists only rows
           with at least 1 remaining).
-        - In one transaction: the MRR is saved with status `Approved` (whatever the MRR approval setting),
-          a batch is made for a new `batch_no`, the purchase rows' received quantity and the purchase's
-          `mrr_status` (`Approved` or `Partial Received`) are updated, stock rows are made at the purchase
-          unit price, and the stock summary is raised for rows with a `pack_size`.
+        - **MRR approval setting** (General Setup `purchases_mrr` = `Yes` and `mrr_approval`):
+          - **Manual** (`mrr_approval` not `Auto Approval`): the MRR and its rows are saved with status
+            `Pending` and nothing else (a batch is made for a new `batch_no`). The purchase quantity, stock and
+            stock summary are made when it is approved with `PATCH /purchases-mrrs/{id}/mrr-status/Approved`.
+          - **Auto Approval** (or MRR off): in one transaction the MRR is saved `Approved` (`approved_by` = the
+            user), a batch is made for a new `batch_no`, the purchase rows' received quantity and the purchase's
+            `mrr_status` (`Approved` or `Partial Received`) are updated, stock rows are made at the purchase
+            unit price, and the stock summary is raised for rows with a `pack_size`.
         - **Received quantity is checked** (`422` on `approved_quantity`): for each product the total sent
           must not be more than the purchase row's remaining quantity (`quantity - approved_quantity`). A
           product that is not in the purchase gets `422` on `product_id`. Empty batch or pack values are
           not checked, and a request without rows fails (`500`, without the envelope). The web dropdown
           lists only approved purchases still waiting for MRR; the API takes any `purchases_id`.
-        - An MRR for a purchase that is **not approved yet** fails (`500`, nothing is saved), because its
-          stock rows need the purchase's journal, which does not exist yet.
+        - **One Pending MRR per purchase:** when the purchase already has a `Pending` MRR, `409` (approve or
+          inactivate that one first). The repository checks it too, so the web form gets the same error.
+        - With auto approval, an MRR for a purchase that is **not approved yet** fails (`500`, nothing is
+          saved), because its stock rows need the purchase's journal, which does not exist yet.
         - `documents`: an image **file** (`multipart/form-data`) or a **path** from
           `POST /purchases-mrrs/documents`. A file is first saved to the temporary folder, then both are
           copied to `public/uploads/purchasesMrr/{mrr_id}/` inside the save; if the save fails, the copy is
@@ -25508,6 +26466,18 @@ paths:
                   purchases:
                     id: 445
                     voucher_no: PUID00000442
+
+        "409":
+          description: The purchase already has a Pending MRR.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: This purchase already has a Pending MRR. Approve it before making another MRR.
+                errors: null
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -25708,13 +26678,16 @@ paths:
         form data comes from `GET /purchases-mrrs/{id}`). Same fields and rules as create, and works like
         the web:
 
-        - **No status check.** `voucher_no` cannot be changed: the MRR keeps its own voucher no (a
-          `voucher_no` sent is ignored).
+        - **Status rule (API only):** only a `Pending` MRR can be edited; any other status gets `409`.
+          `voucher_no` cannot be changed: the MRR keeps its own voucher no (a `voucher_no` sent is ignored).
         - **`purchases_id` cannot be changed:** a different purchase gets `409`.
+        - A Pending MRR **not received yet** (manual approval, without stock rows) keeps its status and only
+          the header and rows are written - no purchase quantity, stock or stock summary (they come on
+          approval). The stock points below are for an older Pending MRR that already has stock rows.
         - **Stock check:** when taking the old received quantity off would make the stock negative (the
           stock was already used), the update gets `409` and nothing is changed.
-        - **Received quantity** is checked as on create (`422` on `approved_quantity`); this MRR's own old
-          quantity is counted as back.
+        - **Received quantity** is checked as on create (`422` on `approved_quantity`); for a received MRR
+          its own old quantity is counted as back.
         - In one transaction the old rows are undone first (their received quantity is taken off the
           purchase rows and the stock summary, their stock rows removed), then the new rows, received
           quantities, purchase `mrr_status`, stock and stock summary are written.
@@ -25802,7 +26775,7 @@ paths:
           $ref: "#/components/responses/PurchasesMrrNotFound"
 
         "409":
-          description: "The purchase is changed, or the received stock was already used (stock would go negative)."
+          description: "The MRR is not Pending (`errors.status`), the purchase is changed, or the received stock was already used (stock would go negative)."
           content:
             application/json:
               schema:
@@ -25839,12 +26812,15 @@ paths:
         Deletes an MRR (web: `admin/inventory-transaction-purchases-mrr-delete/{id}`). Success returns
         HTTP 200 with `code: 204`; errors use their own HTTP status.
 
+        - **Status rule (API only):** a `Pending`, `Cancel` or `Inactive` MRR can be deleted; an `Approved`
+          MRR gets `409`.
         - `code: 204` "Data Deleted": deleted. Blocked with `409` when the MRR's purchase is `Cancel`,
           `Pending` or `Inactive`, or when removing its received stock would make the stock negative. In one transaction each row's received
           quantity is taken off the purchase row (and the purchase's `mrr_status` is worked out again when
           that reaches zero — as on the web it may become `Partial Received`, not `Pending`), the MRR's
           stock rows are removed and the quantity is taken off the stock summary; then the MRR and its rows
-          are soft-deleted.
+          are soft-deleted. An MRR not received yet (`Pending` / `Inactive` under manual approval, no stock
+          rows) has nothing to undo: only the MRR and its rows are soft-deleted.
         - `500` "Purchases MRR could not be deleted.": deleting failed; nothing is deleted.
         - `404` "Not Found": no MRR with this ID, a non-numeric ID, or an MRR of a branch outside the
           user's branch access.
@@ -25899,7 +26875,7 @@ paths:
                 errors: Data Not Found
 
         "409":
-          description: "The MRR's purchase is Cancel, Pending or Inactive, or the received stock was already used."
+          description: "The MRR is Approved (`errors.status`), its purchase is Cancel, Pending or Inactive, or the received stock was already used."
           content:
             application/json:
               schema:
@@ -25925,7 +26901,7 @@ paths:
                 message: Purchases MRR could not be deleted.
                 errors: Insufficient stock
 
-  /purchases-mrrs/{id}/status/{status}:
+  /purchases-mrrs/{id}/mrr-status/{status}:
     patch:
       tags:
         - Purchases MRR
@@ -25935,19 +26911,24 @@ paths:
         status without a check; no web page button calls it).
 
         **Allowed changes (API only):** Pending → `Approved` or `Inactive`; Inactive → `Pending`. Any other
-        change returns `409` (Approved and Cancel cannot change). An MRR saved by the web or the API is always
-        Approved, so only an MRR set Pending or Inactive by the web status route can change.
+        change returns `409` (Approved and Cancel cannot change). With **manual** MRR approval (General Setup
+        `mrr_approval` not `Auto Approval`) an MRR is saved `Pending`; with auto approval it is saved
+        `Approved` and cannot change.
 
-        - `Approved`: the existing `PurchasesMrrService::statusUpdate()` sets the status and, in the same
-          transaction, `approved_by` is set to the logged-in user (as purchases approval does).
-          Needs `module:purchases-manage.menu:purchases-mrr.permission:approve`.
-        - `Pending` / `Inactive`: `PurchasesMrrService::statusUpdate()` unchanged - sets the status only.
-          Needs `module:purchases-manage.menu:purchases-mrr.permission:change-status`.
-        - Stock, the stock summary and the purchase's received quantity are not changed by any status
-          (they are made when the MRR is saved).
-        - `status` and the permission (it depends on `status`) are checked in the controller before the MRR is
-          looked up: `422`, then `403`, then `404` / `409`.
+        - `Approved`: `PurchasesMrrService::statusUpdate()`. For an MRR not received yet it does, in one
+          transaction, what an auto-approved save does: the purchase rows' received quantity and the purchase's
+          `mrr_status`, stock rows at the purchase unit price, and the stock summary, from the MRR's own rows;
+          then `approved_by` = the logged-in user and the status. **API only:** `409` first when the purchase
+          is not `Approved`, or a row's quantity is more than the purchase's remaining quantity now (another
+          MRR may have been approved since).
+        - `Pending` / `Inactive`: sets the status only (no stock either way). Inactive → `Pending` gets `409`
+          when the purchase already has another `Pending` MRR (one Pending MRR per purchase).
+        - An older MRR that already has stock rows (set Pending/Inactive by the web status route) gets only
+          the status and `approved_by` on approval - its stock is not made twice.
         - `500`: saving failed (rolled back).
+
+        Required permission (every status, as `PATCH /purchases/{id}/purchases-status/{status}`):
+        `module:purchases-manage.menu:purchases-mrr.permission:approve`
       operationId: changePurchasesMrrStatus
 
       security:
@@ -25986,7 +26967,7 @@ paths:
         "404":
           $ref: "#/components/responses/PurchasesMrrNotFound"
         "409":
-          description: The change is not allowed for the MRR's status.
+          description: "The change is not allowed for the MRR's status, (Pending) the purchase already has another Pending MRR, or (Approved) the purchase is not Approved or a row's quantity is more than the purchase's remaining quantity (`errors: null`)."
           content:
             application/json:
               schema:
@@ -26026,7 +27007,9 @@ paths:
         - **Branch limit:** only payments of the branches the user's roles have a branch access permission
           for. Superadmin sees every branch.
         - `credit` (the web "Payment" column) is formatted like the web list; `date` is `Y-m-d`.
-        - `can_edit` / `can_delete` / `can_show`: the permissions only (no status check, as on the web).
+        - `can_show`: the view permission. `can_edit` / `can_delete`: the permission and the status rule (API only:
+          edit only `Pending`; delete `Pending`, `Cancel` or `Inactive`). `can_change_status` / `status_options`:
+          see `PATCH /purchases-payments/{id}/payment-status/{status}`.
         - `due_voucher_list`: the web **edit page's** voucher table (`items`) and footer (`totals`) for the
           payment (`admin/inventory-transaction-purchases-payment-edit/{id}`), worked out exactly as on the
           web from the existing `PurchasesPaymentService::getPurchasePaymentWithDetails()`. See
@@ -26191,6 +27174,11 @@ paths:
         - Get the supplier's due vouchers with `GET /purchases-payments/due-vouchers`, then send each row's
           `voucher_id` / `form_id` in `purchases_voucher_id[]` / `purchases_form_id[]` and the amount paid now
           in `credit[]` (same order). Rows with an empty `credit` are skipped.
+        - **Approval setting (General Setup `purchases_payment_approval`):** `Pending Approval` → the
+          payment is saved `Pending` with its voucher rows kept in `pending_rows`; no detail rows, purchases
+          paid amounts or journals are made until it is approved with
+          `PATCH /purchases-payments/{id}/payment-status/Approved`. `Auto Approval` (or empty) → saved
+          `Approved` and posted at once, as below.
         - The voucher no is generated (a sent `voucher_no` is not used), `status` is `Approved`, `credit` = sum
           of `credit[]` (or `credit_total` when `credit[]` is not sent).
         - For each paid row: a payment detail row, the purchase's `paid_amount` / `due_amount`, and the
@@ -26485,6 +27473,21 @@ paths:
                                     description: "`cheque_date`, or `date`, in the general setup date format."
                                   credit_formatted:
                                     type: string
+                                  can_edit:
+                                    type: boolean
+                                    description: Edit permission and the payment is `Pending`.
+                                  can_delete:
+                                    type: boolean
+                                    description: Delete permission and the payment is `Pending`, `Cancel` or `Inactive`.
+                                  can_change_status:
+                                    type: boolean
+                                    description: "`status_options` is not empty."
+                                  status_options:
+                                    type: array
+                                    description: Statuses it can be changed to (Pending → Approved | Inactive, Inactive → Pending); empty without the approve permission.
+                                    items:
+                                      type: string
+                                      enum: [Approved, Pending, Inactive]
                           company_info:
                             type: object
                             additionalProperties: true
@@ -26564,8 +27567,11 @@ paths:
         `credit`). Saving uses the existing `PurchasesPaymentService::update()` unchanged — works like the
         web server:
 
-        - **No status check**, and no check of the edit page's rows (the web edit page only hides its save
-          button for a payment without detail rows; the server updates anyway).
+        - **Status rule (API only):** only a `Pending` payment can be edited; any other status gets `409`.
+        - A Pending payment **not posted yet** (manual approval): only the header and `pending_rows` are
+          written; it keeps its status and nothing is posted. The points below are for a posted payment.
+        - No check of the edit page's rows (the web edit page only hides its save button for a payment
+          without detail rows; the server updates anyway).
         - The payment's journals and detail rows are deleted and written again from the sent rows (or an
           advance payment of `credit_total` with no rows); a **new voucher no** is generated, `status` is
           `Approved` and `created_by` becomes the logged-in user.
@@ -26654,6 +27660,19 @@ paths:
                       form_id: 4
                       credit: "28952.873300"
 
+        "409":
+          description: "The payment's status does not allow it (`errors.status`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Approved purchases payment cannot be edited.
+                errors:
+                  status: Approved
+
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -26689,7 +27708,11 @@ paths:
       summary: Delete purchases payment
       description: |
         Deletes a supplier payment with the existing service code (`PurchasesPaymentService::destroy()`), in
-        one transaction with the API's own step below. **No status check.**
+        one transaction with the API's own step below.
+
+        - **Status rule (API only):** a `Pending`, `Cancel` or `Inactive` payment can be deleted; an
+          `Approved` (or `Dishonoured`) payment gets `409`. A payment not posted yet (manual approval) is only
+          soft-deleted (nothing to undo).
 
         - **API only:** the payment's old amounts (its `form_id` 4 detail rows) are taken off the purchases'
           `paid_amount` / `due_amount` first, in the same transaction. The web does not do this.
@@ -26739,6 +27762,18 @@ paths:
                 success: false
                 message: Invalid ID
                 errors: abc
+        "409":
+          description: "The payment's status does not allow it (`errors.status`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Approved purchases payment cannot be deleted.
+                errors:
+                  status: Approved
         "404":
           $ref: "#/components/responses/PurchasesPaymentNotFound"
         "401":
@@ -26770,6 +27805,87 @@ paths:
                     success: false
                     message: Purchases payment could not be deleted.
                     errors: Call to a member function delete() on null
+
+  /purchases-payments/{id}/payment-status/{status}:
+    patch:
+      tags:
+        - Purchases Payments
+      summary: Change purchases payment status (approve / inactive / pending)
+      description: |
+        API only (the web has no status route for purchases payments).
+
+        **Allowed changes:** Pending → `Approved` or `Inactive`; Inactive → `Pending`. Any other change
+        returns `409` (Approved, Cancel and Dishonoured cannot change). With General Setup
+        `purchases_payment_approval` = `Pending Approval` a payment is saved `Pending`; with `Auto Approval`
+        (or empty) it is saved `Approved` and cannot change.
+
+        - `Approved`: for a payment not posted yet, in one transaction, what an auto-approved save does is
+          done from its `pending_rows`: a payment detail row for each voucher row, the purchases' `paid_amount`
+          / `due_amount`, and the journal (or an advance payment of `credit_total`); then `status` Approved,
+          `approved_by` = the logged-in user and `pending_rows` cleared. First each row is checked against the
+          voucher's due now: a row above its due gives `422` (as on create) - another payment may have been
+          approved since this one was saved.
+        - `Pending` / `Inactive`: the status only (nothing is posted).
+        - `500`: saving failed (rolled back).
+
+        Required permission (every status, as `PATCH /purchases/{id}/purchases-status/{status}`):
+        `module:purchases-manage.menu:purchases-payment.permission:approve`
+      operationId: changePurchasesPaymentStatus
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/PurchasesPaymentId"
+        - name: status
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [Approved, Pending, Inactive]
+
+      responses:
+        "200":
+          description: Status changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Status Update
+                data: Updata Successfully
+        "422":
+          $ref: "#/components/responses/PurchasesPaymentValidationError"
+        "404":
+          $ref: "#/components/responses/PurchasesPaymentNotFound"
+        "409":
+          description: The change is not allowed for the payment's status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Approved purchases payment cannot be changed to Inactive.
+                errors:
+                  status: Approved
+                  allowed: []
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
 
   /inventory-adjustments:
     get:
@@ -30594,8 +31710,10 @@ paths:
         - **Branch limit:** only challans of the branches the user's roles have a branch access
           permission for (`module:branch-access.menu:{branch}.permission:view`). Superadmin sees
           every branch; a user with no branch permission gets an empty list.
-        - `can_edit` / `can_delete` / `can_show`: the user has the edit / delete / view permission
-          (no status rule, same as the web).
+        - `can_edit` / `can_delete`: the edit / delete permission and the status rule (API only): edit
+          only `Pending`; delete `Pending`, `Cancel` or `Inactive`. `can_show`: the view permission.
+        - `can_change_status` / `status_options`: the statuses the challan can be changed to with
+          `PATCH /delivery-challans/{id}/challan-status/{status}`; empty without the approve permission.
         - `total_qty` is formatted like the web list (general setup `price_decimal_point` and
           `thousand_separate`).
 
@@ -30723,10 +31841,12 @@ paths:
                       delivery_location: test
                       total_qty: "6.0000"
                       note: null
-                      receive_status: Approved
+                      receive_status: Pending
                       can_edit: true
                       can_delete: true
                       can_show: true
+                      can_change_status: true
+                      status_options: [Approved, Inactive]
                   pagination:
                     current_page: 1
                     per_page: 10
@@ -30766,13 +31886,23 @@ paths:
           product + batch (rows added up) not more than its remaining quantity (sales `quantity` −
           already delivered `approved_quantity`).
 
+        **One Pending challan per sale:** when the sale already has a `Pending` challan, `409` (approve
+        or inactivate that one first). The repository checks it too, so the web form gets the same error.
+
         **What the save does:**
 
         - `voucher_no` is made automatically (general setup `delivery_challans_prefix`); a
           `voucher_no` sent is ignored.
-        - Customer, branch and store are the sale's. `receive_status` is `Approved`;
-          `total_qty` = sum of `approved_quantity`; `created_by` is the logged-in user.
+        - Customer, branch and store are the sale's; `total_qty` = sum of `approved_quantity`;
+          `created_by` is the logged-in user.
         - Rows with `approved_quantity` 0 are not saved.
+        - **Challan approval setting** (General Setup `delivery_challan` = `Yes` and `challan_approval`):
+          - **Manual** (`challan_approval` not `Auto Approval`): the challan and its rows are saved with
+            `receive_status` `Pending` and nothing else. The sale's delivered quantity, stock and stock
+            summary are made when it is approved with
+            `PATCH /delivery-challans/{id}/challan-status/Approved`.
+          - **Auto Approval** (or delivery challan off): the challan is saved `Approved` and the two
+            points below are done too (`approved_by` stays `null`).
         - The sales rows' delivered quantity goes up, a stock **out** row is written per product
           (price, VAT / SD and cost of goods from the sales row) and the stock summary goes down.
         - The sale's `challan_status` is set from **all** its rows: nothing remaining → `Approved`,
@@ -30886,14 +32016,28 @@ paths:
                       remaining_quantity: 3
                   total_pack_no: 1
                   total_approved_quantity: 6
-                  can_edit: true
-                  can_delete: true
+                  can_edit: false
+                  can_delete: false
+                  can_change_status: false
+                  status_options: []
 
         "401":
           $ref: "#/components/responses/Unauthorized"
 
         "403":
           $ref: "#/components/responses/Forbidden"
+
+        "409":
+          description: The sale already has a Pending challan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: This sale already has a Pending delivery challan. Approve it before making another challan.
+                errors: null
 
         "419":
           $ref: "#/components/responses/CsrfMismatch"
@@ -30924,7 +32068,9 @@ paths:
         `DeliveryChallanService::details()`.
 
         - `created_by` / `updated_by` / `approved_by`: `{id, name}` of the user (or `null`).
-          `updated_by` is the user who last updated the challan.
+          `updated_by` is the user who last updated the challan; `approved_by` the user who approved it
+          with the status change (`null` for a challan saved with auto approval).
+        - `can_edit` / `can_delete` / `can_change_status` / `status_options`: as in the list.
         - `details[].sales_quantity` / `remaining_quantity`: the quantity of the challan row's sales
           row (same product and batch) and what is still not delivered of it (`null` when the sales
           row is not found).
@@ -30994,19 +32140,25 @@ paths:
 
         - A non-numeric ID returns `422` (body `code` `203`); an unknown ID, a challan of another
           company or of a branch outside the user's branch access returns `404`.
+        - **Status rule (API only):** only a `Pending` challan can be updated, otherwise `409`.
         - The body is checked as in `POST /delivery-challans` (`422`), except that the sale may
-          already be fully delivered, and the limit of each product + batch is its remaining quantity
-          **plus this challan's own delivered quantity** of it (the update gives that back first).
+          already be fully delivered. For a posted challan (see below) the limit of each product + batch
+          is its remaining quantity **plus this challan's own delivered quantity** of it (the update
+          gives that back first).
 
         **What the save does:**
 
+        - A Pending challan **not posted yet** (manual approval, without stock rows) keeps its status and
+          only the challan and its rows are written - no sale quantity, stock or stock summary (they come
+          on approval). The next point is for an older Pending challan that already has stock rows (set
+          Pending by the web status route); it becomes `Approved`.
         - The challan's old stock rows are removed and its old quantity is given back to the sales
           rows and the stock summary; then the challan, its rows, the sales rows' delivered quantity,
           the stock rows and the stock summary are written again from the body (as in
           `POST /delivery-challans`).
         - `updated_by` is the logged-in user (`created_by` is kept).
-        - The sale's `challan_status` is set again from all its rows (`Pending`, `Partial Received` or
-          `Approved`).
+        - For a posted challan the sale's `challan_status` is set again from all its rows (`Pending`,
+          `Partial Received` or `Approved`).
         - Everything is saved in **one transaction** (`500` when it fails, also on a PHP error; the
           transaction is rolled back and nothing is saved).
         - The response `data` is the same as `GET /delivery-challans/{id}`.
@@ -31054,7 +32206,16 @@ paths:
                 code: 200
                 success: true
                 message: Delivery challan updated successfully.
-                data: *deliveryChallanExample
+                data:
+                  id: 188
+                  voucher_no: DCID00000188
+                  total_qty: "7.0000"
+                  note: test
+                  receive_status: Pending
+                  can_edit: true
+                  can_delete: true
+                  can_change_status: true
+                  status_options: [Approved, Inactive]
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -31064,6 +32225,19 @@ paths:
 
         "404":
           $ref: "#/components/responses/DeliveryChallanNotFound"
+
+        "409":
+          description: The challan is not `Pending`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Approved delivery challan cannot be edited.
+                errors:
+                  status: Approved
 
         "419":
           $ref: "#/components/responses/CsrfMismatch"
@@ -31126,9 +32300,12 @@ paths:
         `admin/sales-transaction-delivery-challan-delete/{id}`, with the web's own
         `DeliveryChallanService::destroy()`).
 
-        - No status rule, same as the web.
-        - The challan's stock rows are removed, its delivered quantity is given back to the sales rows
-          and the stock summary, and the challan and its rows are soft-deleted.
+        - **Status rule (API only):** a `Pending`, `Cancel` or `Inactive` challan can be deleted; an
+          `Approved` challan gets `409`.
+        - A challan **not posted yet** (`Pending` / `Inactive` under manual approval, no stock rows) has
+          nothing to undo: only the challan and its rows are soft-deleted.
+        - For a posted challan the stock rows are removed, its delivered quantity is given back to the
+          sales rows and the stock summary, and the challan and its rows are soft-deleted.
         - The sale's `challan_status` is set again from all its rows (e.g. a fully delivered sale goes
           back to `Partial Received` or `Pending`), so the sale can get a new challan.
         - All in **one transaction**: on a failed delete (also a PHP error) the transaction is rolled
@@ -31168,6 +32345,19 @@ paths:
         "404":
           $ref: "#/components/responses/DeliveryChallanNotFound"
 
+        "409":
+          description: The challan is not `Pending`, `Cancel` or `Inactive`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Approved delivery challan cannot be deleted.
+                errors:
+                  status: Approved
+
         "419":
           $ref: "#/components/responses/CsrfMismatch"
 
@@ -31185,6 +32375,121 @@ paths:
                 success: false
                 message: Delivery challan delete failed.
                 errors: Server Error
+
+  /delivery-challans/{id}/challan-status/{status}:
+    patch:
+      tags:
+        - Delivery Challans
+      summary: Change delivery challan status (approve / inactive / pending)
+      description: |
+        API version of `admin/sales-transaction-delivery-challan-status/{id}/{status}` (the web route sets any
+        status without a check; no web page button calls it).
+
+        **Allowed changes (API only):** Pending → `Approved` or `Inactive`; Inactive → `Pending`. Any other
+        change returns `409` (Approved and Cancel cannot change). With **manual** challan approval (General
+        Setup `challan_approval` not `Auto Approval`) a challan is saved `Pending`; with auto approval it is
+        saved `Approved` and cannot change.
+
+        - `Approved`: `DeliveryChallanService::statusUpdate()`. For a challan not posted yet it does, in one
+          transaction, what an auto-approved save does: the sales rows' delivered quantity and the sale's
+          `challan_status`, stock **out** rows and the stock summary, from the challan's own rows; then
+          `approved_by` = the logged-in user and the status. **API only:** `409` first when the sale is not
+          `Approved`, or a product + batch's quantity is more than the sale's remaining quantity now
+          (another challan may have been approved since).
+        - `Pending` / `Inactive`: sets the status only (no stock either way). Inactive → `Pending` gets `409`
+          when the sale already has another `Pending` challan (one Pending challan per sale).
+        - An older challan that already has stock rows (set Pending/Inactive by the web status route) gets
+          only the status and `approved_by` on approval - its stock is not made twice.
+        - `500`: saving failed (rolled back).
+
+        Required permission (every status):
+        `module:sales-transaction.menu:delivery-challan.permission:approve`
+      operationId: changeDeliveryChallanStatus
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/DeliveryChallanId"
+        - name: status
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [Approved, Pending, Inactive]
+
+      responses:
+        "200":
+          description: Status changed (the body's `code` is `204`, as on the web).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Status Update
+                data: Updata Successfully
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/DeliveryChallanNotFound"
+
+        "409":
+          description: "The change is not allowed for the challan's status, (Pending) the sale already has another Pending challan, or (Approved) the sale is not Approved or a quantity is more than the sale's remaining quantity (`errors: null`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Approved delivery challan cannot be changed to Inactive.
+                errors:
+                  status: Approved
+                  allowed: []
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          description: Non-numeric ID (body `code` `203`, `Invalid ID`), or a status other than the listed ones.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationErrorEnvelope"
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                status:
+                  summary: Wrong status
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected status is invalid. "
+                    errors:
+                      status:
+                        - The selected status is invalid.
+                invalidId:
+                  summary: Non-numeric ID
+                  value:
+                    code: 203
+                    success: false
+                    message: Invalid ID
+                    errors: abc
+
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
 
   /sales-pending-cheques:
     get:
@@ -31533,7 +32838,9 @@ paths:
         - `credit` (the web "Payment" column) is formatted like the web list (general setup
           `price_decimal_point` and `thousand_separate`); `date` is `Y-m-d`.
         - `pending_cheque_id` is set for a cheque payment; open it with `GET /sales-pending-cheques/{id}`.
-        - `can_edit` / `can_delete` / `can_show`: the user has the edit / delete / view permission.
+        - `can_show`: the view permission. `can_edit` / `can_delete`: the permission and the status rule (API only:
+          edit only `Pending`; delete `Pending`, `Cancel` or `Inactive`). `can_change_status` / `status_options`:
+          see `PATCH /sales-payments/{id}/payment-status/{status}`.
 
         Required permission: `module:sales-transaction.menu:receive-sales-payment.permission:view`
       operationId: listSalesPayments
@@ -31657,6 +32964,8 @@ paths:
                       can_edit: true
                       can_delete: true
                       can_show: true
+                      can_change_status: false
+                      status_options: []
                     - id: 21869
                       voucher_no: SAIP00021869
                       date: "2026-11-02"
@@ -31673,9 +32982,11 @@ paths:
                       credit: "150.0000"
                       status: Approved
                       pending_cheque_id: null
-                      can_edit: true
-                      can_delete: true
+                      can_edit: false
+                      can_delete: false
                       can_show: true
+                      can_change_status: false
+                      status_options: []
                   pagination:
                     current_page: 1
                     per_page: 10
@@ -31697,9 +33008,14 @@ paths:
       summary: Create sales payment
       description: |
         Saves a customer payment (API version of the web form `admin/sales-transaction-sale-payment-create`,
-        saved by `admin/sales-transaction-sale-payment-store`). Saving uses the existing web code unchanged
+        saved by `admin/sales-transaction-sale-payment-store`). Saving uses the existing web code
         (`SalesPaymentService::store()`), so it works like the web:
 
+        - **Approval setting (General Setup `sales_payment_approval`):** `Pending Approval` → the payment is
+          saved `Pending` with its voucher rows kept in `pending_rows`; no pending cheque (Bank), detail rows,
+          sales paid amounts or journals are made, and the customer's balance does not change, until it is
+          approved with `PATCH /sales-payments/{id}/payment-status/Approved`. `Auto Approval` (or empty) →
+          posted at once, as below.
         - Send each paid voucher's `voucher_id` / `form_id` in `sale_voucher_id[]` / `sale_form_id[]` and the
           amount paid now in `credit[]` (same order). Rows with an empty or `0` `credit` are skipped.
           `form_id` is `5` for a sale, `17` for a POS sale, `19` for a customer opening.
@@ -31893,6 +33209,7 @@ paths:
           pending cheque are `Pending` and the user has
           `module:sales-transaction.menu:pending-cheque.permission:approve`. Clear it with
           `PUT /sales-pending-cheques/{pending_cheque_id}/status`.
+        - `can_edit`, `can_delete`, `can_change_status` and `status_options`: as in the list.
         - `company_info`: the company record (page header).
 
         Only payments the list shows can be opened (see `SalesPaymentId`); any other returns `404`.
@@ -31944,6 +33261,18 @@ paths:
                                     type: [integer, "null"]
                                   can_approve:
                                     type: boolean
+                                    description: The "Cheque Clear" button (not the payment approval, see `can_change_status`).
+                                  can_edit:
+                                    type: boolean
+                                  can_delete:
+                                    type: boolean
+                                  can_change_status:
+                                    type: boolean
+                                  status_options:
+                                    type: array
+                                    items:
+                                      type: string
+                                      enum: [Approved, Pending, Inactive]
                                   sale:
                                     type: [object, "null"]
                                     additionalProperties: true
@@ -31982,8 +33311,14 @@ paths:
                     payment_date: "2026-11-16"
                     purpose_voucher_no: SAID00010116
                     credit_formatted: "3,500.0000"
+                    pending_rows: null
+                    approved_by: null
                     pending_cheque_id: 3659
                     can_approve: true
+                    can_edit: true
+                    can_delete: true
+                    can_change_status: false
+                    status_options: []
                     sale_payment_details:
                       - id: 29523
                         voucher_id: 10116
@@ -32025,9 +33360,15 @@ paths:
         saved by `admin/sales-transaction-sale-payment-update/{id}`). Body, checks and results are as
         `POST /sales-payments`; the payment's own saved amounts are counted back into each voucher's due for
         the over-payment check. Use `GET /sales-payments/{id}` (`details.sale_payment_details`) to fill the
-        form. **No status check** (as on the web).
+        form.
 
-        Saving uses the existing `SalesPaymentService::update()` unchanged, in **one transaction**:
+        - **Status rule (API only):** only a `Pending` payment can be edited; any other status gets `409`.
+        - A Pending payment **not posted yet** (manual approval, `pending_rows` not null): only the header and
+          `pending_rows` are written; it keeps its status and nothing is posted. Fill the form from
+          `details.pending_rows` (it has no `sale_payment_details` yet).
+
+        Otherwise (a Bank payment waiting for its cheque to be cleared) saving uses the existing
+        `SalesPaymentService::update()`, in **one transaction**:
 
         - `cleanUp()` removes the payment's pending cheque, journals and detail rows and takes its old
           amounts off the sales' `paid_amount` / `due_amount`.
@@ -32115,6 +33456,19 @@ paths:
         "404":
           $ref: "#/components/responses/SalesPaymentNotFound"
 
+        "409":
+          description: "The payment's status does not allow it (`errors.status`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Approved sales payment cannot be edited.
+                errors:
+                  status: Approved
+
         "419":
           $ref: "#/components/responses/CsrfMismatch"
 
@@ -32139,8 +33493,11 @@ paths:
       summary: Delete sales payment
       description: |
         Deletes a customer payment with the existing service code (`SalesPaymentService::destroy()`, as the web
-        `admin/sales-transaction-sale-payment-delete/{id}`), in **one transaction**. **No status check.**
+        `admin/sales-transaction-sale-payment-delete/{id}`), in **one transaction**.
 
+        - **Status rule (API only):** a `Pending`, `Cancel` or `Inactive` payment can be deleted; an
+          `Approved` (or `Dishonoured`) payment gets `409`. A payment not posted yet (manual approval) is only
+          soft-deleted (nothing to undo).
         - The payment's pending cheque, journals (general and general ledger), detail rows and the payment are
           soft-deleted, and its amounts are taken off the sales' `paid_amount` / `due_amount`.
         - `200` with `code: 204` "Data Deleted" — deleted.
@@ -32181,6 +33538,19 @@ paths:
         "404":
           $ref: "#/components/responses/SalesPaymentNotFound"
 
+        "409":
+          description: "The payment's status does not allow it (`errors.status`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Approved sales payment cannot be deleted.
+                errors:
+                  status: Approved
+
         "419":
           $ref: "#/components/responses/CsrfMismatch"
 
@@ -32198,6 +33568,109 @@ paths:
                 success: false
                 message: Sales payment could not be deleted.
                 errors: Server Error
+
+  /sales-payments/{id}/payment-status/{status}:
+    patch:
+      tags:
+        - Sales Payments
+      summary: Change sales payment status (approve / inactive / pending)
+      description: |
+        API only (the web has no status route for sales payments).
+
+        **Allowed changes**, only for a payment **not posted yet** (`pending_rows` not null): Pending →
+        `Approved` or `Inactive`; Inactive → `Pending`. Any other change returns `409` (Approved, Cancel and
+        Dishonoured cannot change). With General Setup `sales_payment_approval` = `Pending Approval` a payment
+        is saved `Pending` and not posted; with `Auto Approval` (or empty) it is posted at once.
+
+        - `Approved`: in one transaction, what an auto-approved save does is done from its `pending_rows`: a
+          payment detail row for each voucher row, the sales' `paid_amount` / `due_amount` and the journal (and
+          the advance row, if any); then `approved_by` = the logged-in user and `pending_rows` cleared. First
+          each row is checked against the voucher's due now: a row above its due gives `422` (as on create) -
+          another payment may have been approved since this one was saved.
+          - **Cash and other types:** `status` becomes `Approved`.
+          - **Bank (two steps):** the pending cheque is made too, and `status` **stays `Pending`** until the
+            cheque is cleared with `PUT /sales-pending-cheques/{id}/status` (then `Approved`, or `Dishonoured`
+            / `Cancel`). While it waits for the cheque this endpoint returns `409`.
+        - `Pending` / `Inactive`: the status only (nothing is posted).
+        - `500`: saving failed (rolled back).
+
+        Required permission (every status):
+        `module:sales-transaction.menu:receive-sales-payment.permission:approve`
+      operationId: changeSalesPaymentStatus
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/SalesPaymentId"
+        - name: status
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [Approved, Pending, Inactive]
+
+      responses:
+        "200":
+          description: Status changed (a Bank payment is posted and stays `Pending` until its cheque is cleared).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Status Update
+                data: Updata Successfully
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/SalesPaymentNotFound"
+
+        "409":
+          description: The change is not allowed for the payment's status, or the payment is already posted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                notAllowed:
+                  summary: Status cannot change
+                  value:
+                    code: 409
+                    success: false
+                    message: A Approved sales payment cannot be changed to Inactive.
+                    errors:
+                      status: Approved
+                      allowed: []
+                waitingForCheque:
+                  summary: Bank payment waiting for its cheque
+                  value:
+                    code: 409
+                    success: false
+                    message: This sales payment is already posted and is waiting for its cheque to be cleared.
+                    errors:
+                      status: Pending
+                      allowed: []
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          $ref: "#/components/responses/SalesPaymentValidationError"
+
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
 
 components:
   securitySchemes:
@@ -32697,6 +34170,17 @@ components:
       required: true
       description: |
         Journal voucher ID. A non-numeric ID returns `422`; an unknown ID, or a voucher of a branch outside
+        the user's branch access, returns `404`.
+      schema:
+        type: integer
+      example: 25
+
+    ContraVoucherId:
+      name: id
+      in: path
+      required: true
+      description: |
+        Contra voucher ID. A non-numeric ID returns `422`; an unknown ID, or a voucher of a branch outside
         the user's branch access, returns `404`.
       schema:
         type: integer
@@ -36211,6 +37695,7 @@ components:
             purchases_return_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
             purchases_mrr: {type: string, enum: ["Yes", "No"], example: "Yes"}
             mrr_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            purchases_payment_approval: {description: "Pending Approval: purchases payments are saved Pending and posted on approval. Empty counts as Auto.", type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
             purchases_sms: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
             purchases_email: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
             purchases_download: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
@@ -36229,6 +37714,7 @@ components:
             sales_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
             sales_return_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
             sales_loan_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            sales_payment_approval: {description: "Pending Approval: sales payments are saved Pending and posted on approval. Empty counts as Auto.", type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
             delivery_challan: {type: string, enum: ["Yes", "No"], example: "Yes"}
             challan_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
             sales_commission: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
@@ -36439,6 +37925,7 @@ components:
             purchases_return_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
             purchases_mrr: {type: string, enum: ["Yes", "No"], example: "Yes"}
             mrr_approval: {description: "Required when `purchases_mrr` is `Yes`.", type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            purchases_payment_approval: {description: "Pending Approval: purchases payments are saved Pending and posted on approval (PATCH /purchases-payments/{id}/payment-status/Approved).", type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
             purchases_sms: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
             purchases_email: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
             purchases_download: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
@@ -36459,6 +37946,7 @@ components:
             sales_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
             sales_return_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
             sales_loan_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
+            sales_payment_approval: {description: "Pending Approval: sales payments are saved Pending and posted on approval (PATCH /sales-payments/{id}/payment-status/Approved).", type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
             delivery_challan: {type: string, enum: ["Yes", "No"], example: "Yes"}
             challan_approval: {description: "Required when `delivery_challan` is `Yes`.", type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
             sales_commission: {type: [string, "null"], enum: ["Yes", "No", null], example: "No"}
@@ -38035,6 +39523,219 @@ components:
           description: Saved as the sent text (the web form posts no file).
           example: test
 
+    ContraVoucherRow:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 25
+        date:
+          type: string
+          format: date
+          example: "2026-12-14"
+        voucher_no:
+          type: string
+          example: CVID00000025
+        account_type:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+              example: test
+        branch:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+              example: test
+        debit:
+          type: string
+          description: Total debit, formatted like the web list.
+          example: "800.00"
+        credit:
+          type: string
+          description: Total credit, formatted like the web list.
+          example: "800.00"
+        supplier:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+              example: test
+        customer:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+              example: test
+        note:
+          type: [string, "null"]
+          example: test
+        status:
+          type: string
+          enum: [Approved, Pending, Inactive, Cancel]
+          example: Approved
+        can_edit:
+          type: boolean
+          description: The edit permission and the voucher is Approved or Pending.
+        can_delete:
+          type: boolean
+          description: The delete permission (any status).
+        can_show:
+          type: boolean
+          description: The view permission.
+        can_change_status:
+          type: boolean
+          description: "`status_options` is not empty."
+        status_options:
+          type: array
+          description: Statuses the user can change it to (status rules and the change-status permission).
+          items:
+            type: string
+            enum: [Approved, Inactive]
+          example: [Inactive]
+
+    ContraVoucherDetails:
+      type: object
+      description: The contra_vouchers row with `customer`, `supplier`, `branch`, `account_type`, `contra_voucher_ledger` (rows with their account) and the added fields.
+      additionalProperties: true
+      properties:
+        id:
+          type: integer
+          example: 25
+        voucher_no:
+          type: string
+          example: CVID00000025
+        date:
+          type: string
+          format: date
+          example: "2026-12-14"
+        debit:
+          type: string
+          example: "800.000000"
+        credit:
+          type: string
+          example: "800.000000"
+        status:
+          type: string
+          enum: [Approved, Pending, Inactive, Cancel]
+          example: Approved
+        documents:
+          type: [string, "null"]
+          description: Path of the document; send it back unchanged (or leave it out) to keep it on update.
+          example: public/uploads/contraVoucher/25/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
+        documents_url:
+          type: [string, "null"]
+          description: Full URL to view / download the document.
+          example: http://localhost/storage/uploads/contraVoucher/25/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
+        total_debit:
+          type: number
+          example: 800
+        total_credit:
+          type: number
+          example: 800
+        total_debit_formatted:
+          type: string
+          example: "800.00"
+        total_credit_formatted:
+          type: string
+          example: "800.00"
+        amount_in_word:
+          type: string
+          example: "Eight Hundred Only"
+        can_edit:
+          type: boolean
+        can_delete:
+          type: boolean
+        can_show:
+          type: boolean
+        can_change_status:
+          type: boolean
+        status_options:
+          type: array
+          items:
+            type: string
+            enum: [Approved, Inactive]
+          example: [Inactive]
+        contra_voucher_ledger:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    ContraVoucherInput:
+      type: object
+      required: [date, branch_id, debit_id, debit, credit]
+      properties:
+        date:
+          type: string
+          format: date
+          description: On or after the general setup `opening_date` (not checked when it is not set); an earlier date returns `422`.
+          example: "2026-12-14"
+        branch_id:
+          type: integer
+          description: One of the user's branches.
+          example: 1
+        account_type_id:
+          type: [integer, "null"]
+          description: Type.
+          example: 5
+        supplier_id:
+          type: [integer, "null"]
+        customer_id:
+          type: [integer, "null"]
+        miscellaneous:
+          type: [string, "null"]
+          maxLength: 255
+          example: test
+        debit_id:
+          type: array
+          description: The account of each row (debit and credit rows; the web form's field name). Distinct posted accounts, at least two.
+          minItems: 2
+          uniqueItems: true
+          items:
+            type: integer
+          example: [4, 5]
+        debit:
+          type: array
+          description: Debit amount per `debit_id`, same order and count. 0 or null on a credit row. Up to 6 decimal places.
+          items:
+            type: [number, "null"]
+            minimum: 0
+            maximum: 99999999999999
+          example: [800, 0]
+        credit:
+          type: array
+          description: Credit amount per `debit_id`, same order and count. 0 or null on a debit row. Up to 6 decimal places. The total must equal the total debit.
+          items:
+            type: [number, "null"]
+            minimum: 0
+            maximum: 99999999999999
+          example: [0, 800]
+        memo:
+          type: array
+          description: One memo per row, same order. Missing values are saved empty.
+          items:
+            type: [string, "null"]
+          example: [test, test]
+        note:
+          type: [string, "null"]
+          example: test
+        documents:
+          type: [string, "null"]
+          description: |
+            A path from `POST /contra-vouchers/documents` (the logged-in user's upload from the last 24 hours),
+            or on update the voucher's current path. A file is not accepted (`422`).
+          example: public/uploads/contraVoucher/tmp/1/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
+
     PurchasesPaymentRow:
       type: object
       properties:
@@ -38073,12 +39774,23 @@ components:
           example: Approved
         can_edit:
           type: boolean
-          description: Edit permission (the web list shows Edit without a permission check).
-          example: true
+          description: Edit permission and the payment is `Pending` (API status rule).
+          example: false
         can_delete:
           type: boolean
-          description: Delete permission.
-          example: true
+          description: Delete permission and the payment is `Pending`, `Cancel` or `Inactive` (API status rule).
+          example: false
+        can_change_status:
+          type: boolean
+          description: "`status_options` is not empty."
+          example: false
+        status_options:
+          type: array
+          description: "Statuses it can be changed to with `PATCH /purchases-payments/{id}/payment-status/{status}` (Pending → Approved | Inactive, Inactive → Pending); empty without the approve permission."
+          items:
+            type: string
+            enum: [Approved, Pending, Inactive]
+          example: []
         can_show:
           type: boolean
           description: View permission.
@@ -38218,6 +39930,13 @@ components:
         status:
           type: string
           example: Approved
+        pending_rows:
+          type: [string, "null"]
+          description: "Manual approval: the voucher rows (JSON of `purchases_voucher_id`, `purchases_form_id`, `credit`, `credit_total`) of a payment not posted yet; null once posted (or with auto approval)."
+          example: null
+        approved_by:
+          type: [integer, "null"]
+          description: The user who approved it with `PATCH .../payment-status/Approved`.
         updated_by:
           type: [integer, "null"]
         created_by:
@@ -38734,11 +40453,11 @@ components:
           example: Approved
         can_edit:
           type: boolean
-          description: Edit permission (no status check, as on the web).
+          description: Edit permission and the MRR is `Pending`.
           example: true
         can_delete:
           type: boolean
-          description: Delete permission (no status check, as on the web).
+          description: Delete permission and the MRR is `Pending`, `Cancel` or `Inactive`.
           example: true
         can_show:
           type: boolean
@@ -38751,9 +40470,9 @@ components:
         status_options:
           type: array
           description: >-
-            Statuses this MRR can be changed to with `PATCH /purchases-mrrs/{id}/status/{status}`: the allowed
-            changes (Pending → Approved | Inactive, Inactive → Pending) the user has the permission for
-            (Approved needs approve, the others change-status). Empty for an Approved or Cancel MRR.
+            Statuses this MRR can be changed to with `PATCH /purchases-mrrs/{id}/mrr-status/{status}`: the allowed
+            changes (Pending → Approved | Inactive, Inactive → Pending); empty without the approve permission
+            and for an Approved or Cancel MRR.
           items:
             type: string
             enum: [Approved, Pending, Inactive]
@@ -38971,6 +40690,12 @@ components:
                 documents_url:
                   type: string
                   description: Relative URL of `documents` (`imageUrl()`); empty when there is none.
+                can_edit:
+                  type: boolean
+                  description: Edit permission and the MRR is `Pending`.
+                can_delete:
+                  type: boolean
+                  description: Delete permission and the MRR is `Pending`, `Cancel` or `Inactive`.
                 can_change_status:
                   type: boolean
                   description: "`status_options` is not empty."
@@ -38978,9 +40703,9 @@ components:
                 status_options:
                   type: array
                   description: >-
-                    Statuses this MRR can be changed to with `PATCH /purchases-mrrs/{id}/status/{status}`: the allowed
-                    changes (Pending → Approved | Inactive, Inactive → Pending) the user has the permission for
-                    (Approved needs approve, the others change-status). Empty for an Approved or Cancel MRR.
+                    Statuses this MRR can be changed to with `PATCH /purchases-mrrs/{id}/mrr-status/{status}`: the allowed
+                    changes (Pending → Approved | Inactive, Inactive → Pending); empty without the approve permission
+                    and for an Approved or Cancel MRR.
                   items:
                     type: string
                     enum: [Approved, Pending, Inactive]
@@ -39744,12 +41469,23 @@ components:
           example: 3659
         can_edit:
           type: boolean
-          description: Edit permission.
+          description: Edit permission and the payment is `Pending` (API status rule).
           example: true
         can_delete:
           type: boolean
-          description: Delete permission.
+          description: Delete permission and the payment is `Pending`, `Cancel` or `Inactive` (API status rule).
           example: true
+        can_change_status:
+          type: boolean
+          description: "`status_options` is not empty."
+          example: false
+        status_options:
+          type: array
+          description: "Statuses it can be changed to with `PATCH /sales-payments/{id}/payment-status/{status}` (not posted yet: Pending → Approved | Inactive, Inactive → Pending); empty once posted (also a Bank payment waiting for its cheque) or without the approve permission."
+          items:
+            type: string
+            enum: [Approved, Pending, Inactive]
+          example: []
         can_show:
           type: boolean
           description: View permission.
@@ -39816,8 +41552,15 @@ components:
           type: [string, "null"]
         status:
           type: string
-          description: "`Approved`, or `Pending` for a Bank payment until its cheque is cleared (`Cancel` when the cheque is cancelled)."
+          description: "`Approved`, or `Pending` for a Bank payment until its cheque is cleared (`Cancel` when the cheque is cancelled). With manual approval also `Pending` until approved (`pending_rows` not null), or `Inactive`."
           example: Pending
+        pending_rows:
+          type: [string, "null"]
+          description: "Manual approval: the voucher rows (JSON of `sale_voucher_id`, `sale_form_id`, `credit`, `credit_total`, `deposit_date`) of a payment not posted yet; null once posted (or with auto approval)."
+          example: null
+        approved_by:
+          type: [integer, "null"]
+          description: The user who approved it with `PATCH .../payment-status/Approved` (not the cheque clear).
         updated_by:
           type: [integer, "null"]
         created_by:
@@ -40039,10 +41782,27 @@ components:
           enum: [Approved, Inactive, Pending, Cancel, Partial Received]
         can_edit:
           type: boolean
+          description: Edit permission and the challan is `Pending`.
         can_delete:
           type: boolean
+          description: Delete permission and the challan is `Pending`, `Cancel` or `Inactive`.
         can_show:
           type: boolean
+          description: View permission.
+        can_change_status:
+          type: boolean
+          description: "`status_options` is not empty."
+          example: false
+        status_options:
+          type: array
+          description: >-
+            Statuses this challan can be changed to with `PATCH /delivery-challans/{id}/challan-status/{status}`:
+            the allowed changes (Pending → Approved | Inactive, Inactive → Pending); empty without the approve
+            permission and for an Approved or Cancel challan.
+          items:
+            type: string
+            enum: [Approved, Pending, Inactive]
+          example: []
 
     DeliveryChallan:
       type: object
@@ -40173,8 +41933,24 @@ components:
           description: Sum of the rows' `approved_quantity`; calculated, so a number.
         can_edit:
           type: boolean
+          description: Edit permission and the challan is `Pending`.
         can_delete:
           type: boolean
+          description: Delete permission and the challan is `Pending`, `Cancel` or `Inactive`.
+        can_change_status:
+          type: boolean
+          description: "`status_options` is not empty."
+          example: false
+        status_options:
+          type: array
+          description: >-
+            Statuses this challan can be changed to with `PATCH /delivery-challans/{id}/challan-status/{status}`:
+            the allowed changes (Pending → Approved | Inactive, Inactive → Pending); empty without the approve
+            permission and for an Approved or Cancel challan.
+          items:
+            type: string
+            enum: [Approved, Pending, Inactive]
+          example: []
 
     DeliveryChallanInput:
       type: object
@@ -43204,6 +44980,30 @@ components:
             errors: abc
 
     JournalVoucherInvalidId:
+      description: The ID is not numeric.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 203
+            success: false
+            message: Invalid ID
+            errors: abc
+
+    ContraVoucherNotFound:
+      description: No contra voucher with this ID, or a voucher of a branch outside the user's branch access.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 404
+            success: false
+            message: Not Found
+            errors: Data Not Found
+
+    ContraVoucherInvalidId:
       description: The ID is not numeric.
       content:
         application/json:
