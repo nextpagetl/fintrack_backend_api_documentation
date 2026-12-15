@@ -45376,8 +45376,8 @@ components:
             timezone: {type: [string, "null"], description: One of `options.timezone`., example: Asia/Dhaka}
             dateformat: {type: [string, "null"], description: One of `options.dateformat`., example: DD-MM-YYYY}
             opening_date: {type: [string, "null"], format: date, example: "2026-01-01"}
-            decimal_separate: {type: [string, "null"], description: One of `options.separator`., example: ","}
-            thousand_separate: {type: [string, "null"], description: One of `options.separator`., example: ","}
+            decimal_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`).", example: ","}
+            thousand_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`).", example: ","}
             price_calculate_type: {type: [string, "null"], description: One of `options.price_calculate_type`., example: Round}
             price_decimal_point: {type: [integer, "null"], minimum: 0, maximum: 6, example: 2}
             discount_type: {type: [string, "null"], description: One of `options.discount_type`., example: Discount %}
@@ -45615,8 +45615,8 @@ components:
             timezone: {type: [string, "null"], description: One of `options.timezone`., example: Asia/Dhaka}
             dateformat: {type: [string, "null"], description: One of `options.dateformat`., example: DD-MM-YYYY}
             opening_date: {type: [string, "null"], format: date, description: "`Y-m-d`. `null` clears the date.", example: "2026-01-01"}
-            decimal_separate: {type: [string, "null"], description: One of `options.separator`., example: ","}
-            thousand_separate: {type: [string, "null"], description: One of `options.separator`., example: ","}
+            decimal_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`).", example: ","}
+            thousand_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`).", example: ","}
             price_calculate_type: {type: [string, "null"], description: One of `options.price_calculate_type`., example: Round}
             price_decimal_point: {type: [integer, "null"], minimum: 0, maximum: 6, example: 2}
             discount_type: {type: [string, "null"], description: One of `options.discount_type`., example: Discount %}
