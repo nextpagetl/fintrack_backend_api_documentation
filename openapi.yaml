@@ -703,6 +703,11 @@ paths:
 
         `column_view_config` is the user's own list of visible columns per module + menu, as last
         saved with `PUT /column-view-config`, or `null` when the user has never saved it.
+
+        `general_setup` holds values of the general setup that every user needs (no general setup
+        permission is required). `default_datatable_list_number` is the number of rows per list page, as
+        saved in `PUT /general-setup` (`form_name = general`), or `null` when it is not set. It is not
+        changed: send it as `per_page` to the list endpoints, which take at most `100`.
       operationId: getCurrentUser
 
       security:
@@ -759,6 +764,8 @@ paths:
                           address: Test Address, Dhaka
                           phone: "+8801700000000"
                           email: test.company@example.com
+                        general_setup:
+                          default_datatable_list_number: 10
                         status: Approved
                         email_verified_at: null
                 withoutRole:
@@ -781,6 +788,8 @@ paths:
                           address: Test Address, Dhaka
                           phone: "+8801700000000"
                           email: test.company@example.com
+                        general_setup:
+                          default_datatable_list_number: null
                         status: Approved
                         email_verified_at: null
 
@@ -23188,7 +23197,8 @@ paths:
         - `coa_configuration` accounts are `{id, name}` (`null` when not set); `cheque_clearance_accounts` is a
           list of them. The update takes only the IDs.
         - `general.currency` is the saved currency, or `null` when it does not exist.
-        - `options`: `separator` is for both separator fields, `approval` for every approval field and `yes_no`
+        - `options`: `separator` is for `thousand_separate`, `decimal_separator` for `decimal_separate`,
+          `approval` for every approval field and `yes_no`
           for every Yes/No field. `accounts` (posting accounts) and `account_groups` are Approved accounts;
           filter them by `account_type_id` (see the table in `PUT /general-setup`).
 
@@ -23237,7 +23247,7 @@ paths:
                     timezone: Asia/Dhaka
                     dateformat: DD-MM-YYYY
                     opening_date: "2026-01-01"
-                    decimal_separate: ","
+                    decimal_separate: "."
                     thousand_separate: ","
                     price_calculate_type: Round
                     price_decimal_point: 2
@@ -23334,6 +23344,7 @@ paths:
                     timezone: [Asia/Dhaka]
                     dateformat: [DD-MM-YYYY, YYYY-MM-DD, DD.MM.YYYY, YYYY.MM.DD, "DD,MM,YYYY", "YYYY,MM,DD", MmmDDYYYY]
                     separator: [",", "-"]
+                    decimal_separator: [",", "-", "."]
                     approval: [Auto Approval, Pending Approval]
                     discount_type: [Discount %, Fixed Dis, Dis./PCS]
                     currency_position: [Left, Right]
@@ -23372,10 +23383,23 @@ paths:
           `purchases_mrr`, and `mrr_approval` when it is `Yes`; `sales`: `delivery_challan`, and
           `challan_approval` when it is `Yes`.
         - **Other fields are optional:** a field not sent, or sent as `null`, keeps its current value.
-        - **Clearing:** only `opening_date` (`null`) and `cheque_clearance_accounts` (`null` or `[]`) can be
-          cleared; leave them out to keep them.
+        - **Clearing:** only `opening_date` (`null`), `decimal_separate` (`null`), `thousand_separate` (`null`)
+          and `cheque_clearance_accounts` (`null` or `[]`) can be cleared; leave them out to keep them.
         - Dropdown values must be one of the `options` of `GET /general-setup`, or the value already saved.
-        - `decimal_separate` and `thousand_separate`: one of `options.separator` (now `,` or `-`).
+        - **Separators** (`form_name = general`):
+
+          | Field | Allowed values | `null` |
+          |---|---|---|
+          | `decimal_separate` | one of `options.decimal_separator` (now `,`, `-` or `.`) | clears it |
+          | `thousand_separate` | one of `options.separator` (now `,` or `-`) | clears it |
+
+          - The two must be different. Both may be `null`, or one of them.
+          - A separator not sent keeps its saved value, and that value is used in the check: e.g. sending only
+            `thousand_separate: ","` while `decimal_separate` is saved as `,` fails.
+          - The check runs only when at least one of them is sent.
+          - A failed check returns `422` with the error on `decimal_separate`.
+          - Prices are printed with `.` as the decimal point and `thousand_separate` between thousands
+            (no separator when it is `null`); `decimal_separate` is only saved.
         - Prefixes are text of at most 25 characters.
         - `is_store` is saved as `false` when `is_branch` is `No`.
         - `status` is set to `Approved`, and the whole application cache is cleared after saving.
@@ -23441,7 +23465,7 @@ paths:
                   timezone: Asia/Dhaka
                   dateformat: DD-MM-YYYY
                   opening_date: "2026-01-01"
-                  decimal_separate: ","
+                  decimal_separate: "."
                   thousand_separate: ","
                   price_calculate_type: Round
                   price_decimal_point: 2
@@ -23583,7 +23607,7 @@ paths:
                     timezone: Asia/Dhaka
                     dateformat: DD-MM-YYYY
                     opening_date: "2026-01-01"
-                    decimal_separate: ","
+                    decimal_separate: "."
                     thousand_separate: ","
                     price_calculate_type: Round
                     price_decimal_point: 2
@@ -23714,6 +23738,15 @@ paths:
                     errors:
                       mrr_approval:
                         - The mrr approval field is required when purchases mrr is Yes.
+                sameSeparators:
+                  summary: decimal_separate and thousand_separate are the same
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The decimal separate and thousand separate must be different. "
+                    errors:
+                      decimal_separate:
+                        - The decimal separate and thousand separate must be different.
                 wrongAccount:
                   summary: Account of the wrong type, inactive or unknown
                   value:
@@ -42125,6 +42158,16 @@ components:
               type: [string, "null"]
               format: email
               example: test.company@example.com
+        general_setup:
+          type: object
+          description: Values of the general setup that every user needs. Always present.
+          properties:
+            default_datatable_list_number:
+              type: [integer, "null"]
+              description: |
+                Rows per list page, as saved in the general setup (`1`-`127`); `null` when not set.
+                Not changed: list endpoints take `per_page` up to `100`.
+              example: 10
         status:
           type: string
           example: Approved
@@ -45377,8 +45420,8 @@ components:
             timezone: {type: [string, "null"], description: One of `options.timezone`., example: Asia/Dhaka}
             dateformat: {type: [string, "null"], description: One of `options.dateformat`., example: DD-MM-YYYY}
             opening_date: {type: [string, "null"], format: date, example: "2026-01-01"}
-            decimal_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`).", example: ","}
-            thousand_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`).", example: ","}
+            decimal_separate: {type: [string, "null"], description: "One of `options.decimal_separator` (now `,`, `-` or `.`). `null` when not set.", example: "."}
+            thousand_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`). `null` when not set.", example: ","}
             price_calculate_type: {type: [string, "null"], description: One of `options.price_calculate_type`., example: Round}
             price_decimal_point: {type: [integer, "null"], minimum: 0, maximum: 6, example: 2}
             discount_type: {type: [string, "null"], description: One of `options.discount_type`., example: Discount %}
@@ -45536,6 +45579,11 @@ components:
           items: {type: string}
         separator:
           type: array
+          description: Values of `thousand_separate`.
+          items: {type: string}
+        decimal_separator:
+          type: array
+          description: Values of `decimal_separate`.
           items: {type: string}
         approval:
           type: array
@@ -45616,8 +45664,8 @@ components:
             timezone: {type: [string, "null"], description: One of `options.timezone`., example: Asia/Dhaka}
             dateformat: {type: [string, "null"], description: One of `options.dateformat`., example: DD-MM-YYYY}
             opening_date: {type: [string, "null"], format: date, description: "`Y-m-d`. `null` clears the date.", example: "2026-01-01"}
-            decimal_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`).", example: ","}
-            thousand_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`).", example: ","}
+            decimal_separate: {type: [string, "null"], description: "One of `options.decimal_separator` (now `,`, `-` or `.`). Must be different from `thousand_separate`. `null` clears it.", example: "."}
+            thousand_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`). Must be different from `decimal_separate`. `null` clears it.", example: ","}
             price_calculate_type: {type: [string, "null"], description: One of `options.price_calculate_type`., example: Round}
             price_decimal_point: {type: [integer, "null"], minimum: 0, maximum: 6, example: 2}
             discount_type: {type: [string, "null"], description: One of `options.discount_type`., example: Discount %}
