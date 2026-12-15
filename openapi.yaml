@@ -23375,6 +23375,7 @@ paths:
         - **Clearing:** only `opening_date` (`null`) and `cheque_clearance_accounts` (`null` or `[]`) can be
           cleared; leave them out to keep them.
         - Dropdown values must be one of the `options` of `GET /general-setup`, or the value already saved.
+        - `decimal_separate` and `thousand_separate`: one of `options.separator` (now `,` or `-`).
         - Prefixes are text of at most 25 characters.
         - `is_store` is saved as `false` when `is_branch` is `No`.
         - `status` is set to `Approved`, and the whole application cache is cleared after saving.
