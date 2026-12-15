@@ -71,7 +71,7 @@ info:
 
     ## Permissions
     Role, branch, store, division, district, upazila, union, employee, department, customer group, customer media, customer, supplier group, supplier, unit,
-    brand, product category, product type, bank account, account type, pay head config, debit note reason, credit note reason, inventory adjustment reason, cost center, non-inventory, account group, chart of account, product, customer opening, supplier opening, inventory opening, opening balance, company, fiscal year, currency, vehicle, user, general setup, purchases, inventory adjustment, sales quotation, sales, sales return, sales return without reference, purchase return, loan, loan return and return report endpoints also need a Spatie permission, named
+    brand, product category, product type, bank account, account type, pay head config, debit note reason, credit note reason, inventory adjustment reason, cost center, non-inventory, account group, chart of account, product, customer opening, supplier opening, inventory opening, opening balance, company, fiscal year, currency, vehicle, user, general setup, purchases, inventory adjustment, sales quotation, sales, sales return, sales return without reference, purchase return, purchase return without reference, loan, loan return and return report endpoints also need a Spatie permission, named
     `module:<module>.menu:<menu>.permission:<action>`. The required permission is listed in
     each endpoint's description; without it the API returns `403`. The `superadmin` role
     passes every permission check.
@@ -229,6 +229,8 @@ tags:
     description: Goods a customer brings back without a sale to point at (Return → Sales Return Without Reference)
   - name: Purchase Returns
     description: Goods sent back to the supplier from an approved purchase (Return → Purchases Return)
+  - name: Purchase Returns Without Reference
+    description: Goods sent back to a supplier without naming the purchase they came on (Return → Purchases Return Without Reference)
   - name: Loans
     description: Goods lent to a customer (Loan Transaction → Loan)
   - name: Loan Returns
@@ -26042,8 +26044,8 @@ paths:
         `admin/inventory-transaction-purchases-payment-list`). Same rows as the web list:
 
         - Only the logged-in user's company, dated on or after the **opening date**, `credit` > 0, and no
-          payment detail of form 2 (Payment Voucher), 3 (Receive Voucher), 7 (Purchases Return) or
-          22 (Debit Note).
+          payment detail of form 2 (Payment Voucher), 3 (Receive Voucher), 7 (Purchases Return), 22 (Debit Note)
+          or 26 (Purchases Return Without Reference).
         - **Branch limit:** only payments of the branches the user's roles have a branch access permission
           for. Superadmin sees every branch.
         - `credit` (the web "Payment" column) is formatted like the web list; `date` is `Y-m-d`.
@@ -35978,6 +35980,1426 @@ paths:
                       record:
                         - The purchase return is Approved; only a Pending return can be approved or cancelled.
 
+  /purchase-returns-without-reference:
+    get:
+      tags: [Purchase Returns Without Reference]
+      summary: List purchase returns without reference
+      operationId: listPurchaseReturnsWithoutRef
+      description: |
+        Paginated list of the user's company and branches, newest first.
+
+        Required permission: `module:return.menu:purchases-return-without-reference.permission:view`
+
+        **Frontend: how to show the list**
+        - Numbered pages (1, 2, 3 … N): send `page` and `per_page`; draw the pager from `data.meta.last_page`
+          and show `data.meta.total`. `from` / `to` give "showing 21–40 of 500". A page past the end gives an empty
+          `data.data` (go back to `last_page`).
+        - Keep `page`, `per_page`, `search`, filters and `sort` / `direction` in the page URL, so reload / back keeps the view.
+          Go back to `page=1` whenever the search, a filter or the sort changes.
+        - Search box: wait 300–500 ms after the last key press (debounce) before calling, and cancel the previous call
+          (AbortController). The search matches **from the start**: voucher number (`PRWR0000012` → `PRWR00000123`), a bare
+          number as the full voucher number (`123` → `PRWR00000123`) and the supplier's name (`Ben` → `Bengal Chem Traders`).
+          Text in the middle of a word is not found; say so in the placeholder ("Voucher no. or supplier…").
+        - Amounts are plain numbers: format them in the client (decimals, thousand separator).
+        - After a create, edit, approval or delete, call the list again: the new total shows at once.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: per_page
+          in: query
+          description: Rows per page, 1–100 (more gives `422`).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: search
+          in: query
+          description: Matches from the start (see the description). Up to 100 characters.
+          schema:
+            type: string
+            maxLength: 100
+          example: PRWR0000000
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [Approved, Pending, Cancel]
+        - name: supplier_id
+          in: query
+          schema:
+            type: integer
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+        - name: sort
+          in: query
+          description: Any other value gives `422`.
+          schema:
+            type: string
+            enum: [id, date, voucher_no, payment_type, total_qty, grand_total, paid_amount, status, created_at]
+            default: id
+        - name: direction
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+      responses:
+        '200':
+          description: One page of the list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          data:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/PurchaseReturnWithoutRefRow'
+                          meta:
+                            $ref: '#/components/schemas/ReturnListMeta'
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  data:
+                    - id: 47
+                      date: '2026-12-15'
+                      voucher_no: PRWR00000001
+                      supplier:
+                        id: 1
+                        name: Bengal Chem Traders
+                      branch:
+                        id: 1
+                        name: Dhaka
+                      store:
+                        id: 1
+                        name: Karamtola
+                      payment_type: Credit
+                      note: damaged
+                      documents_url: null
+                      total_qty: 3
+                      subtotal: 1200
+                      total_supplementary_duty: 0
+                      total_vat: 0
+                      deduction_amount: 60
+                      grand_total: 1140
+                      cost_of_goods: 1350
+                      paid_amount: 0
+                      status: Approved
+                      created_by:
+                        id: 2
+                        name: Admin
+                      approved_by:
+                        id: 2
+                        name: Admin
+                      items_count: 1
+                      company_id: 1
+                      created_at: '2026-12-15T12:44:51+06:00'
+                      updated_at: '2026-12-15T12:44:51+06:00'
+                  meta:
+                    current_page: 1
+                    last_page: 1
+                    per_page: 5
+                    total: 1
+                    from: 1
+                    to: 1
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: Invalid query
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                success: false
+                message: Validation Failed.
+                errors:
+                  sort: [The selected sort is invalid.]
+    post:
+      tags: [Purchase Returns Without Reference]
+      summary: Create a purchase return without reference
+      operationId: createPurchaseReturnWithoutRef
+      description: |
+        Goods sent back to a supplier without naming the purchase they came on. The user picks the supplier, store,
+        products and batches; **the goods must be in the store** (lines of the same product and batch are added up).
+
+        **Amounts** (worked out by the server):
+        - unit price: what the supplier credits. Empty = the batch's **average cost** (the form should prefill it
+          with the batch's `unit_price` from `options.batches` / `…/lookups/batches`; the user may change it).
+        - base = quantity × unit price; SD and VAT on the base when VAT & SD is on; deduction = base × deduction % / 100
+          (what the supplier keeps); line total = base + SD + VAT; grand total = Σ line total − Σ deduction.
+        - `cost_of_goods` = quantity × average cost: the value that leaves the stock.
+
+        **Posting** (at once with automatic approval, `settings.auto_approval`; otherwise `Pending` until approved):
+        - supplier's due goes down by the grand total;
+        - journal: Dr Accounts Payable (grand total), Cr Inventory Stock (cost of goods + SD + VAT), the difference
+          to the purchase return deduction account (debit when the price is below the cost or there is a deduction,
+          credit when the price is above the cost), and Dr VAT & SD expense / Cr VAT & SD payable for SD + VAT. With
+          unit price = average cost and no deduction it is the same journal as a purchase return;
+        - `Cash`: the refund `paid_amount` (Dr Cash / Cr Accounts Payable);
+        - the goods leave the store.
+
+        The voucher number uses general setup `purchases_return_without_ref_prefix` (default `PRWR`, e.g. `PRWR00000001`).
+
+        Required permission: `module:return.menu:purchases-return-without-reference.permission:create`
+
+        **Frontend: the form**
+        1. `GET …/options` → branches, stores (filter by `branch_id`), suppliers, products, the store's batches with
+           stock and `settings`. When a `more.<list>` flag is true use the lookups: supplier → `…/lookups/suppliers`,
+           product → `…/lookups/products`, batch → `…/lookups/batches?branch_id=&store_id=&product_id=`.
+        2. Each line: product → batch dropdown filtered by `product_id` (hide it when `settings.batch_active` is false;
+           without a batch the server takes the product's batch with the most stock), quantity (at most the batch's
+           `quantity`), unit price (prefill with the batch's `unit_price`), deduction %, SD % / VAT % (prefill with the
+           product's `sd_rate` / `vat_rate`, hide when `settings.vat_and_sd` is false).
+        3. Show `paid_amount` only for `Cash`.
+
+        **Sending a document (image):** send `multipart/form-data` instead of JSON, with the lines as
+        `items[0][field]`, `items[1][field]` … and the file as `documents`. On an edit send it as `POST` with
+        `_method=PUT` (PHP cannot read files on a real `PUT`). Without a file, send JSON.
+
+        **Frontend: errors**
+        - `422` with `errors.<field>`: show the message under that input. Line errors are `items.N.<field>`
+          (N = position in the `items` you sent, from 0): show it on that row. `errors.items` is a message for the whole
+          table.
+        - `422` with `errors.record`: the voucher cannot be saved in its present state (e.g. cancelled, the goods left
+          the store meanwhile). Show it as an alert / toast, not under an input.
+        - `404`: the voucher does not exist or belongs to a branch the user cannot see: go back to the list.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurchaseReturnWithoutRefInput'
+            example:
+              date: '2026-12-15'
+              supplier_id: 1
+              branch_id: 1
+              store_id: 1
+              payment_type: Credit
+              paid_amount: null
+              note: damaged
+              items:
+                - product_id: 1
+                  batch_no: 1
+                  pack_size: null
+                  pack_no: null
+                  quantity: 3
+                  unit_price: 400
+                  deduction: 5
+                  supplementary_duty_percentage: 0
+                  vat_percentage: 0
+          multipart/form-data:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/PurchaseReturnWithoutRefInput'
+                - type: object
+                  properties:
+                    documents:
+                      type: string
+                      format: binary
+                      description: Image (jpg, jpeg, png, webp), at most 10 MB. Send as multipart.
+                    _method:
+                      type: string
+                      enum: [PUT]
+                      description: Only on an edit sent as POST.
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/PurchaseReturnWithoutRef'
+              example:
+                code: 201
+                success: true
+                message: Purchase return saved.
+                data:
+                  id: 47
+                  date: '2026-12-15'
+                  voucher_no: PRWR00000001
+                  supplier:
+                    id: 1
+                    name: Bengal Chem Traders
+                  branch:
+                    id: 1
+                    name: Dhaka
+                  store:
+                    id: 1
+                    name: Karamtola
+                  payment_type: Credit
+                  note: damaged
+                  documents_url: null
+                  total_qty: 3
+                  subtotal: 1200
+                  total_supplementary_duty: 0
+                  total_vat: 0
+                  deduction_amount: 60
+                  grand_total: 1140
+                  cost_of_goods: 1350
+                  paid_amount: 0
+                  status: Approved
+                  created_by:
+                    id: 2
+                    name: Admin
+                  approved_by:
+                    id: 2
+                    name: Admin
+                  items_count: 1
+                  company_id: 1
+                  created_at: '2026-12-15T12:44:51+06:00'
+                  updated_at: '2026-12-15T12:44:51+06:00'
+                  items:
+                    - id: 56
+                      product:
+                        id: 1
+                        name: Reactive Red Dye
+                        code: PRID00000001
+                      unit: KG
+                      batch:
+                        id: 1
+                        name: RRD-OP-01
+                      pack_size: 3
+                      pack_no: 1
+                      quantity: 3
+                      unit_price: 400
+                      unit_cost: 450
+                      cost_of_goods: 1350
+                      deduction: 5
+                      deduction_amount: 60
+                      supplementary_duty_percentage: 0
+                      supplementary_duty: 0
+                      vat_percentage: 0
+                      total_vat: 0
+                      total_price: 1200
+                  journal:
+                    - id: 3245
+                      account:
+                        id: 20
+                        name: Accounts Payable
+                        code: AC00000211
+                      debit: 1140
+                      credit: 0
+                      memo: Accounts Payable
+                    - id: 3246
+                      account:
+                        id: 9
+                        name: Inventory Stock
+                        code: AC00000113
+                      debit: 0
+                      credit: 1350
+                      memo: Inventory Stock
+                    - id: 3247
+                      account:
+                        id: 39
+                        name: Expense
+                        code: ACT000005
+                      debit: 210
+                      credit: 0
+                      memo: Purchase Return Deduction
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '419':
+          $ref: '#/components/responses/CsrfMismatch'
+        '422':
+          description: Invalid data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              examples:
+                stock:
+                  value:
+                    code: 422
+                    success: false
+                    message: Validation Failed.
+                    errors:
+                      items.0.quantity: [Only 57 in stock in this store.]
+                refund:
+                  value:
+                    code: 422
+                    success: false
+                    message: Validation Failed.
+                    errors:
+                      paid_amount:
+                        - The refund may not be more than the grand total (1520).
+                store:
+                  value:
+                    code: 422
+                    success: false
+                    message: Validation Failed.
+                    errors:
+                      store_id: [The store is not in the branch.]
+
+  /purchase-returns-without-reference/options:
+    get:
+      tags: [Purchase Returns Without Reference]
+      summary: Form options
+      operationId: purchaseReturnWithoutRefOptions
+      description: |
+        `branches`, `stores`, `suppliers`, `products` (with `purchases_price`, `vat_rate`, `sd_rate`), the store's
+        `batches` **with stock** (`quantity` = what the store holds, `unit_price` = the batch's average cost, the default
+        unit price) and `settings` (`vat_and_sd`, `auto_approval`: purchase return approval is automatic,
+        `batch_active`).
+
+        Required permission (any one): `module:return.menu:purchases-return-without-reference.permission:view`, `create`, `edit`
+
+        **Frontend:** call once when the form opens, and again with `branch_id` / `store_id` when the user changes the
+        store (the batches are the store's). `suppliers`, `products` and `batches` are cut at **5000** rows; `more.<list>`
+        is true when some were left out. Then use the lookups instead: `GET /purchase-returns-without-reference/lookups/suppliers`,
+        `…/products`, `…/batches` (20 at a time with search, no limit on the data).
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+          description: Branch of the batches; empty = default branch.
+        - name: store_id
+          in: query
+          schema:
+            type: integer
+          description: Store of the batches; empty = default store.
+      responses:
+        '200':
+          description: Options
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          branches:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: integer
+                                name:
+                                  type: string
+                          stores:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: integer
+                                name:
+                                  type: string
+                                branch_id:
+                                  type: integer
+                          suppliers:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: integer
+                                name:
+                                  type: string
+                                code:
+                                  type: string
+                          products:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: integer
+                                name:
+                                  type: string
+                                code:
+                                  type: string
+                                purchases_price:
+                                  type: number
+                                vat_rate:
+                                  type: number
+                                sd_rate:
+                                  type: number
+                          batches:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: integer
+                                product_id:
+                                  type: integer
+                                name:
+                                  type: string
+                                quantity:
+                                  type: number
+                                  description: What the store holds; the most a line may return.
+                                pack_size:
+                                  type: number
+                                unit_price:
+                                  type: number
+                                  description: Average cost; prefill the line's unit price with it.
+                          settings:
+                            type: object
+                            properties:
+                              vat_and_sd:
+                                type: boolean
+                              auto_approval:
+                                type: boolean
+                              batch_active:
+                                type: boolean
+                          more:
+                            type: object
+                            properties:
+                              suppliers:
+                                type: boolean
+                              products:
+                                type: boolean
+                              batches:
+                                type: boolean
+              example:
+                code: 200
+                success: true
+                message: Options
+                data:
+                  branches:
+                    - id: 2
+                      name: Chattogram
+                    - id: 1
+                      name: Dhaka
+                  stores:
+                    - id: 3
+                      name: Chattogram
+                      branch_id: 2
+                    - id: 1
+                      name: Karamtola
+                      branch_id: 1
+                  suppliers:
+                    - id: 1
+                      name: Bengal Chem Traders
+                      code: SID261200001
+                    - id: 2
+                      name: Delta Dye House
+                      code: SID261200002
+                  products:
+                    - id: 2
+                      name: Liquid Softener
+                      code: PRID00000002
+                      purchases_price: 180
+                      vat_rate: 0
+                      sd_rate: 0
+                    - id: 1
+                      name: Reactive Red Dye
+                      code: PRID00000001
+                      purchases_price: 450
+                      vat_rate: 0
+                      sd_rate: 0
+                  batches:
+                    - id: 1
+                      product_id: 1
+                      name: RRD-OP-01
+                      quantity: 65
+                      pack_size: 2
+                      unit_price: 450
+                  settings:
+                    vat_and_sd: false
+                    auto_approval: true
+                    batch_active: true
+                  more:
+                    suppliers: false
+                    products: false
+                    batches: false
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /purchase-returns-without-reference/lookups/suppliers:
+    get:
+      tags: [Purchase Returns Without Reference]
+      summary: Supplier picker (20 at a time)
+      operationId: purchaseReturnWithoutRefLookupSuppliers
+      description: |
+        Approved suppliers by name. Search: name or code, from the start.
+
+        Required permission (any one): `module:return.menu:purchases-return-without-reference.permission:view`, `create`, `edit`
+
+        **Frontend:** use it as the picker's source with the existing `RemoteCombobox`
+        (`src/components/form/RemoteCombobox.tsx`): nothing loads until the picker opens; then page 1, the typed text
+        (debounced) as `search`, and the next `page` when the user scrolls to the end while `meta.has_more` is true.
+        `fetchPage` returns `{ items: data.data, hasMore: data.meta.has_more }`. On an edit page show the saved pick's
+        label from the record (`GET /{id}`) as `selected` until another one is picked.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: search
+          in: query
+          description: From the start. Up to 100 characters.
+          schema:
+            type: string
+            maxLength: 100
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: per_page
+          in: query
+          description: 1–50 (more gives `422`).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: One page of the picker
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          data:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: integer
+                                name:
+                                  type: string
+                                code:
+                                  type: string
+                          meta:
+                            $ref: '#/components/schemas/LookupMeta'
+              example:
+                code: 200
+                success: true
+                message: Lookup
+                data:
+                  data:
+                    - id: 1
+                      name: Bengal Chem Traders
+                      code: SID261200001
+                    - id: 2
+                      name: Delta Dye House
+                      code: SID261200002
+                  meta:
+                    current_page: 1
+                    per_page: 20
+                    has_more: false
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: Invalid query
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                success: false
+                message: Validation Failed.
+                errors:
+                  per_page:
+                    - The per page must not be greater than 50.
+
+  /purchase-returns-without-reference/lookups/products:
+    get:
+      tags: [Purchase Returns Without Reference]
+      summary: Product picker (20 at a time)
+      operationId: purchaseReturnWithoutRefLookupProducts
+      description: |
+        Approved products by name, with `vat_rate` and `sd_rate` to prefill the line. Search: name or code, from the start.
+        (This picker is shared with the sales side, so it also carries `sale_price`; do not use it as the unit price:
+        prefill the unit price with the batch's `unit_price`, the average cost.)
+
+        Required permission (any one): `module:return.menu:purchases-return-without-reference.permission:view`, `create`, `edit`
+
+        **Frontend:** use it as the picker's source with the existing `RemoteCombobox` (see the supplier picker).
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: search
+          in: query
+          description: From the start. Up to 100 characters.
+          schema:
+            type: string
+            maxLength: 100
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: per_page
+          in: query
+          description: 1–50 (more gives `422`).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: One page of the picker
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          data:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: integer
+                                name:
+                                  type: string
+                                code:
+                                  type: string
+                                sale_price:
+                                  type: number
+                                vat_rate:
+                                  type: number
+                                sd_rate:
+                                  type: number
+                          meta:
+                            $ref: '#/components/schemas/LookupMeta'
+              example:
+                code: 200
+                success: true
+                message: Lookup
+                data:
+                  data:
+                    - id: 2
+                      name: Liquid Softener
+                      code: PRID00000002
+                      sale_price: 230
+                      vat_rate: 0
+                      sd_rate: 0
+                  meta:
+                    current_page: 1
+                    per_page: 1
+                    has_more: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: Invalid query
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                success: false
+                message: Validation Failed.
+                errors:
+                  per_page:
+                    - The per page must not be greater than 50.
+
+  /purchase-returns-without-reference/lookups/batches:
+    get:
+      tags: [Purchase Returns Without Reference]
+      summary: Batch picker (20 at a time)
+      operationId: purchaseReturnWithoutRefLookupBatches
+      description: |
+        The store's batches **with stock** (only goods the store holds can go back). `quantity` = what the store holds,
+        `unit_price` = the batch's average cost. Search: batch name. A branch the user cannot see gives an empty list.
+
+        Required permission (any one): `module:return.menu:purchases-return-without-reference.permission:view`, `create`, `edit`
+
+        **Frontend:** use it as the picker's source with the existing `RemoteCombobox` (see the supplier picker); send
+        the form's branch and store and the line's product.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: search
+          in: query
+          description: From the start. Up to 100 characters.
+          schema:
+            type: string
+            maxLength: 100
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: per_page
+          in: query
+          description: 1–50 (more gives `422`).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+          description: Empty = default branch.
+        - name: store_id
+          in: query
+          schema:
+            type: integer
+          description: Empty = default store.
+        - name: product_id
+          in: query
+          schema:
+            type: integer
+          description: Only this product's batches (send the line's product).
+      responses:
+        '200':
+          description: One page of the picker
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          data:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: integer
+                                product_id:
+                                  type: integer
+                                name:
+                                  type: string
+                                quantity:
+                                  type: number
+                                pack_size:
+                                  type: number
+                                unit_price:
+                                  type: number
+                          meta:
+                            $ref: '#/components/schemas/LookupMeta'
+              example:
+                code: 200
+                success: true
+                message: Lookup
+                data:
+                  data:
+                    - id: 1
+                      product_id: 1
+                      name: RRD-OP-01
+                      quantity: 65
+                      pack_size: 2
+                      unit_price: 450
+                  meta:
+                    current_page: 1
+                    per_page: 20
+                    has_more: false
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: Invalid query
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                success: false
+                message: Validation Failed.
+                errors:
+                  per_page:
+                    - The per page must not be greater than 50.
+
+  /purchase-returns-without-reference/{id}:
+    parameters:
+      - $ref: '#/components/parameters/PurchaseReturnWithoutRefId'
+    get:
+      tags: [Purchase Returns Without Reference]
+      summary: Show
+      operationId: showPurchaseReturnWithoutRef
+      description: |
+        With `items` and `journal` (empty until posted).
+
+        Required permission: `module:return.menu:purchases-return-without-reference.permission:view`
+
+        **Frontend:** *Edit* when `status` is not `Cancel`; *Approve* / *Cancel* when `Pending`; *Delete* always.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The return
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/PurchaseReturnWithoutRef'
+              example:
+                code: 200
+                success: true
+                message: Details
+                data:
+                  id: 47
+                  date: '2026-12-15'
+                  voucher_no: PRWR00000001
+                  supplier:
+                    id: 1
+                    name: Bengal Chem Traders
+                  branch:
+                    id: 1
+                    name: Dhaka
+                  store:
+                    id: 1
+                    name: Karamtola
+                  payment_type: Credit
+                  note: damaged
+                  documents_url: null
+                  total_qty: 3
+                  subtotal: 1200
+                  total_supplementary_duty: 0
+                  total_vat: 0
+                  deduction_amount: 60
+                  grand_total: 1140
+                  cost_of_goods: 1350
+                  paid_amount: 0
+                  status: Approved
+                  created_by:
+                    id: 2
+                    name: Admin
+                  approved_by:
+                    id: 2
+                    name: Admin
+                  items_count: 1
+                  company_id: 1
+                  created_at: '2026-12-15T12:44:51+06:00'
+                  updated_at: '2026-12-15T12:44:51+06:00'
+                  items:
+                    - id: 56
+                      product:
+                        id: 1
+                        name: Reactive Red Dye
+                        code: PRID00000001
+                      unit: KG
+                      batch:
+                        id: 1
+                        name: RRD-OP-01
+                      pack_size: 3
+                      pack_no: 1
+                      quantity: 3
+                      unit_price: 400
+                      unit_cost: 450
+                      cost_of_goods: 1350
+                      deduction: 5
+                      deduction_amount: 60
+                      supplementary_duty_percentage: 0
+                      supplementary_duty: 0
+                      vat_percentage: 0
+                      total_vat: 0
+                      total_price: 1200
+                  journal:
+                    - id: 3245
+                      account:
+                        id: 20
+                        name: Accounts Payable
+                        code: AC00000211
+                      debit: 1140
+                      credit: 0
+                      memo: Accounts Payable
+                    - id: 3246
+                      account:
+                        id: 9
+                        name: Inventory Stock
+                        code: AC00000113
+                      debit: 0
+                      credit: 1350
+                      memo: Inventory Stock
+                    - id: 3247
+                      account:
+                        id: 39
+                        name: Expense
+                        code: ACT000005
+                      debit: 210
+                      credit: 0
+                      memo: Purchase Return Deduction
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 404
+                success: false
+                message: Purchase return not found.
+                errors: null
+    put:
+      tags: [Purchase Returns Without Reference]
+      summary: Update
+      operationId: updatePurchaseReturnWithoutRef
+      description: |
+        Same body as create. Reverses what the return posted (the goods go back into the store first, so the same goods
+        can be sent again), saves, and posts again with automatic approval; with manual approval it is `Pending` again.
+        Voucher number and creator stay. A `Cancel` return cannot be edited (`422` `errors.record`).
+
+        Required permission: `module:return.menu:purchases-return-without-reference.permission:edit`
+
+        **Sending a document (image):** send `multipart/form-data` as `POST` with `_method=PUT` (see create).
+
+        **Frontend: errors:** as on create.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurchaseReturnWithoutRefInput'
+            example:
+              date: '2026-12-15'
+              supplier_id: 1
+              branch_id: 1
+              store_id: 1
+              payment_type: Credit
+              paid_amount: null
+              note: damaged
+              items:
+                - product_id: 1
+                  batch_no: 1
+                  pack_size: null
+                  pack_no: null
+                  quantity: 4
+                  unit_price: 400
+                  deduction: 5
+                  supplementary_duty_percentage: 0
+                  vat_percentage: 0
+          multipart/form-data:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/PurchaseReturnWithoutRefInput'
+                - type: object
+                  properties:
+                    documents:
+                      type: string
+                      format: binary
+                      description: Image (jpg, jpeg, png, webp), at most 10 MB. Send as multipart.
+                    _method:
+                      type: string
+                      enum: [PUT]
+                      description: Only on an edit sent as POST.
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/PurchaseReturnWithoutRef'
+              example:
+                code: 200
+                success: true
+                message: Purchase return updated.
+                data:
+                  id: 47
+                  date: '2026-12-15'
+                  voucher_no: PRWR00000001
+                  supplier:
+                    id: 1
+                    name: Bengal Chem Traders
+                  branch:
+                    id: 1
+                    name: Dhaka
+                  store:
+                    id: 1
+                    name: Karamtola
+                  payment_type: Credit
+                  note: damaged
+                  documents_url: null
+                  total_qty: 4
+                  subtotal: 1600
+                  total_supplementary_duty: 0
+                  total_vat: 0
+                  deduction_amount: 80
+                  grand_total: 1520
+                  cost_of_goods: 1800
+                  paid_amount: 0
+                  status: Approved
+                  created_by:
+                    id: 2
+                    name: Admin
+                  approved_by:
+                    id: 2
+                    name: Admin
+                  items_count: 1
+                  company_id: 1
+                  created_at: '2026-12-15T12:44:51+06:00'
+                  updated_at: '2026-12-15T12:44:51+06:00'
+                  items:
+                    - id: 57
+                      product:
+                        id: 1
+                        name: Reactive Red Dye
+                        code: PRID00000001
+                      unit: KG
+                      batch:
+                        id: 1
+                        name: RRD-OP-01
+                      pack_size: 4
+                      pack_no: 1
+                      quantity: 4
+                      unit_price: 400
+                      unit_cost: 450
+                      cost_of_goods: 1800
+                      deduction: 5
+                      deduction_amount: 80
+                      supplementary_duty_percentage: 0
+                      supplementary_duty: 0
+                      vat_percentage: 0
+                      total_vat: 0
+                      total_price: 1600
+                  journal:
+                    - id: 3248
+                      account:
+                        id: 20
+                        name: Accounts Payable
+                        code: AC00000211
+                      debit: 1520
+                      credit: 0
+                      memo: Accounts Payable
+                    - id: 3249
+                      account:
+                        id: 9
+                        name: Inventory Stock
+                        code: AC00000113
+                      debit: 0
+                      credit: 1800
+                      memo: Inventory Stock
+                    - id: 3250
+                      account:
+                        id: 39
+                        name: Expense
+                        code: ACT000005
+                      debit: 280
+                      credit: 0
+                      memo: Purchase Return Deduction
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '419':
+          $ref: '#/components/responses/CsrfMismatch'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 404
+                success: false
+                message: Purchase return not found.
+                errors: null
+        '422':
+          description: Invalid data or cannot be changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                success: false
+                message: A cancelled purchase return cannot be edited.
+                errors:
+                  record:
+                    - A cancelled purchase return cannot be edited.
+    delete:
+      tags: [Purchase Returns Without Reference]
+      summary: Delete
+      operationId: deletePurchaseReturnWithoutRef
+      description: |
+        Reverses the postings (the goods go back into the store; the supplier and journal rows are removed), then
+        deletes the return. Works in every status.
+
+        Required permission: `module:return.menu:purchases-return-without-reference.permission:delete`
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: 'null'
+              example:
+                code: 200
+                success: true
+                message: Purchase return deleted.
+                data: null
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '419':
+          $ref: '#/components/responses/CsrfMismatch'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 404
+                success: false
+                message: Purchase return not found.
+                errors: null
+
+  /purchase-returns-without-reference/{id}/approval:
+    parameters:
+      - $ref: '#/components/parameters/PurchaseReturnWithoutRefId'
+    patch:
+      tags: [Purchase Returns Without Reference]
+      summary: Approve or cancel
+      operationId: approvePurchaseReturnWithoutRef
+      description: |
+        Only a `Pending` return. `Approved` posts it (on `date` when sent; see create for the postings) and is refused
+        (`422` `errors.record`) when the store no longer holds the goods; `Cancel` posts nothing.
+
+        Required permission: `module:return.menu:purchases-return-without-reference.permission:approve`
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnApprovalInput'
+            examples:
+              approve:
+                value:
+                  status: Approved
+                  date: '2026-12-15'
+              cancel:
+                value:
+                  status: Cancel
+      responses:
+        '200':
+          description: After the change
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/PurchaseReturnWithoutRef'
+              example:
+                code: 200
+                success: true
+                message: Status updated.
+                data:
+                  id: 48
+                  date: '2026-12-15'
+                  voucher_no: PRWR00000002
+                  supplier:
+                    id: 1
+                    name: Bengal Chem Traders
+                  branch:
+                    id: 1
+                    name: Dhaka
+                  store:
+                    id: 1
+                    name: Karamtola
+                  payment_type: Cash
+                  note: damaged
+                  documents_url: null
+                  total_qty: 4
+                  subtotal: 1600
+                  total_supplementary_duty: 0
+                  total_vat: 0
+                  deduction_amount: 80
+                  grand_total: 1520
+                  cost_of_goods: 1800
+                  paid_amount: 500
+                  status: Approved
+                  created_by:
+                    id: 2
+                    name: Admin
+                  approved_by:
+                    id: 2
+                    name: Admin
+                  items_count: 1
+                  company_id: 1
+                  created_at: '2026-12-15T12:44:51+06:00'
+                  updated_at: '2026-12-15T12:44:51+06:00'
+                  items:
+                    - id: 58
+                      product:
+                        id: 1
+                        name: Reactive Red Dye
+                        code: PRID00000001
+                      unit: KG
+                      batch:
+                        id: 1
+                        name: RRD-OP-01
+                      pack_size: 4
+                      pack_no: 1
+                      quantity: 4
+                      unit_price: 400
+                      unit_cost: 450
+                      cost_of_goods: 1800
+                      deduction: 5
+                      deduction_amount: 80
+                      supplementary_duty_percentage: 0
+                      supplementary_duty: 0
+                      vat_percentage: 0
+                      total_vat: 0
+                      total_price: 1600
+                  journal:
+                    - id: 3251
+                      account:
+                        id: 20
+                        name: Accounts Payable
+                        code: AC00000211
+                      debit: 1520
+                      credit: 0
+                      memo: Accounts Payable
+                    - id: 3252
+                      account:
+                        id: 9
+                        name: Inventory Stock
+                        code: AC00000113
+                      debit: 0
+                      credit: 1800
+                      memo: Inventory Stock
+                    - id: 3253
+                      account:
+                        id: 39
+                        name: Expense
+                        code: ACT000005
+                      debit: 280
+                      credit: 0
+                      memo: Purchase Return Deduction
+                    - id: 3254
+                      account:
+                        id: 4
+                        name: Main Cash
+                        code: AC000001111
+                      debit: 500
+                      credit: 0
+                      memo: Purchases Return Refund
+                    - id: 3255
+                      account:
+                        id: 20
+                        name: Accounts Payable
+                        code: AC00000211
+                      debit: 0
+                      credit: 500
+                      memo: Accounts Payable
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '419':
+          $ref: '#/components/responses/CsrfMismatch'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 404
+                success: false
+                message: Purchase return not found.
+                errors: null
+        '422':
+          description: Not Pending, or the goods left the store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                success: false
+                message: The purchase return is Approved; only a Pending return can be approved or cancelled.
+                errors:
+                  record:
+                    - The purchase return is Approved; only a Pending return can be approved or cancelled.
+
   /loans:
     get:
       tags: [Loans]
@@ -40574,6 +41996,16 @@ components:
         type: integer
       example: 1
 
+    PurchaseReturnWithoutRefId:
+      name: id
+      in: path
+      required: true
+      description: Purchase return without reference id (the `id` of a list row). An unknown id, or one of another company or
+        of a branch the user cannot see, returns `404`.
+      schema:
+        type: integer
+      example: 1
+
     LoanId:
       name: id
       in: path
@@ -44018,6 +45450,7 @@ components:
             purchases_prefix: {type: [string, "null"], maxLength: 25, example: PUID}
             purchases_payment_prefix: {type: [string, "null"], maxLength: 25, example: PAID}
             purchases_return_prefix: {type: [string, "null"], maxLength: 20, description: "Voucher prefix of purchase returns (return API).", example: PRID}
+            purchases_return_without_ref_prefix: {type: [string, "null"], maxLength: 25, description: "Voucher prefix of purchase returns without reference (return API, default PRWR).", example: PRWR}
             purchases_pending_cheque_prefix: {type: [string, "null"], maxLength: 25, example: PEID}
             inventory_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
             purchases_return_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
@@ -44250,6 +45683,7 @@ components:
             purchases_prefix: {type: [string, "null"], maxLength: 25, example: PUID}
             purchases_payment_prefix: {type: [string, "null"], maxLength: 25, example: PAID}
             purchases_return_prefix: {type: [string, "null"], maxLength: 20, description: "Voucher prefix of purchase returns (return API).", example: PRID}
+            purchases_return_without_ref_prefix: {type: [string, "null"], maxLength: 25, description: "Voucher prefix of purchase returns without reference (return API, default PRWR).", example: PRWR}
             purchases_pending_cheque_prefix: {type: [string, "null"], maxLength: 25, example: PEID}
             inventory_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
             purchases_return_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
@@ -48208,7 +49642,13 @@ components:
             name:
               type: string
         approved_by:
-          type: [string, 'null']
+          type: [object, 'null']
+          description: Who approved it; null until approved.
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
         items_count:
           type: integer
           description: Number of lines.
@@ -48401,7 +49841,13 @@ components:
             name:
               type: string
         approved_by:
-          type: [string, 'null']
+          type: [object, 'null']
+          description: Who approved it; null until approved.
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
         items_count:
           type: integer
           description: Number of lines.
@@ -48540,6 +49986,229 @@ components:
                 minimum: 0
                 description: Amount for `Fixed Comm`.
 
+    PurchaseReturnWithoutRefRow:
+      type: object
+      properties:
+        id:
+          type: integer
+        date:
+          type: string
+          format: date
+          description: '`Y-m-d`.'
+        voucher_no:
+          type: string
+          description: Voucher number (`purchases_return_without_ref_prefix` + zero padded number, e.g. `PRWR00000001`).
+        supplier:
+          type: [object, 'null']
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        branch:
+          type: [object, 'null']
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        store:
+          type: [object, 'null']
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        payment_type:
+          type: string
+          description: '`Credit`: lowers the supplier''s due. `Cash`: the supplier also pays money back (`paid_amount`).'
+        note:
+          type: [string, 'null']
+        documents_url:
+          type: [string, 'null']
+          description: Full URL of the attached image, or null.
+        total_qty:
+          type: number
+        subtotal:
+          type: number
+          description: Σ quantity × unit price.
+        total_supplementary_duty:
+          type: number
+        total_vat:
+          type: number
+        deduction_amount:
+          type: number
+          description: What the supplier keeps (Σ of the lines' deductions).
+        grand_total:
+          type: number
+          description: Σ line total − deductions; the supplier's due goes down by it.
+        cost_of_goods:
+          type: number
+          description: Average cost of the goods that left the stock.
+        paid_amount:
+          type: number
+          description: Cash refund (`Cash` returns); 0 for `Credit`.
+        status:
+          type: string
+          enum: [Approved, Pending, Cancel]
+        created_by:
+          type: [object, 'null']
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        approved_by:
+          type: [object, 'null']
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        items_count:
+          type: integer
+          description: Number of lines.
+        company_id:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+          description: ISO 8601 with time zone.
+        updated_at:
+          type: string
+          format: date-time
+          description: ISO 8601 with time zone.
+
+    PurchaseReturnWithoutRef:
+      allOf:
+        - $ref: '#/components/schemas/PurchaseReturnWithoutRefRow'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  product:
+                    type: [object, 'null']
+                    properties:
+                      id:
+                        type: integer
+                      name:
+                        type: string
+                      code:
+                        type: string
+                  unit:
+                    type: [string, 'null']
+                  batch:
+                    type: [object, 'null']
+                    properties:
+                      id:
+                        type: integer
+                      name:
+                        type: string
+                  pack_size:
+                    type: [number, 'null']
+                  pack_no:
+                    type: [number, 'null']
+                  quantity:
+                    type: number
+                  unit_price:
+                    type: number
+                    description: Price the supplier credits.
+                  unit_cost:
+                    type: number
+                    description: Average cost when saved.
+                  cost_of_goods:
+                    type: number
+                    description: quantity × unit_cost.
+                  deduction:
+                    type: number
+                    description: Deduction %.
+                  deduction_amount:
+                    type: number
+                  supplementary_duty_percentage:
+                    type: number
+                  supplementary_duty:
+                    type: number
+                  vat_percentage:
+                    type: number
+                  total_vat:
+                    type: number
+                  total_price:
+                    type: number
+                    description: quantity × unit price + SD + VAT.
+            journal:
+              type: array
+              description: Journal lines this voucher posted (empty until posted).
+              items:
+                $ref: '#/components/schemas/VoucherJournalLine'
+
+    PurchaseReturnWithoutRefInput:
+      type: object
+      required: [date, supplier_id, payment_type, items]
+      properties:
+        date:
+          type: string
+          format: date
+          description: On or after the company opening date.
+        supplier_id:
+          type: integer
+        branch_id:
+          type: [integer, 'null']
+          description: Empty = the default branch. Must be one of the user's branches.
+        store_id:
+          type: [integer, 'null']
+          description: Empty = the default store. Must be in the branch.
+        payment_type:
+          type: string
+          enum: [Credit, Cash]
+        paid_amount:
+          type: [number, 'null']
+          description: '`Cash` only: required, more than 0, at most the grand total.'
+        note:
+          type: [string, 'null']
+          maxLength: 1000
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [product_id, quantity]
+            properties:
+              product_id:
+                type: integer
+              batch_no:
+                type: [integer, 'null']
+                description: Batch id from `options.batches`; null = the product's batch with the most stock in the store.
+              pack_size:
+                type: [number, 'null']
+                description: Null = quantity.
+              pack_no:
+                type: [number, 'null']
+                description: Null = quantity / pack size.
+              quantity:
+                type: number
+                exclusiveMinimum: 0
+                description: At most what the store holds (lines of the same product and batch are added up).
+              unit_price:
+                type: [number, 'null']
+                minimum: 0
+                description: Null = the batch's average cost.
+              deduction:
+                type: [number, 'null']
+                minimum: 0
+                maximum: 100
+                description: Deduction % the supplier keeps.
+              supplementary_duty_percentage:
+                type: [number, 'null']
+                minimum: 0
+              vat_percentage:
+                type: [number, 'null']
+                minimum: 0
+
     PurchaseReturnRow:
       type: object
       properties:
@@ -48616,7 +50285,13 @@ components:
             name:
               type: string
         approved_by:
-          type: [string, 'null']
+          type: [object, 'null']
+          description: Who approved it; null until approved.
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
         items_count:
           type: integer
           description: Number of lines.
