@@ -177,6 +177,8 @@ tags:
     description: Journal vouchers (Accounts Transaction → Journal Voucher)
   - name: Contra Vouchers
     description: Contra vouchers (Accounts Transaction → Contra Voucher)
+  - name: Debit Notes
+    description: Debit notes (Accounts Transaction → Debit Note)
   - name: Products
     description: Product management and product images (Product Manage → Product)
   - name: Customer Openings
@@ -707,6 +709,11 @@ paths:
 
         `column_view_config` is the user's own list of visible columns per module + menu, as last
         saved with `PUT /column-view-config`, or `null` when the user has never saved it.
+
+        `general_setup` holds values of the general setup that every user needs (no general setup
+        permission is required). `default_datatable_list_number` is the number of rows per list page, as
+        saved in `PUT /general-setup` (`form_name = general`), or `null` when it is not set. It is not
+        changed: send it as `per_page` to the list endpoints, which take at most `100`.
       operationId: getCurrentUser
 
       security:
@@ -763,6 +770,8 @@ paths:
                           address: Test Address, Dhaka
                           phone: "+8801700000000"
                           email: test.company@example.com
+                        general_setup:
+                          default_datatable_list_number: 10
                         status: Approved
                         email_verified_at: null
                 withoutRole:
@@ -785,6 +794,8 @@ paths:
                           address: Test Address, Dhaka
                           phone: "+8801700000000"
                           email: test.company@example.com
+                        general_setup:
+                          default_datatable_list_number: null
                         status: Approved
                         email_verified_at: null
 
@@ -951,6 +962,7 @@ paths:
         | `accounts-transaction` | `receive-voucher` | `GET /receive-vouchers` | `id` (Serial), `date` (Date), `voucher_no` (Voucher No.), `voucher_type` (Payment Type), `account_type` (Type), `branch` (Branch), `supplier` (Supplier), `customer` (Customer), `amount` (Amount), `note` (Note), `status` (Status) |
         | `accounts-transaction` | `journal-voucher` | `GET /journal-vouchers` | `id` (Serial), `date` (Date), `voucher_no` (Voucher No.), `account_type` (Type), `branch` (Branch), `debit` (Debit), `credit` (Credit), `supplier` (Supplier), `customer` (Customer), `note` (Note), `status` (Status) |
         | `accounts-transaction` | `contra-voucher` | `GET /contra-vouchers` | `id` (Serial), `date` (Date), `voucher_no` (Voucher No.), `account_type` (Type), `branch` (Branch), `debit` (Debit), `credit` (Credit), `note` (Note), `status` (Status) |
+        | `accounts-transaction` | `debit-note` | `GET /debit-notes` | `id` (Serial), `date` (Date), `voucher_no` (Voucher No.), `customer` (Customer), `supplier` (Supplier), `reason` (Reason), `branch` (Branch), `credit` (Total Amount) |
         | `accounts-setup` | `account` | `GET /chart-of-accounts` | `id` (SL), `account_code` (Account Code), `name` (Name), `account_type` (Account Type), `group` (Account Group), `parent` (Parent Account), `is_posted` (Posted), `status` (Status) |
         | `accounts-setup` | `pay-head-config` | `GET /pay-head-configs` | `id` (SL), `name` (Name), `note` (Note), `is_default` (Default), `status` (Status) |
         | `accounts-setup` | `debit-note-reason` | `GET /debit-note-reasons` | `id` (SL), `name` (Name), `status` (Status) |
@@ -1070,6 +1082,12 @@ paths:
         `branch_id`, `account_type_id`, `supplier_id`, `customer_id`, `status`, `from_date` and `to_date`
         can be sent too. `account_type` and `branch` are exported as the names; `debit` and `credit` are
         the voucher's totals, formatted like the list.
+
+        **Menu `debit-note`:** one row per debit note, the same rows as the list (the company's notes, dated on
+        or after the opening date, the user's branch access branches). The list's filters `branch_id`,
+        `voucher_type`, `supplier_id`, `customer_id`, `reason`, `from_date` and `to_date` can be sent too.
+        `customer`, `supplier`, `reason` and `branch` are exported as the names; `credit` is the total amount,
+        formatted like the list.
 
         **Menu `inventory-adjustment`:** one row per adjustment, the same rows as the list. The list's
         filters `branch_id`, `store_id`, `reason` (reason ID), `adjustment_type`, `status`,
@@ -1201,7 +1219,7 @@ paths:
             `purchases-mrr-2026-12-06.xlsx`, `purchases-payment-2026-12-06.xlsx`,
             `inventory-adjustment-2026-12-06.xlsx`, `payment-vouchers-2026-12-12.xlsx`,
             `receive-vouchers-2026-12-13.xlsx`, `journal-vouchers-2026-12-13.xlsx`,
-            `contra-vouchers-2026-12-14.xlsx` or
+            `contra-vouchers-2026-12-14.xlsx`, `debit-notes-2026-12-15.xlsx` or
             `fiscal-years-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
@@ -18686,6 +18704,791 @@ paths:
                 message: Contra voucher status could not be changed.
                 errors: Server Error
 
+  /debit-notes:
+    get:
+      tags:
+        - Debit Notes
+      summary: List debit notes
+      description: |
+        Paginated list of debit notes (API version of the web list `admin/account-transaction-debit-note-list`).
+        Same rows as the web list: the company's debit notes, dated on or after the **opening date** (all dates
+        when it is not set), limited to the branches the user's roles have branch access for (superadmin sees
+        every branch).
+
+        - `serial`: 1, 2, 3 ... continued over the pages (page 2 with `per_page` 10 starts at 11).
+        - `voucher_type`: `Supplier` or `Customer` (the note's `payment_type`).
+        - `customer`, `supplier`, `reason` and `branch` are `{id, name}` or `null`.
+        - `credit`: the total amount, formatted like the web list.
+        - `can_edit` / `can_delete` / `can_show` come from the permissions only. A debit note is always saved
+          `Approved` and can be edited and deleted, as on the web.
+
+        Required permission: `module:accounts-transaction.menu:debit-note.permission:view`
+      operationId: listDebitNotes
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+          example: 1
+        - name: per_page
+          in: query
+          description: 1 to 100. Default 10.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          example: 10
+        - name: search
+          in: query
+          description: Partial match on id, voucher no, date, total amount, customer, supplier, branch or reason name.
+          schema:
+            type: string
+          example: CAID
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: voucher_type
+          in: query
+          schema:
+            type: string
+            enum: [Supplier, Customer]
+        - name: supplier_id
+          in: query
+          schema:
+            type: integer
+        - name: customer_id
+          in: query
+          schema:
+            type: integer
+        - name: reason
+          in: query
+          description: Debit note reason ID.
+          schema:
+            type: integer
+        - name: from_date
+          in: query
+          schema:
+            type: string
+            format: date
+          example: "2026-01-01"
+        - name: to_date
+          in: query
+          description: On or after `from_date`.
+          schema:
+            type: string
+            format: date
+          example: "2026-12-31"
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [id, date, voucher_no, credit, created_at]
+            default: id
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+
+      responses:
+        "200":
+          description: Debit notes returned.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/DebitNoteRow"
+                          pagination:
+                            type: object
+                            properties:
+                              current_page:
+                                type: integer
+                              per_page:
+                                type: integer
+                              total:
+                                type: integer
+                              last_page:
+                                type: integer
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - serial: 1
+                      id: 3
+                      date: "2026-12-15"
+                      voucher_no: CAID00000003
+                      voucher_type: Supplier
+                      customer: null
+                      supplier:
+                        id: 7
+                        name: test
+                      reason:
+                        id: 2
+                        name: test
+                      branch:
+                        id: 1
+                        name: test
+                      credit: "400.00"
+                      can_edit: true
+                      can_delete: true
+                      can_show: true
+                  pagination:
+                    current_page: 1
+                    per_page: 10
+                    total: 1
+                    last_page: 1
+        "422":
+          description: A query value is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected sort by is invalid. "
+                errors:
+                  sort_by:
+                    - The selected sort by is invalid.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    post:
+      tags:
+        - Debit Notes
+      summary: Create debit note
+      description: |
+        Creates a debit note (API version of `admin/account-transaction-debit-note-create`, saved by
+        `admin/account-transaction-debit-note-store`) with the existing `DebitNoteService::store()`.
+
+        - Voucher no is generated (General Setup `customer_adjust_prefix`); the note is saved **Approved**.
+        - **Supplier:** a purchases payment (`payment_type` `Debit Note`) is made with one row per voucher in
+          `credit[]`; a purchase's paid / due amounts are updated. **Customer:** a sales payment is made the same
+          way; the amount is added to the sale's / POS invoice's due.
+        - Each row gets its journal from the reason's debit and credit accounts.
+        - The part of `credit_total` that is more than the sum of `credit[]` is saved as its own row (form 22, not
+          on a voucher). Without voucher rows the whole `credit_total` is saved this way.
+        - Pick the vouchers from `GET /debit-notes/due-vouchers` and send each row's `voucher_id` / `form_id`
+          back in `purchases_voucher_id[]` / `purchases_form_id[]` (Supplier) or `sale_voucher_id[]` /
+          `sale_form_id[]` (Customer), with the amount in `credit[]` (same order). An empty or `0` amount leaves
+          that voucher out. The arrays of the other `voucher_type` are ignored.
+
+        **Checks:**
+        - A voucher must belong to the supplier / customer; a purchase, sale or POS invoice must still exist.
+        - **Supplier:** a row's amount must not be more than the voucher's due (the shown, rounded due is
+          allowed). A Customer debit note adds to the due, so it has no limit.
+        - **Supplier:** a receive voucher (form 3) cannot be picked; give its amount with `credit_total`.
+        - `credit_total` must not be less than the sum of `credit[]`; the total must be more than 0 and at most
+          999999999999 (each row too).
+        - `date` on or after the general setup `opening_date`; `branch_id` one of the user's branches; the reason
+          must have both accounts.
+
+        `documents` is not saved (as on the web). `201` with the new note's details; `500` when saving fails
+        (nothing is saved).
+
+        Required permission: `module:accounts-transaction.menu:debit-note.permission:create`
+      operationId: createDebitNote
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DebitNoteInput"
+            examples:
+              supplier:
+                summary: Supplier, part on a purchase and the rest not on a voucher
+                value:
+                  date: "2026-12-15"
+                  voucher_type: Supplier
+                  supplier_id: 7
+                  reason: 2
+                  branch_id: 1
+                  user_note: test
+                  credit_total: 400
+                  purchases_voucher_id: [67]
+                  purchases_form_id: [4]
+                  credit: [300]
+              customer:
+                summary: Customer, on a sale
+                value:
+                  date: "2026-12-15"
+                  voucher_type: Customer
+                  customer_id: 9
+                  reason: 2
+                  branch_id: 1
+                  sale_voucher_id: [103]
+                  sale_form_id: [5]
+                  credit: [70]
+              noVoucher:
+                summary: Without voucher rows
+                value:
+                  date: "2026-12-15"
+                  voucher_type: Supplier
+                  supplier_id: 7
+                  reason: 2
+                  branch_id: 1
+                  credit_total: 50
+
+      responses:
+        "201":
+          description: Created. `data` is the new note's details (as `details` of `GET /debit-notes/{id}`, without the action flags).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/DebitNoteDetails"
+              example:
+                code: 201
+                success: true
+                message: Debit note created successfully.
+                data:
+                  id: 3
+                  company_id: 1
+                  voucher_id: 44
+                  form_id: 0
+                  voucher_no: CAID00000003
+                  branch_id: 1
+                  customer_id: null
+                  supplier_id: 7
+                  date: "2026-12-15"
+                  documents: null
+                  reason: 2
+                  payment_type: Supplier
+                  voucher_type: Supplier
+                  debit: "0.000000"
+                  credit: "400.000000"
+                  note: Supplier Adjustment
+                  user_note: test
+                  status: Approved
+                  vouchers:
+                    - id: 32
+                      voucher_id: 67
+                      form_id: 4
+                      voucher_no: PAID00000020
+                      date: "2026-12-15"
+                      amount: 300
+                    - id: 33
+                      voucher_id: 44
+                      form_id: 22
+                      voucher_no: PAID00000044
+                      date: "2026-12-15"
+                      amount: 100
+                  print_date: "2026-12-15"
+                  amount_in_word: "Four Hundred Taka & Zero Poisa Only"
+                  credit_formatted: "400.00"
+                  branch:
+                    id: 1
+                    name: test
+                  supplier:
+                    id: 7
+                    name: test
+                    email: null
+                    phone: "01700000000"
+                    address: null
+                  customer: null
+                  debit_note_reason:
+                    id: 2
+                    name: test
+        "422":
+          description: Validation failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                overDue:
+                  summary: Supplier row more than the voucher's due
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The amount for voucher 67 is more than its due. "
+                    errors:
+                      credit.0:
+                        - The amount for voucher 67 is more than its due.
+                otherParty:
+                  summary: Voucher of another supplier / customer
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Voucher 999 does not belong to this supplier. "
+                    errors:
+                      purchases_voucher_id.0:
+                        - Voucher 999 does not belong to this supplier.
+                receiveVoucher:
+                  summary: Supplier receive voucher picked
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. A receive voucher cannot be selected. Use credit_total. "
+                    errors:
+                      purchases_voucher_id.0:
+                        - A receive voucher cannot be selected. Use credit_total.
+                totalLess:
+                  summary: credit_total less than the sum of credit[]
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The total amount must not be less than the sum of the voucher amounts. "
+                    errors:
+                      credit_total:
+                        - The total amount must not be less than the sum of the voucher amounts.
+                noAmount:
+                  summary: No voucher rows and no credit_total
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The credit total field is required. "
+                    errors:
+                      credit_total:
+                        - The credit total field is required.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Debit note could not be saved.
+                errors: Server Error
+
+  /debit-notes/due-vouchers:
+    get:
+      tags:
+        - Debit Notes
+      summary: Due vouchers of a supplier or customer
+      description: |
+        The vouchers for the create / edit form (API version of `admin/account-transaction-debit-note-voucher-list`
+        for a Supplier, and of the credit note due voucher list the web form loads for a Customer). Uses the
+        existing `DebitNoteService::dueVoucherList()` / `CreditNoteService::dueVoucherList()`: an advance balance
+        is already taken off the oldest dues.
+
+        - Only vouchers with something still due are listed.
+        - `total_payment` = paid + return amount; `due_amount` = due - return amount (returns of purchases and
+          sales only). Row amounts are rounded like the web form; `totals` add up the listed rows, formatted.
+        - **Supplier:** receive vouchers (form 3) are not listed (API only); give their amount with `credit_total`.
+        - Send a row's `voucher_id` and `form_id` to `POST /debit-notes` (see there).
+
+        Required permission: `module:accounts-transaction.menu:debit-note.permission:create`
+      operationId: listDebitNoteDueVouchers
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: voucher_type
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [Supplier, Customer]
+          example: Supplier
+        - name: supplier_id
+          in: query
+          description: Required when `voucher_type` is `Supplier`.
+          schema:
+            type: integer
+          example: 7
+        - name: customer_id
+          in: query
+          description: Required when `voucher_type` is `Customer`.
+          schema:
+            type: integer
+
+      responses:
+        "200":
+          description: Due vouchers returned.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/DebitNoteDueVoucher"
+                          totals:
+                            type: object
+                            properties:
+                              grand_total:
+                                type: string
+                              total_payment:
+                                type: string
+                              due_amount:
+                                type: string
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - voucher_id: 67
+                      form_id: 4
+                      date: "2026-12-01"
+                      voucher_no: PAID00000020
+                      grand_total: 1000
+                      total_payment: 300
+                      due_amount: 700
+                  totals:
+                    grand_total: "1,000.00"
+                    total_payment: "300.00"
+                    due_amount: "700.00"
+        "422":
+          description: "`voucher_type` missing, or the supplier / customer missing or not found."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The supplier id field is required when voucher type is Supplier. "
+                errors:
+                  supplier_id:
+                    - The supplier id field is required when voucher type is Supplier.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /debit-notes/{id}:
+    get:
+      tags:
+        - Debit Notes
+      summary: Get debit note details
+      description: |
+        API version of `admin/account-transaction-debit-note-show/{id}` (also the edit form's data). Uses
+        `DebitNoteService::details()`.
+
+        Added: `supplier`, `customer`, `debit_note_reason`, `vouchers` (the saved rows: `voucher_id`, `form_id`,
+        `voucher_no` of the voucher, `date`, `amount`), `print_date` (today, as the web page), `amount_in_word`,
+        `credit_formatted` and the action flags `can_edit`, `can_delete`, `can_show`. `company_info` is the
+        company header.
+
+        The row with `form_id` 22 is the part not on a voucher: leave it out on update, `credit_total` covers it.
+
+        Required permission: `module:accounts-transaction.menu:debit-note.permission:view`
+      operationId: getDebitNote
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/DebitNoteId"
+
+      responses:
+        "200":
+          description: Debit note details.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          details:
+                            $ref: "#/components/schemas/DebitNoteDetails"
+                          company_info:
+                            type: object
+                            additionalProperties: true
+              example:
+                code: 200
+                success: true
+                message: Detail data
+                data:
+                  details:
+                    id: 3
+                    voucher_no: CAID00000003
+                    date: "2026-12-15"
+                    payment_type: Supplier
+                    voucher_type: Supplier
+                    supplier_id: 7
+                    customer_id: null
+                    reason: 2
+                    branch_id: 1
+                    credit: "400.000000"
+                    user_note: test
+                    status: Approved
+                    vouchers:
+                      - id: 32
+                        voucher_id: 67
+                        form_id: 4
+                        voucher_no: PAID00000020
+                        date: "2026-12-15"
+                        amount: 300
+                    print_date: "2026-12-15"
+                    amount_in_word: "Four Hundred Taka & Zero Poisa Only"
+                    credit_formatted: "400.00"
+                    can_edit: true
+                    can_delete: true
+                    can_show: true
+                    branch:
+                      id: 1
+                      name: test
+                    supplier:
+                      id: 7
+                      name: test
+                      email: null
+                      phone: "01700000000"
+                      address: null
+                    customer: null
+                    debit_note_reason:
+                      id: 2
+                      name: test
+                  company_info:
+                    name: test
+        "422":
+          $ref: "#/components/responses/DebitNoteInvalidId"
+        "404":
+          $ref: "#/components/responses/DebitNoteNotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    put:
+      tags:
+        - Debit Notes
+      summary: Update debit note
+      description: |
+        API version of `admin/account-transaction-debit-note-edit/{id}` (saved by
+        `admin/account-transaction-debit-note-update/{id}`). The edit form's data is `GET /debit-notes/{id}`.
+        Body, checks and saving are the same as `POST /debit-notes`; the existing `DebitNoteService::update()`
+        removes the old payment, its rows and journals and makes them again.
+
+        - `voucher_type` and `supplier_id` / `customer_id` **cannot change** (disabled on the web edit page): they
+          may be left out; a different value returns `422`.
+        - On a Supplier note, the note's own saved amounts are added back to the dues before the check.
+        - **API only:** the old amounts are first taken off the vouchers' paid amounts (the web does not, so it
+          counts them twice), and `voucher_no` and `created_by` are kept (the web makes new ones). Everything is
+          one transaction: when anything fails, nothing is changed.
+
+        Required permission: `module:accounts-transaction.menu:debit-note.permission:edit`
+      operationId: updateDebitNote
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/DebitNoteId"
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DebitNoteInput"
+            example:
+              date: "2026-12-15"
+              reason: 2
+              branch_id: 1
+              user_note: test
+              purchases_voucher_id: [67]
+              purchases_form_id: [4]
+              credit: [500]
+
+      responses:
+        "200":
+          description: Updated. `data` is the note's details (as `details` of `GET /debit-notes/{id}`, without the action flags).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/DebitNoteDetails"
+              example:
+                code: 200
+                success: true
+                message: Debit note updated successfully.
+                data:
+                  id: 3
+                  voucher_no: CAID00000003
+                  date: "2026-12-15"
+                  payment_type: Supplier
+                  voucher_type: Supplier
+                  supplier_id: 7
+                  customer_id: null
+                  reason: 2
+                  branch_id: 1
+                  credit: "500.000000"
+                  user_note: test
+                  status: Approved
+                  vouchers:
+                    - id: 35
+                      voucher_id: 67
+                      form_id: 4
+                      voucher_no: PAID00000020
+                      date: "2026-12-15"
+                      amount: 500
+                  print_date: "2026-12-15"
+                  amount_in_word: "Five Hundred Taka & Zero Poisa Only"
+                  credit_formatted: "500.00"
+                  branch:
+                    id: 1
+                    name: test
+                  supplier:
+                    id: 7
+                    name: test
+                    email: null
+                    phone: "01700000000"
+                    address: null
+                  customer: null
+                  debit_note_reason:
+                    id: 2
+                    name: test
+        "422":
+          description: The ID is not numeric (code `203`, as `DebitNoteInvalidId`), or validation failed (as `POST /debit-notes`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                changeSupplier:
+                  summary: Another supplier sent
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The supplier of a debit note cannot be changed. "
+                    errors:
+                      supplier_id:
+                        - The supplier of a debit note cannot be changed.
+                voucherGone:
+                  summary: The purchase / sale was deleted
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. This voucher no longer exists. "
+                    errors:
+                      purchases_voucher_id.0:
+                        - This voucher no longer exists.
+        "404":
+          $ref: "#/components/responses/DebitNoteNotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Debit note could not be updated.
+                errors: Server Error
+
+    delete:
+      tags:
+        - Debit Notes
+      summary: Delete debit note
+      description: |
+        API version of `admin/account-transaction-debit-note-delete/{id}`. Uses the existing
+        `DebitNoteService::destroy()`: removes the note, its payment, the payment rows and their journals.
+
+        **API only:** in the same transaction the amounts are first taken off the vouchers' paid amounts (the web
+        does not). When anything fails, nothing is deleted (`500`).
+
+        Success is the web's response: code `204` "Data Deleted" with HTTP `200`.
+
+        Required permission: `module:accounts-transaction.menu:debit-note.permission:delete`
+      operationId: deleteDebitNote
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/DebitNoteId"
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Data Deleted
+                data: Deleted Successfully
+        "422":
+          $ref: "#/components/responses/DebitNoteInvalidId"
+        "404":
+          $ref: "#/components/responses/DebitNoteNotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Deleting failed. Nothing was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Debit note could not be deleted.
+                errors: Server Error
+
   /products:
     get:
       tags:
@@ -23646,7 +24449,8 @@ paths:
         - `coa_configuration` accounts are `{id, name}` (`null` when not set); `cheque_clearance_accounts` is a
           list of them. The update takes only the IDs.
         - `general.currency` is the saved currency, or `null` when it does not exist.
-        - `options`: `separator` is for both separator fields, `approval` for every approval field and `yes_no`
+        - `options`: `separator` is for `thousand_separate`, `decimal_separator` for `decimal_separate`,
+          `approval` for every approval field and `yes_no`
           for every Yes/No field. `accounts` (posting accounts) and `account_groups` are Approved accounts;
           filter them by `account_type_id` (see the table in `PUT /general-setup`).
 
@@ -23695,7 +24499,7 @@ paths:
                     timezone: Asia/Dhaka
                     dateformat: DD-MM-YYYY
                     opening_date: "2026-01-01"
-                    decimal_separate: ","
+                    decimal_separate: "."
                     thousand_separate: ","
                     price_calculate_type: Round
                     price_decimal_point: 2
@@ -23792,6 +24596,7 @@ paths:
                     timezone: [Asia/Dhaka]
                     dateformat: [DD-MM-YYYY, YYYY-MM-DD, DD.MM.YYYY, YYYY.MM.DD, "DD,MM,YYYY", "YYYY,MM,DD", MmmDDYYYY]
                     separator: [",", "-"]
+                    decimal_separator: [",", "-", "."]
                     approval: [Auto Approval, Pending Approval]
                     discount_type: [Discount %, Fixed Dis, Dis./PCS]
                     currency_position: [Left, Right]
@@ -23830,10 +24635,23 @@ paths:
           `purchases_mrr`, and `mrr_approval` when it is `Yes`; `sales`: `delivery_challan`, and
           `challan_approval` when it is `Yes`.
         - **Other fields are optional:** a field not sent, or sent as `null`, keeps its current value.
-        - **Clearing:** only `opening_date` (`null`) and `cheque_clearance_accounts` (`null` or `[]`) can be
-          cleared; leave them out to keep them.
+        - **Clearing:** only `opening_date` (`null`), `decimal_separate` (`null`), `thousand_separate` (`null`)
+          and `cheque_clearance_accounts` (`null` or `[]`) can be cleared; leave them out to keep them.
         - Dropdown values must be one of the `options` of `GET /general-setup`, or the value already saved.
-        - `decimal_separate` and `thousand_separate`: one of `options.separator` (now `,` or `-`).
+        - **Separators** (`form_name = general`):
+
+          | Field | Allowed values | `null` |
+          |---|---|---|
+          | `decimal_separate` | one of `options.decimal_separator` (now `,`, `-` or `.`) | clears it |
+          | `thousand_separate` | one of `options.separator` (now `,` or `-`) | clears it |
+
+          - The two must be different. Both may be `null`, or one of them.
+          - A separator not sent keeps its saved value, and that value is used in the check: e.g. sending only
+            `thousand_separate: ","` while `decimal_separate` is saved as `,` fails.
+          - The check runs only when at least one of them is sent.
+          - A failed check returns `422` with the error on `decimal_separate`.
+          - Prices are printed with `.` as the decimal point and `thousand_separate` between thousands
+            (no separator when it is `null`); `decimal_separate` is only saved.
         - Prefixes are text of at most 25 characters.
         - `is_store` is saved as `false` when `is_branch` is `No`.
         - `status` is set to `Approved`, and the whole application cache is cleared after saving.
@@ -23899,7 +24717,7 @@ paths:
                   timezone: Asia/Dhaka
                   dateformat: DD-MM-YYYY
                   opening_date: "2026-01-01"
-                  decimal_separate: ","
+                  decimal_separate: "."
                   thousand_separate: ","
                   price_calculate_type: Round
                   price_decimal_point: 2
@@ -24041,7 +24859,7 @@ paths:
                     timezone: Asia/Dhaka
                     dateformat: DD-MM-YYYY
                     opening_date: "2026-01-01"
-                    decimal_separate: ","
+                    decimal_separate: "."
                     thousand_separate: ","
                     price_calculate_type: Round
                     price_decimal_point: 2
@@ -24172,6 +24990,15 @@ paths:
                     errors:
                       mrr_approval:
                         - The mrr approval field is required when purchases mrr is Yes.
+                sameSeparators:
+                  summary: decimal_separate and thousand_separate are the same
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The decimal separate and thousand separate must be different. "
+                    errors:
+                      decimal_separate:
+                        - The decimal separate and thousand separate must be different.
                 wrongAccount:
                   summary: Account of the wrong type, inactive or unknown
                   value:
@@ -43734,6 +44561,17 @@ components:
         type: integer
       example: 25
 
+    DebitNoteId:
+      name: id
+      in: path
+      required: true
+      description: |
+        Debit note ID. A non-numeric ID returns `422`; an unknown ID, or a note of a branch outside the user's
+        branch access, returns `404`.
+      schema:
+        type: integer
+      example: 3
+
     PurchasesPaymentId:
       name: id
       in: path
@@ -44024,6 +44862,16 @@ components:
               type: [string, "null"]
               format: email
               example: test.company@example.com
+        general_setup:
+          type: object
+          description: Values of the general setup that every user needs. Always present.
+          properties:
+            default_datatable_list_number:
+              type: [integer, "null"]
+              description: |
+                Rows per list page, as saved in the general setup (`1`-`127`); `null` when not set.
+                Not changed: list endpoints take `per_page` up to `100`.
+              example: 10
         status:
           type: string
           example: Approved
@@ -47343,8 +48191,8 @@ components:
             timezone: {type: [string, "null"], description: One of `options.timezone`., example: Asia/Dhaka}
             dateformat: {type: [string, "null"], description: One of `options.dateformat`., example: DD-MM-YYYY}
             opening_date: {type: [string, "null"], format: date, example: "2026-01-01"}
-            decimal_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`).", example: ","}
-            thousand_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`).", example: ","}
+            decimal_separate: {type: [string, "null"], description: "One of `options.decimal_separator` (now `,`, `-` or `.`). `null` when not set.", example: "."}
+            thousand_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`). `null` when not set.", example: ","}
             price_calculate_type: {type: [string, "null"], description: One of `options.price_calculate_type`., example: Round}
             price_decimal_point: {type: [integer, "null"], minimum: 0, maximum: 6, example: 2}
             discount_type: {type: [string, "null"], description: One of `options.discount_type`., example: Discount %}
@@ -47503,6 +48351,11 @@ components:
           items: {type: string}
         separator:
           type: array
+          description: Values of `thousand_separate`.
+          items: {type: string}
+        decimal_separator:
+          type: array
+          description: Values of `decimal_separate`.
           items: {type: string}
         approval:
           type: array
@@ -47583,8 +48436,8 @@ components:
             timezone: {type: [string, "null"], description: One of `options.timezone`., example: Asia/Dhaka}
             dateformat: {type: [string, "null"], description: One of `options.dateformat`., example: DD-MM-YYYY}
             opening_date: {type: [string, "null"], format: date, description: "`Y-m-d`. `null` clears the date.", example: "2026-01-01"}
-            decimal_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`).", example: ","}
-            thousand_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`).", example: ","}
+            decimal_separate: {type: [string, "null"], description: "One of `options.decimal_separator` (now `,`, `-` or `.`). Must be different from `thousand_separate`. `null` clears it.", example: "."}
+            thousand_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`). Must be different from `decimal_separate`. `null` clears it.", example: ","}
             price_calculate_type: {type: [string, "null"], description: One of `options.price_calculate_type`., example: Round}
             price_decimal_point: {type: [integer, "null"], minimum: 0, maximum: 6, example: 2}
             discount_type: {type: [string, "null"], description: One of `options.discount_type`., example: Discount %}
@@ -49419,6 +50272,218 @@ components:
             A path from `POST /contra-vouchers/documents` (the logged-in user's upload from the last 24 hours),
             or on update the voucher's current path. A file is not accepted (`422`).
           example: public/uploads/contraVoucher/tmp/1/681fa012-ba5a-4338-8b2a-01ac0a5ba131.pdf
+
+    DebitNoteRow:
+      type: object
+      properties:
+        serial:
+          type: integer
+          description: 1, 2, 3 ... continued over the pages.
+          example: 1
+        id:
+          type: integer
+          example: 3
+        date:
+          type: string
+          format: date
+          example: "2026-12-15"
+        voucher_no:
+          type: string
+          example: CAID00000003
+        voucher_type:
+          type: string
+          enum: [Supplier, Customer]
+        customer:
+          type: [object, "null"]
+          description: "`{id, name}`"
+        supplier:
+          type: [object, "null"]
+          description: "`{id, name}`"
+        reason:
+          type: [object, "null"]
+          description: "`{id, name}` of the debit note reason"
+        branch:
+          type: [object, "null"]
+          description: "`{id, name}`"
+        credit:
+          type: string
+          description: Total amount, formatted like the web list.
+          example: "400.00"
+        can_edit:
+          type: boolean
+        can_delete:
+          type: boolean
+        can_show:
+          type: boolean
+
+    DebitNoteDueVoucher:
+      type: object
+      properties:
+        voucher_id:
+          type: integer
+          description: Send back in `purchases_voucher_id[]` / `sale_voucher_id[]`. `0` for an opening balance.
+          example: 67
+        form_id:
+          type: integer
+          description: Send back in `purchases_form_id[]` / `sale_form_id[]` (4 purchase, 5 sale, 17 POS, 20 / 19 opening, ...).
+          example: 4
+        date:
+          type: [string, "null"]
+          format: date
+        voucher_no:
+          type: [string, "null"]
+        grand_total:
+          type: number
+        total_payment:
+          type: number
+        due_amount:
+          type: number
+
+    DebitNoteDetails:
+      type: object
+      description: The debit note's columns plus the fields below.
+      properties:
+        id:
+          type: integer
+        voucher_id:
+          type: integer
+          description: The purchases payment (Supplier) or sales payment (Customer) made for the note.
+        voucher_no:
+          type: string
+        date:
+          type: string
+          format: date
+        payment_type:
+          type: string
+          enum: [Supplier, Customer]
+        voucher_type:
+          type: string
+          description: Same as `payment_type`.
+        supplier_id:
+          type: [integer, "null"]
+        customer_id:
+          type: [integer, "null"]
+        reason:
+          type: integer
+        branch_id:
+          type: [integer, "null"]
+        credit:
+          type: string
+          description: Total amount.
+        note:
+          type: string
+          description: "`Supplier Adjustment` or `Customer Adjustment`."
+        user_note:
+          type: [string, "null"]
+        status:
+          type: string
+          example: Approved
+        vouchers:
+          type: array
+          description: The saved rows; `form_id` 22 is the part not on a voucher.
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              voucher_id:
+                type: integer
+              form_id:
+                type: integer
+              voucher_no:
+                type: [string, "null"]
+              date:
+                type: string
+                format: date
+              amount:
+                type: number
+        print_date:
+          type: string
+        amount_in_word:
+          type: string
+        credit_formatted:
+          type: string
+        can_edit:
+          type: boolean
+          description: Only in `GET /debit-notes/{id}`.
+        can_delete:
+          type: boolean
+          description: Only in `GET /debit-notes/{id}`.
+        can_show:
+          type: boolean
+          description: Only in `GET /debit-notes/{id}`.
+        branch:
+          type: [object, "null"]
+          additionalProperties: true
+        supplier:
+          type: [object, "null"]
+          description: "`{id, name, email, phone, address}`"
+        customer:
+          type: [object, "null"]
+          description: "`{id, name, email, phone, address}`"
+        debit_note_reason:
+          type: [object, "null"]
+          description: "`{id, name}`"
+
+    DebitNoteInput:
+      type: object
+      required: [date, voucher_type, reason, branch_id]
+      properties:
+        date:
+          type: string
+          format: date
+          description: On or after the general setup `opening_date` (not checked when it is not set).
+          example: "2026-12-15"
+        voucher_type:
+          type: string
+          enum: [Supplier, Customer]
+          description: On update it may be left out; it cannot change.
+        supplier_id:
+          type: integer
+          description: Required when `voucher_type` is `Supplier`. On update it may be left out; it cannot change.
+        customer_id:
+          type: integer
+          description: Required when `voucher_type` is `Customer`. On update it may be left out; it cannot change.
+        reason:
+          type: integer
+          description: Debit note reason ID (`GET /debit-note-reasons`); it must have a debit and a credit account.
+        branch_id:
+          type: integer
+          description: One of the user's branches.
+        user_note:
+          type: string
+          maxLength: 5000
+        credit_total:
+          type: number
+          maximum: 999999999999
+          description: |
+            Total amount, more than 0. Required without voucher rows; otherwise the sum of `credit[]` when left
+            out. Not less than the sum of `credit[]`; the rest is saved without a voucher.
+        purchases_voucher_id:
+          type: array
+          description: Supplier - `voucher_id` of the due vouchers.
+          items:
+            type: integer
+        purchases_form_id:
+          type: array
+          description: Supplier - `form_id` of the same vouchers, same order and count.
+          items:
+            type: integer
+        sale_voucher_id:
+          type: array
+          description: Customer - `voucher_id` of the due vouchers.
+          items:
+            type: integer
+        sale_form_id:
+          type: array
+          description: Customer - `form_id` of the same vouchers, same order and count.
+          items:
+            type: integer
+        credit:
+          type: array
+          description: Amount on each voucher (same order and count); empty or 0 = nothing on that voucher. 0 to 999999999999.
+          items:
+            type: [number, "null"]
 
     PurchasesPaymentRow:
       type: object
@@ -56014,6 +57079,30 @@ components:
             errors: Data Not Found
 
     ContraVoucherInvalidId:
+      description: The ID is not numeric.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 203
+            success: false
+            message: Invalid ID
+            errors: abc
+
+    DebitNoteNotFound:
+      description: No debit note with this ID, or a note of a branch outside the user's branch access.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 404
+            success: false
+            message: Not Found
+            errors: Data Not Found
+
+    DebitNoteInvalidId:
       description: The ID is not numeric.
       content:
         application/json:
