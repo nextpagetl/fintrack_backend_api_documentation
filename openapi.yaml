@@ -179,6 +179,8 @@ tags:
     description: Contra vouchers (Accounts Transaction → Contra Voucher)
   - name: Debit Notes
     description: Debit notes (Accounts Transaction → Debit Note)
+  - name: Credit Notes
+    description: Credit notes (Accounts Transaction → Credit Note)
   - name: Products
     description: Product management and product images (Product Manage → Product)
   - name: Customer Openings
@@ -963,6 +965,7 @@ paths:
         | `accounts-transaction` | `journal-voucher` | `GET /journal-vouchers` | `id` (Serial), `date` (Date), `voucher_no` (Voucher No.), `account_type` (Type), `branch` (Branch), `debit` (Debit), `credit` (Credit), `supplier` (Supplier), `customer` (Customer), `note` (Note), `status` (Status) |
         | `accounts-transaction` | `contra-voucher` | `GET /contra-vouchers` | `id` (Serial), `date` (Date), `voucher_no` (Voucher No.), `account_type` (Type), `branch` (Branch), `debit` (Debit), `credit` (Credit), `note` (Note), `status` (Status) |
         | `accounts-transaction` | `debit-note` | `GET /debit-notes` | `id` (Serial), `date` (Date), `voucher_no` (Voucher No.), `customer` (Customer), `supplier` (Supplier), `reason` (Reason), `branch` (Branch), `credit` (Total Amount) |
+        | `accounts-transaction` | `credit-note` | `GET /credit-notes` | `id` (Serial), `date` (Date), `voucher_no` (Voucher No.), `customer` (Customer), `supplier` (Supplier), `reason` (Reason), `branch` (Branch), `credit` (Total Amount) |
         | `accounts-setup` | `account` | `GET /chart-of-accounts` | `id` (SL), `account_code` (Account Code), `name` (Name), `account_type` (Account Type), `group` (Account Group), `parent` (Parent Account), `is_posted` (Posted), `status` (Status) |
         | `accounts-setup` | `pay-head-config` | `GET /pay-head-configs` | `id` (SL), `name` (Name), `note` (Note), `is_default` (Default), `status` (Status) |
         | `accounts-setup` | `debit-note-reason` | `GET /debit-note-reasons` | `id` (SL), `name` (Name), `status` (Status) |
@@ -1089,6 +1092,12 @@ paths:
         `voucher_type`, `supplier_id`, `customer_id`, `reason`, `from_date` and `to_date` can be sent too.
         `customer`, `supplier`, `reason` and `branch` are exported as the names; `credit` is the total amount,
         formatted like the list.
+
+        **Menu `credit-note`:** one row per credit note, the same rows as the list (the company's notes, dated on
+        or after the opening date, the user's branch access branches). The list's filters `branch_id`,
+        `voucher_type`, `customer_id`, `supplier_id`, `reason`, `status`, `from_date` and `to_date` can be sent
+        too. `customer`, `supplier`, `reason` and `branch` are exported as the names; `credit` is the total
+        amount, formatted like the list.
 
         **Menu `inventory-adjustment`:** one row per adjustment, the same rows as the list. The list's
         filters `branch_id`, `store_id`, `reason` (reason ID), `adjustment_type`, `status`,
@@ -1220,7 +1229,7 @@ paths:
             `purchases-mrr-2026-12-06.xlsx`, `purchases-payment-2026-12-06.xlsx`,
             `inventory-adjustment-2026-12-06.xlsx`, `payment-vouchers-2026-12-12.xlsx`,
             `receive-vouchers-2026-12-13.xlsx`, `journal-vouchers-2026-12-13.xlsx`,
-            `contra-vouchers-2026-12-14.xlsx`, `debit-notes-2026-12-15.xlsx` or
+            `contra-vouchers-2026-12-14.xlsx`, `debit-notes-2026-12-15.xlsx`, `credit-notes-2026-12-15.xlsx` or
             `fiscal-years-2026-12-01.xlsx`.
             The first row has the column headings.
           content:
@@ -19488,6 +19497,813 @@ paths:
                 code: 500
                 success: false
                 message: Debit note could not be deleted.
+                errors: Server Error
+
+  /credit-notes:
+    get:
+      tags:
+        - Credit Notes
+      summary: List credit notes
+      description: |
+        Paginated list of credit notes (API version of the web list `admin/account-transaction-credit-note-list`).
+        Same rows as the web list: the company's credit notes, dated on or after the general setup
+        **opening date**, limited to the branches the user's roles have branch access for (superadmin sees every
+        branch). As on the web, the list is empty while `opening_date` is not set.
+
+        - `voucher_type`: `Customer` or `Supplier` (the note's `payment_type`).
+        - `customer`, `supplier`, `reason` and `branch` are `{id, name}` or `null`.
+        - `credit`: the total amount, formatted like the web list.
+        - `can_edit` / `can_delete` / `can_show` come from the permissions only. A credit note is always saved
+          `Approved` and can be edited and deleted, as on the web.
+
+        Required permission: `module:accounts-transaction.menu:credit-note.permission:view`
+      operationId: listCreditNotes
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+          example: 1
+        - name: per_page
+          in: query
+          description: 1 to 100. Default 10.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          example: 10
+        - name: search
+          in: query
+          description: |
+            Partial match on id, voucher no, date, total amount, voucher type, note, user note, status, customer,
+            supplier, branch or reason name.
+          schema:
+            type: string
+          example: CAID
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: voucher_type
+          in: query
+          schema:
+            type: string
+            enum: [Customer, Supplier]
+        - name: customer_id
+          in: query
+          schema:
+            type: integer
+        - name: supplier_id
+          in: query
+          schema:
+            type: integer
+        - name: reason
+          in: query
+          description: Credit note reason ID.
+          schema:
+            type: integer
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [Approved, Pending, Inactive, Cancel]
+        - name: from_date
+          in: query
+          schema:
+            type: string
+            format: date
+          example: "2026-01-01"
+        - name: to_date
+          in: query
+          description: On or after `from_date`.
+          schema:
+            type: string
+            format: date
+          example: "2026-12-31"
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [id, date, voucher_no, credit, status, created_at]
+            default: id
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+
+      responses:
+        "200":
+          description: Credit notes returned.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/CreditNoteRow"
+                          pagination:
+                            type: object
+                            properties:
+                              current_page:
+                                type: integer
+                              per_page:
+                                type: integer
+                              total:
+                                type: integer
+                              last_page:
+                                type: integer
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - id: 10
+                      voucher_no: CAID00000010
+                      date: "2026-12-15"
+                      voucher_type: Customer
+                      customer:
+                        id: 9
+                        name: test
+                      supplier: null
+                      branch:
+                        id: 1
+                        name: test
+                      reason:
+                        id: 2
+                        name: test
+                      credit: "500.00"
+                      note: Customer Adjustment
+                      user_note: test
+                      status: Approved
+                      can_edit: true
+                      can_delete: true
+                      can_show: true
+                  pagination:
+                    current_page: 1
+                    per_page: 10
+                    total: 1
+                    last_page: 1
+        "422":
+          description: A query value is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected voucher type is invalid. "
+                errors:
+                  voucher_type:
+                    - The selected voucher type is invalid.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    post:
+      tags:
+        - Credit Notes
+      summary: Create credit note
+      description: |
+        Creates a credit note (API version of `admin/account-transaction-credit-note-create`, saved by
+        `admin/account-transaction-credit-note-store`) with the existing `CreditNoteService::store()`.
+
+        - Voucher no is generated (General Setup `customer_adjust_prefix`); the note is saved **Approved**.
+        - **Customer:** a sales payment (`payment_type` `Credit Note`) is made with one row per voucher in
+          `credit[]`; the amount is taken off a sale's / POS invoice's due (its paid amount goes up).
+          **Supplier:** a purchases payment is made the same way; the amount is added to a purchase's due (its
+          paid amount goes down and can be below 0, as on the web).
+        - A row on another kind of voucher (e.g. a debit note or payment voucher row) is saved on that voucher,
+          so its due in `GET /credit-notes/due-vouchers` changes too.
+        - Each row gets its journal from the reason's debit and credit accounts.
+        - The part of `credit_total` that is more than the sum of `credit[]` is saved as its own row (form 21, not
+          on a voucher). Without voucher rows the whole `credit_total` is saved this way.
+        - Pick the vouchers from `GET /credit-notes/due-vouchers` and send each row's `voucher_id` / `form_id`
+          back in `sale_voucher_id[]` / `sale_form_id[]` (Customer) or `purchases_voucher_id[]` /
+          `purchases_form_id[]` (Supplier), with the amount in `credit[]` (same order). An empty or `0` amount
+          leaves that voucher out. The arrays of the other `voucher_type` are ignored.
+
+        **Checks:**
+        - A voucher must belong to the customer / supplier.
+        - **Customer:** a row's amount must not be more than the voucher's due (as in
+          `GET /credit-notes/due-vouchers`; the shown, rounded due is allowed). A Supplier credit note adds to the
+          due, so it has no limit.
+        - `credit_total` must not be less than the sum of `credit[]`; the total must be more than 0.
+        - `date` on or after the general setup `opening_date`; `branch_id` one of the user's branches; the reason
+          must have both accounts.
+
+        `documents` is not saved (as on the web). `201` with the new note's details; `500` when saving fails
+        (nothing is saved).
+
+        Required permission: `module:accounts-transaction.menu:credit-note.permission:create`
+      operationId: createCreditNote
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreditNoteInput"
+            examples:
+              customer:
+                summary: Customer, part on a sale and the rest not on a voucher
+                value:
+                  date: "2026-12-15"
+                  voucher_type: Customer
+                  customer_id: 9
+                  reason: 2
+                  branch_id: 1
+                  user_note: test
+                  credit_total: 500
+                  sale_voucher_id: [103]
+                  sale_form_id: [5]
+                  credit: [400]
+              supplier:
+                summary: Supplier, on a purchase
+                value:
+                  date: "2026-12-15"
+                  voucher_type: Supplier
+                  supplier_id: 7
+                  reason: 2
+                  branch_id: 1
+                  purchases_voucher_id: [67]
+                  purchases_form_id: [4]
+                  credit: [200]
+              noVoucher:
+                summary: Without voucher rows
+                value:
+                  date: "2026-12-15"
+                  voucher_type: Customer
+                  customer_id: 9
+                  reason: 2
+                  branch_id: 1
+                  credit_total: 50
+
+      responses:
+        "201":
+          description: Created. `data` is the new note's details (as `details` of `GET /credit-notes/{id}`, without the action flags).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/CreditNoteDetails"
+              example:
+                code: 201
+                success: true
+                message: Credit note created successfully.
+                data:
+                  id: 10
+                  company_id: 1
+                  voucher_id: 115
+                  form_id: 0
+                  voucher_no: CAID00000010
+                  branch_id: 1
+                  customer_id: 9
+                  supplier_id: null
+                  date: "2026-12-15"
+                  documents: null
+                  reason: 2
+                  payment_type: Customer
+                  voucher_type: Customer
+                  debit: "0.000000"
+                  credit: "500.000000"
+                  note: Customer Adjustment
+                  user_note: test
+                  status: Approved
+                  vouchers:
+                    - id: 115
+                      voucher_id: 103
+                      form_id: 5
+                      voucher_no: SAIP00000090
+                      date: "2026-12-15"
+                      amount: 400
+                    - id: 116
+                      voucher_id: 115
+                      form_id: 21
+                      voucher_no: SAIP00000115
+                      date: "2026-12-15"
+                      amount: 100
+                  print_date: "2026-12-15"
+                  amount_in_word: "Five Hundred Taka & Zero Poisa Only"
+                  credit_formatted: "500.00"
+                  branch:
+                    id: 1
+                    name: test
+                  customer:
+                    id: 9
+                    name: test
+                    email: null
+                    phone: "01700000000"
+                    address: null
+                  supplier: null
+                  credit_note_reason:
+                    id: 2
+                    name: test
+        "422":
+          description: Validation failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                overDue:
+                  summary: Customer row more than the voucher's due
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The amount for voucher 103 is more than its due. "
+                    errors:
+                      credit.0:
+                        - The amount for voucher 103 is more than its due.
+                otherParty:
+                  summary: Voucher of another customer / supplier
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Voucher 103 does not belong to this customer. "
+                    errors:
+                      sale_voucher_id.0:
+                        - Voucher 103 does not belong to this customer.
+                reasonAccounts:
+                  summary: Reason without a debit or credit account
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected reason is invalid. "
+                    errors:
+                      reason:
+                        - The selected reason is invalid.
+                totalLess:
+                  summary: credit_total less than the sum of credit[]
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The total amount must not be less than the sum of the voucher amounts. "
+                    errors:
+                      credit_total:
+                        - The total amount must not be less than the sum of the voucher amounts.
+                noAmount:
+                  summary: No voucher rows and no credit_total
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The credit total field is required. "
+                    errors:
+                      credit_total:
+                        - The credit total field is required.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Credit note could not be saved.
+                errors: Server Error
+
+  /credit-notes/due-vouchers:
+    get:
+      tags:
+        - Credit Notes
+      summary: Due vouchers of a customer or supplier
+      description: |
+        The vouchers for the credit note create / edit form (API version of
+        `admin/account-transaction-credit-note-voucher-list` for a Customer, and of the debit note voucher list
+        the web form loads for a Supplier). This is the same endpoint as `GET /debit-notes/due-vouchers` (same
+        code, query and response), with the credit note permission.
+
+        - Only vouchers with something still due are listed; an advance balance is already taken off the oldest
+          dues.
+        - `total_payment` = paid + return amount; `due_amount` = due - return amount (returns of sales and
+          purchases only). Row amounts are rounded like the web form; `totals` add up the listed rows, formatted.
+        - **Supplier:** receive vouchers (form 3) are not listed; give their amount with `credit_total`.
+        - Send a row's `voucher_id` and `form_id` to `POST /credit-notes` (see there).
+
+        Required permission: `module:accounts-transaction.menu:credit-note.permission:create`
+      operationId: listCreditNoteDueVouchers
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: voucher_type
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [Customer, Supplier]
+          example: Customer
+        - name: customer_id
+          in: query
+          description: Required when `voucher_type` is `Customer`.
+          schema:
+            type: integer
+          example: 9
+        - name: supplier_id
+          in: query
+          description: Required when `voucher_type` is `Supplier`.
+          schema:
+            type: integer
+
+      responses:
+        "200":
+          description: Due vouchers returned.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/DebitNoteDueVoucher"
+                          totals:
+                            type: object
+                            properties:
+                              grand_total:
+                                type: string
+                              total_payment:
+                                type: string
+                              due_amount:
+                                type: string
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - voucher_id: 103
+                      form_id: 5
+                      date: "2026-12-01"
+                      voucher_no: SAIP00000090
+                      grand_total: 1000
+                      total_payment: 400
+                      due_amount: 600
+                  totals:
+                    grand_total: "1,000.00"
+                    total_payment: "400.00"
+                    due_amount: "600.00"
+        "422":
+          description: "`voucher_type` missing, or the customer / supplier missing or not found."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The customer id field is required when voucher type is Customer. "
+                errors:
+                  customer_id:
+                    - The customer id field is required when voucher type is Customer.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /credit-notes/{id}:
+    get:
+      tags:
+        - Credit Notes
+      summary: Get credit note details
+      description: |
+        API version of `admin/account-transaction-credit-note-show/{id}` (also the edit form's data). Uses
+        `CreditNoteService::details()`.
+
+        Added: `customer`, `supplier`, `credit_note_reason`, `vouchers` (the saved rows: `voucher_id`, `form_id`,
+        `voucher_no` of the voucher, `date`, `amount`), `print_date` (today, as the web page), `amount_in_word`,
+        `credit_formatted` and the action flags `can_edit`, `can_delete`, `can_show`. `company_info` is the
+        company header.
+
+        The row with `form_id` 21 whose `voucher_id` is the note's own `voucher_id` is the part not on a voucher:
+        leave it out on update, `credit_total` covers it.
+
+        Required permission: `module:accounts-transaction.menu:credit-note.permission:view`
+      operationId: getCreditNote
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CreditNoteId"
+
+      responses:
+        "200":
+          description: Credit note details.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          details:
+                            $ref: "#/components/schemas/CreditNoteDetails"
+                          company_info:
+                            type: object
+                            additionalProperties: true
+              example:
+                code: 200
+                success: true
+                message: Detail data
+                data:
+                  details:
+                    id: 10
+                    voucher_id: 115
+                    voucher_no: CAID00000010
+                    date: "2026-12-15"
+                    payment_type: Customer
+                    voucher_type: Customer
+                    customer_id: 9
+                    supplier_id: null
+                    reason: 2
+                    branch_id: 1
+                    credit: "500.000000"
+                    note: Customer Adjustment
+                    user_note: test
+                    status: Approved
+                    vouchers:
+                      - id: 115
+                        voucher_id: 103
+                        form_id: 5
+                        voucher_no: SAIP00000090
+                        date: "2026-12-15"
+                        amount: 400
+                      - id: 116
+                        voucher_id: 115
+                        form_id: 21
+                        voucher_no: SAIP00000115
+                        date: "2026-12-15"
+                        amount: 100
+                    print_date: "2026-12-15"
+                    amount_in_word: "Five Hundred Taka & Zero Poisa Only"
+                    credit_formatted: "500.00"
+                    can_edit: true
+                    can_delete: true
+                    can_show: true
+                    branch:
+                      id: 1
+                      name: test
+                    customer:
+                      id: 9
+                      name: test
+                      email: null
+                      phone: "01700000000"
+                      address: null
+                    supplier: null
+                    credit_note_reason:
+                      id: 2
+                      name: test
+                  company_info:
+                    name: test
+        "422":
+          $ref: "#/components/responses/CreditNoteInvalidId"
+        "404":
+          $ref: "#/components/responses/CreditNoteNotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    put:
+      tags:
+        - Credit Notes
+      summary: Update credit note
+      description: |
+        API version of `admin/account-transaction-credit-note-edit/{id}` (saved by
+        `admin/account-transaction-credit-note-update/{id}`). The edit form's data is `GET /credit-notes/{id}`.
+        Body, checks and saving are the same as `POST /credit-notes`; the existing `CreditNoteService::update()`
+        removes the old payment, its rows and journals and makes them again.
+
+        - `voucher_type` and `customer_id` / `supplier_id` **cannot change** (disabled on the web edit page): they
+          may be left out; a different value returns `422`.
+        - On a Customer note, the note's own saved amounts are added back to the dues before the check.
+        - **API only:** the old amounts are first taken off the vouchers' paid amounts (the web does not, so it
+          counts them twice), and `voucher_no` and `created_by` are kept (the web makes new ones). Everything is
+          one transaction: when anything fails, nothing is changed.
+
+        Required permission: `module:accounts-transaction.menu:credit-note.permission:edit`
+      operationId: updateCreditNote
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CreditNoteId"
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreditNoteInput"
+            example:
+              date: "2026-12-15"
+              reason: 2
+              branch_id: 1
+              user_note: test
+              sale_voucher_id: [103]
+              sale_form_id: [5]
+              credit: [600]
+
+      responses:
+        "200":
+          description: Updated. `data` is the note's details (as `details` of `GET /credit-notes/{id}`, without the action flags).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/CreditNoteDetails"
+              example:
+                code: 200
+                success: true
+                message: Credit note updated successfully.
+                data:
+                  id: 10
+                  voucher_id: 117
+                  voucher_no: CAID00000010
+                  date: "2026-12-15"
+                  payment_type: Customer
+                  voucher_type: Customer
+                  customer_id: 9
+                  supplier_id: null
+                  reason: 2
+                  branch_id: 1
+                  credit: "600.000000"
+                  note: Customer Adjustment
+                  user_note: test
+                  status: Approved
+                  vouchers:
+                    - id: 118
+                      voucher_id: 103
+                      form_id: 5
+                      voucher_no: SAIP00000090
+                      date: "2026-12-15"
+                      amount: 600
+                  print_date: "2026-12-15"
+                  amount_in_word: "Six Hundred Taka & Zero Poisa Only"
+                  credit_formatted: "600.00"
+                  branch:
+                    id: 1
+                    name: test
+                  customer:
+                    id: 9
+                    name: test
+                    email: null
+                    phone: "01700000000"
+                    address: null
+                  supplier: null
+                  credit_note_reason:
+                    id: 2
+                    name: test
+        "422":
+          description: The ID is not numeric (code `203`, as `CreditNoteInvalidId`), or validation failed (as `POST /credit-notes`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                changeCustomer:
+                  summary: Another customer sent
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The customer of a credit note cannot be changed. "
+                    errors:
+                      customer_id:
+                        - The customer of a credit note cannot be changed.
+                changeType:
+                  summary: Another voucher type sent
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The voucher type of a credit note cannot be changed. "
+                    errors:
+                      voucher_type:
+                        - The voucher type of a credit note cannot be changed.
+        "404":
+          $ref: "#/components/responses/CreditNoteNotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Credit note could not be updated.
+                errors: Server Error
+
+    delete:
+      tags:
+        - Credit Notes
+      summary: Delete credit note
+      description: |
+        API version of `admin/account-transaction-credit-note-delete/{id}`. Uses the existing
+        `CreditNoteService::destroy()`: removes the note, its payment, the payment rows and their journals.
+
+        **API only:** in the same transaction the amounts are first taken off the vouchers' paid amounts (the web
+        does not). When anything fails, nothing is deleted (`500`).
+
+        Success is the web's response: code `204` "Data Deleted" with HTTP `200`.
+
+        Required permission: `module:accounts-transaction.menu:credit-note.permission:delete`
+      operationId: deleteCreditNote
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CreditNoteId"
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Data Deleted
+                data: Deleted Successfully
+        "422":
+          $ref: "#/components/responses/CreditNoteInvalidId"
+        "404":
+          $ref: "#/components/responses/CreditNoteNotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Deleting failed. Nothing was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 500
+                success: false
+                message: Credit note could not be deleted.
                 errors: Server Error
 
   /products:
@@ -44756,6 +45572,17 @@ components:
         type: integer
       example: 3
 
+    CreditNoteId:
+      name: id
+      in: path
+      required: true
+      description: |
+        Credit note ID. A non-numeric ID returns `422`; an unknown ID, or a note of a branch outside the user's
+        branch access, returns `404`.
+      schema:
+        type: integer
+      example: 10
+
     PurchasesPaymentId:
       name: id
       in: path
@@ -50669,6 +51496,198 @@ components:
         credit:
           type: array
           description: Amount on each voucher (same order and count); empty or 0 = nothing on that voucher. 0 to 999999999999.
+          items:
+            type: [number, "null"]
+
+    CreditNoteRow:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 10
+        voucher_no:
+          type: string
+          example: CAID00000010
+        date:
+          type: string
+          format: date
+          example: "2026-12-15"
+        voucher_type:
+          type: string
+          enum: [Customer, Supplier]
+        customer:
+          type: [object, "null"]
+          description: "`{id, name}`"
+        supplier:
+          type: [object, "null"]
+          description: "`{id, name}`"
+        branch:
+          type: [object, "null"]
+          description: "`{id, name}`"
+        reason:
+          type: [object, "null"]
+          description: "`{id, name}` of the credit note reason"
+        credit:
+          type: string
+          description: Total amount, formatted like the web list.
+          example: "500.00"
+        note:
+          type: [string, "null"]
+          description: "`Customer Adjustment` or `Supplier Adjustment`."
+        user_note:
+          type: [string, "null"]
+        status:
+          type: string
+          example: Approved
+        can_edit:
+          type: boolean
+        can_delete:
+          type: boolean
+        can_show:
+          type: boolean
+
+    CreditNoteDetails:
+      type: object
+      description: The credit note's columns plus the fields below.
+      properties:
+        id:
+          type: integer
+        voucher_id:
+          type: integer
+          description: The sales payment (Customer) or purchases payment (Supplier) made for the note.
+        voucher_no:
+          type: string
+        date:
+          type: string
+          format: date
+        payment_type:
+          type: string
+          enum: [Customer, Supplier]
+        voucher_type:
+          type: string
+          description: Same as `payment_type`.
+        customer_id:
+          type: [integer, "null"]
+        supplier_id:
+          type: [integer, "null"]
+        reason:
+          type: integer
+        branch_id:
+          type: [integer, "null"]
+        credit:
+          type: string
+          description: Total amount.
+        note:
+          type: string
+          description: "`Customer Adjustment` or `Supplier Adjustment`."
+        user_note:
+          type: [string, "null"]
+        status:
+          type: string
+          example: Approved
+        vouchers:
+          type: array
+          description: The saved rows; `form_id` 21 with the note's own `voucher_id` is the part not on a voucher.
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              voucher_id:
+                type: integer
+              form_id:
+                type: integer
+              voucher_no:
+                type: [string, "null"]
+              date:
+                type: string
+                format: date
+              amount:
+                type: number
+        print_date:
+          type: string
+        amount_in_word:
+          type: string
+        credit_formatted:
+          type: string
+        can_edit:
+          type: boolean
+          description: Only in `GET /credit-notes/{id}`.
+        can_delete:
+          type: boolean
+          description: Only in `GET /credit-notes/{id}`.
+        can_show:
+          type: boolean
+          description: Only in `GET /credit-notes/{id}`.
+        branch:
+          type: [object, "null"]
+          additionalProperties: true
+        customer:
+          type: [object, "null"]
+          description: "`{id, name, email, phone, address}`"
+        supplier:
+          type: [object, "null"]
+          description: "`{id, name, email, phone, address}`"
+        credit_note_reason:
+          type: [object, "null"]
+          description: "`{id, name}`"
+
+    CreditNoteInput:
+      type: object
+      required: [date, voucher_type, reason, branch_id]
+      properties:
+        date:
+          type: string
+          format: date
+          description: On or after the general setup `opening_date` (not checked when it is not set).
+          example: "2026-12-15"
+        voucher_type:
+          type: string
+          enum: [Customer, Supplier]
+          description: On update it may be left out; it cannot change.
+        customer_id:
+          type: integer
+          description: Required when `voucher_type` is `Customer`. On update it may be left out; it cannot change.
+        supplier_id:
+          type: integer
+          description: Required when `voucher_type` is `Supplier`. On update it may be left out; it cannot change.
+        reason:
+          type: integer
+          description: Credit note reason ID (`GET /credit-note-reasons`); it must have a debit and a credit account.
+        branch_id:
+          type: integer
+          description: One of the user's branches.
+        user_note:
+          type: string
+          example: test
+        credit_total:
+          type: number
+          description: |
+            Total amount, more than 0. Required without voucher rows; otherwise the sum of `credit[]` when left
+            out. Not less than the sum of `credit[]`; the rest is saved without a voucher.
+        sale_voucher_id:
+          type: array
+          description: Customer - `voucher_id` of the due vouchers.
+          items:
+            type: integer
+        sale_form_id:
+          type: array
+          description: Customer - `form_id` of the same vouchers, same order and count.
+          items:
+            type: integer
+        purchases_voucher_id:
+          type: array
+          description: Supplier - `voucher_id` of the due vouchers.
+          items:
+            type: integer
+        purchases_form_id:
+          type: array
+          description: Supplier - `form_id` of the same vouchers, same order and count.
+          items:
+            type: integer
+        credit:
+          type: array
+          description: Amount on each voucher (same order and count), 0 or more; empty or 0 = nothing on that voucher.
           items:
             type: [number, "null"]
 
@@ -57299,6 +58318,30 @@ components:
             errors: Data Not Found
 
     DebitNoteInvalidId:
+      description: The ID is not numeric.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 203
+            success: false
+            message: Invalid ID
+            errors: abc
+
+    CreditNoteNotFound:
+      description: No credit note with this ID, or a note of a branch outside the user's branch access.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 404
+            success: false
+            message: Not Found
+            errors: Data Not Found
+
+    CreditNoteInvalidId:
       description: The ID is not numeric.
       content:
         application/json:
