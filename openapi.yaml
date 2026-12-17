@@ -1020,7 +1020,8 @@ paths:
         **Menu `vehicle`:** the list's filters `branch_id` and `status` can be sent too. `branch`
         is exported as the branch name.
 
-        **Menu `smtp`:** the list's filter `status` can be sent too. The password is never exported.
+        **Menu `smtp`:** the list's filter `status` (`Approved`, `Inactive`, `Pending`, `Cancel`) can be sent too.
+        The password is never exported.
 
         **Menu `customer-opening`:** one row per opening. `customers` is the opening's customer
         names and `opening_balances` each customer's opening balance, both comma separated in the
@@ -24363,7 +24364,7 @@ paths:
           description: Only SMTP settings with this status.
           schema:
             type: string
-            enum: [Approved, Inactive, Pending]
+            enum: [Approved, Inactive, Pending, Cancel]
         - name: per_page
           in: query
           description: Items per page (1–100). Any other value falls back to `10`.
@@ -24448,7 +24449,9 @@ paths:
         `admin/settings-smpt-create`). The validation rules are written in the API (not read from
         the SMTP form settings).
 
-        - `status` is always saved as `Approved`, even if another value is sent.
+        - `status` is required and saved as sent (`Approved`, `Inactive` or `Pending`); there is no
+          default. A `Pending` SMTP setting is approved or cancelled through
+          `PATCH /smtps/{id}/approval`.
         - `password` is required. It is never returned; the response has `has_password: true`.
 
         Required permission: `module:system-configuration.menu:smtp.permission:create`
@@ -24470,11 +24473,17 @@ paths:
                 - type: object
                   required:
                     - password
+                    - status
                   properties:
                     password:
                       type: string
                       maxLength: 200
                       example: app-password
+                    status:
+                      type: string
+                      enum: [Approved, Inactive, Pending]
+                      description: Saved as sent; no default.
+                      example: Pending
 
       responses:
         "201":
@@ -24579,7 +24588,11 @@ paths:
         the same as the create endpoint, plus a required status.
 
         - `password` is optional: leave it out (or send it empty) to keep the saved password.
-        - `status` is taken from the body (`Approved`, `Inactive` or `Pending`).
+        - `status` is taken from the body (`Approved`, `Inactive` or `Pending`). Setting `Pending`
+          sends the SMTP setting for approval (`PATCH /smtps/{id}/approval`).
+        - A `Pending` or `Cancel` SMTP setting keeps its status here: send its current status,
+          any other returns `422` (`errors.record`). A `Pending` one is approved or cancelled only
+          through `PATCH /smtps/{id}/approval`, so the approve permission cannot be skipped.
         - `updated_by` is set to the logged-in user.
         - `company_id` is set to the logged-in user's company.
 
@@ -24611,7 +24624,10 @@ paths:
                       example: new-app-password
                     status:
                       type: string
-                      enum: [Approved, Inactive, Pending]
+                      enum: [Approved, Inactive, Pending, Cancel]
+                      description: |
+                        `Approved`, `Inactive` or `Pending`. A `Pending` or `Cancel` SMTP setting
+                        must send its current status. `Cancel` is accepted only for a cancelled one.
                       example: Approved
 
       responses:
@@ -24654,7 +24670,30 @@ paths:
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          $ref: "#/components/responses/SmtpValidationError"
+          description: Validation failed, or the status of a `Pending` / `Cancel` SMTP setting was changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                validation:
+                  summary: Validation failed (see SmtpValidationError for more examples)
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The smtp host field is required. "
+                    errors:
+                      smtp_host:
+                        - The smtp host field is required.
+                pendingStatus:
+                  summary: A Pending SMTP setting cannot be approved here
+                  value:
+                    code: 422
+                    success: false
+                    message: The SMTP is Pending; its status cannot be changed here. A Pending SMTP is approved or cancelled through the approval endpoint.
+                    errors:
+                      record:
+                        - The SMTP is Pending; its status cannot be changed here. A Pending SMTP is approved or cancelled through the approval endpoint.
 
     delete:
       tags:
@@ -24716,7 +24755,9 @@ paths:
         - SMTP
       summary: Change SMTP status
       description: |
-        Sets the SMTP setting's status to `Approved` or `Inactive`.
+        Sets the SMTP setting's status to `Approved` or `Inactive`. Only an `Approved` or
+        `Inactive` SMTP setting: a `Pending` or `Cancel` one returns `422` (`errors.record`).
+        A `Pending` one is approved or cancelled through `PATCH /smtps/{id}/approval`.
 
         Required permission: `module:system-configuration.menu:smtp.permission:change-status`
       operationId: updateSmtpStatus
@@ -24782,7 +24823,150 @@ paths:
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          $ref: "#/components/responses/StatusValidationError"
+          description: Status not `Approved` / `Inactive`, or the SMTP setting is `Pending` or `Cancel`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                invalidStatus:
+                  summary: Status missing or not Approved / Inactive
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected status is invalid. "
+                    errors:
+                      status:
+                        - The selected status is invalid.
+                notApprovedOrInactive:
+                  summary: The SMTP setting is Pending or Cancel
+                  value:
+                    code: 422
+                    success: false
+                    message: The SMTP is Pending; only an Approved or Inactive SMTP can change status here. A Pending SMTP is approved or cancelled through the approval endpoint.
+                    errors:
+                      record:
+                        - The SMTP is Pending; only an Approved or Inactive SMTP can change status here. A Pending SMTP is approved or cancelled through the approval endpoint.
+
+  /smtps/{id}/approval:
+    patch:
+      tags:
+        - SMTP
+      summary: Approve or cancel SMTP setting
+      description: |
+        Approves (`Approved`) or cancels (`Cancel`) a `Pending` SMTP setting. Any other status
+        (`Approved`, `Inactive`, `Cancel`) returns `422` (`errors.record`).
+
+        An SMTP setting is `Pending` when it is created with `status: Pending` (`POST /smtps`) or
+        updated with `status: Pending` (`PUT /smtps/{id}`).
+
+        Required permission: `module:system-configuration.menu:smtp.permission:approve`
+      operationId: approveSmtp
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/SmtpId"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - status
+              properties:
+                status:
+                  type: string
+                  enum: [Approved, Cancel]
+                  example: Approved
+
+      responses:
+        "200":
+          description: SMTP setting approved or cancelled
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Smtp"
+              examples:
+                approved:
+                  summary: Approved
+                  value:
+                    code: 200
+                    success: true
+                    message: SMTP approved successfully.
+                    data:
+                      id: 1
+                      company_id: 1
+                      protocol: smtp
+                      smtp_host: smtp.gmail.com
+                      smtp_port: "587"
+                      sender_mail: info@company.com
+                      has_password: true
+                      status: Approved
+                      created_at: "2026-12-15T09:49:27.000000Z"
+                cancelled:
+                  summary: Cancelled
+                  value:
+                    code: 200
+                    success: true
+                    message: SMTP cancelled successfully.
+                    data:
+                      id: 1
+                      company_id: 1
+                      protocol: smtp
+                      smtp_host: smtp.gmail.com
+                      smtp_port: "587"
+                      sender_mail: info@company.com
+                      has_password: true
+                      status: Cancel
+                      created_at: "2026-12-15T09:49:27.000000Z"
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/SmtpNotFound"
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          description: Status not `Approved` / `Cancel`, or the SMTP setting is not `Pending`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                invalidStatus:
+                  summary: Status missing or not Approved / Cancel
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected status is invalid. "
+                    errors:
+                      status:
+                        - The selected status is invalid.
+                notPending:
+                  summary: The SMTP setting is not Pending
+                  value:
+                    code: 422
+                    success: false
+                    message: The SMTP is Approved; only a Pending SMTP can be approved or cancelled.
+                    errors:
+                      record:
+                        - The SMTP is Approved; only a Pending SMTP can be approved or cancelled.
 
   /users:
     get:
@@ -51026,7 +51210,9 @@ components:
           example: true
         status:
           type: string
-          enum: [Approved, Inactive, Pending]
+          enum: [Approved, Inactive, Pending, Cancel]
+          description: |
+            `Pending` waits for approval (`PATCH /smtps/{id}/approval`); `Cancel` was cancelled there.
           example: Approved
         created_at:
           type: [string, "null"]
@@ -51037,7 +51223,8 @@ components:
       type: object
       description: |
         Body for create and update. The rules are written in the API (not read from the SMTP
-        form settings). `password` is required on create and optional on update.
+        form settings). `password` is required on create and optional on update; `status` is
+        required on both (see each endpoint).
       required:
         - protocol
         - smtp_host
@@ -59944,6 +60131,15 @@ components:
                 errors:
                   sender_mail:
                     - The sender mail must be a valid email address.
+            missingStatus:
+              summary: Status missing (create and update)
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The status field is required. "
+                errors:
+                  status:
+                    - The status field is required.
             missingPassword:
               summary: Create only — password missing
               value:
@@ -59954,7 +60150,7 @@ components:
                   password:
                     - The password field is required.
             invalidStatus:
-              summary: Update only — status missing or not Approved / Inactive / Pending
+              summary: Status not Approved / Inactive / Pending (update also allows Cancel for a cancelled one)
               value:
                 code: 422
                 success: false
