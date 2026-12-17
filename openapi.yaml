@@ -247,6 +247,10 @@ tags:
     description: Return and loan-return reports (All Reports)
   - name: Loan Reports
     description: Loan reports (All Reports → Inventory)
+  - name: BOMs
+    description: Bill of materials (Manufacturing → BOM)
+  - name: WIPs
+    description: Work in progress (Manufacturing → WIP)
 
 paths:
   /csrf-token:
@@ -987,6 +991,8 @@ paths:
         | `sales-transaction` | `delivery-challan` | `GET /delivery-challans` | `id` (Serial), `receive_status` (Status), `challan_date` (Challan Date), `voucher_no` (Voucher No.), `customer` (Customer), `branch` (Branch), `store` (Store), `delivery_location` (Delivery Location), `total_qty` (Challan Qty), `note` (Note) |
         | `sales-transaction` | `pending-cheque` | `GET /sales-pending-cheques` | `id` (Serial), `status` (Payment Status), `receive_date` (Receive Date), `cheque_date` (Cheque Date), `voucher_no` (Voucher No.), `customer` (Customer), `bank` (Bank), `cheque_number` (Cheque Number), `payment` (Payment), `note` (Note) |
         | `sales-transaction` | `receive-sales-payment` | `GET /sales-payments` | `id` (Serial), `status` (Payment Status), `date` (Payment Date), `voucher_no` (Voucher No.), `customer` (Customer), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `branch` (Branch), `credit` (Total Payment) |
+        | `manufacturing` | `bom` | `GET /boms` | `id` (Serial), `date` (Date), `voucher_no` (Voucher No.), `name` (Bom Name), `cost_center` (Cost Center), `row_materials_used` (Raw Materials Used), `for_finish_goods` (Estimated output), `process_time` (Production Processing Time), `process_loss` (Process Loss (%)), `production_loss` (Production Loss), `note` (Note) |
+        | `manufacturing` | `wip` | `GET /wips` | `id` (Serial), `status` (Status), `date` (Date), `voucher_no` (Voucher No.), `name` (WIP Name), `cost_center` (Cost Center), `branch` (Branch), `store` (Store), `row_materials_used` (Raw Materials Used), `for_finish_goods` (Estimated output), `process_time` (Production Processing Time), `process_loss` (Process Loss (%)), `production_loss` (Production Loss), `finished_goods_adjustment` (Finished Goods Adjustment), `grand_total` (Final Finished Goods), `note` (Note) |
 
         Any other `module` + `menu` returns `422`.
 
@@ -44852,6 +44858,1355 @@ paths:
                 errors:
                   to_date: [The to date field is required.]
 
+  /boms:
+    get:
+      tags:
+        - BOMs
+      summary: List BOMs
+      description: |
+        Paginated list of BOMs (bill of materials; API version of the web list
+        `bom-transaction-bom-list`). Rows dated on or after the **opening date**, as the web list.
+        Superadmin (role 1) sees every company's BOMs; other users only their own company's.
+
+        - `row_materials_used`, `for_finish_goods`, `process_time`, `process_loss`, `production_loss` and
+          `finish_goods` are formatted like the web list.
+        - `can_edit` / `can_delete` follow the user's permissions **and** the status rules below; `can_show` is
+          the view permission.
+
+        **Status rules (API only; the web has no status checks):**
+
+        | Status | Edit | Delete |
+        |---|---|---|
+        | Pending | Allowed | Allowed |
+        | Approved | Not allowed | Not allowed |
+        | Inactive | Not allowed | Allowed |
+
+        There is no status API: a BOM is approved (or set Inactive / Pending) on the web.
+
+        A BOM used by a WIP cannot be deleted either.
+
+        Required permission: `module:manufacturing.menu:bom.permission:view`
+      operationId: listBoms
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+          example: 1
+        - name: per_page
+          in: query
+          description: 1 to 100. Default 10.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          example: 10
+        - name: search
+          in: query
+          description: Partial match on id, voucher no, BOM name, date, note, status or cost center name.
+          schema:
+            type: string
+          example: BOM
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [Approved, Pending, Inactive]
+          example: Pending
+        - name: cost_center_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: from_date
+          in: query
+          schema:
+            type: string
+            format: date
+          example: "2026-01-01"
+        - name: to_date
+          in: query
+          description: On or after `from_date`.
+          schema:
+            type: string
+            format: date
+          example: "2026-12-31"
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [id, date, voucher_no, name, status, created_at]
+            default: id
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+
+      responses:
+        "200":
+          description: BOMs returned.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/BomRow"
+                          pagination:
+                            type: object
+                            properties:
+                              current_page:
+                                type: integer
+                              per_page:
+                                type: integer
+                              total:
+                                type: integer
+                              last_page:
+                                type: integer
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - id: 3
+                      date: "2026-12-17"
+                      voucher_no: BOM-000003
+                      name: test
+                      cost_center:
+                        id: 1
+                        name: test
+                      row_materials_used: "100.00"
+                      for_finish_goods: "100.00"
+                      process_time: "2.00"
+                      process_loss: "5.00"
+                      production_loss: "5.00"
+                      finish_goods: "95.00"
+                      note: test
+                      status: Pending
+                      can_edit: true
+                      can_delete: true
+                      can_show: true
+                  pagination:
+                    current_page: 1
+                    per_page: 10
+                    total: 1
+                    last_page: 1
+        "422":
+          description: A query value is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    post:
+      tags:
+        - BOMs
+      summary: Create BOM
+      description: |
+        Creates a BOM (API version of `bom-transaction-bom-create`, saved by `bom-transaction-bom-store`) with the
+        existing `BomService::store()`: voucher no generated (general setup `bom_prefix`), raw material rows,
+        non-inventory rows, overheads and other costs.
+
+        - **API only:** the BOM is saved **Pending** (the web saves it Approved). It is approved on the web
+          (there is no status API).
+        - Rows are parallel arrays, as the web form (same order in each array).
+        - Calculated by the API, as the web page's JS (values sent for them are ignored):
+          `total_price` = quantity × unit price per row; `quantity_percentage` (when not sent) =
+          quantity ÷ `for_finish_goods` × 100; `row_materials_used` = sum of raw material + non-inventory
+          quantities; `production_loss` = `row_materials_used` × `process_loss` ÷ 100;
+          `finish_goods` = `row_materials_used` − `production_loss`.
+        - Overhead and other cost totals are saved as the web show page shows them: per-unit sum × `finish_goods`.
+        - `documents` (optional): a `path` from `POST /boms/documents`. The file is moved to
+          `public/uploads/bom/{id}/` when the BOM is saved; the temporary upload is then deleted.
+        - `date` on or after the general setup `opening_date`.
+        - `cost_center_id`, `product_id[]`, `non_inventory_account_id[]` and the overhead / other cost account ids
+          must exist and be **active** (status `Approved`); the company is not checked. Otherwise `422`, e.g.
+          "The selected product does not exist or is not active." (also on update: a row whose product or account
+          is no longer active must be changed).
+        - **Accounts, as the web form's dropdowns:** overhead and other cost accounts must be posted ledger
+          accounts (`is_posted` = 1, with a parent account). Otherwise `422`, e.g. "The selected fixed overhead
+          account does not exist, is not active or is not a posted ledger account." Products and non-inventory
+          items need only be active (stock is not required: a BOM is a recipe).
+        - **Quantity and percentage:** when a row sends both `quantity` and `quantity_percentage`, they must agree
+          as the web page keeps them: quantity = `for_finish_goods` × percentage ÷ 100 (or percentage = quantity ÷
+          `for_finish_goods` × 100), allowing rounding to the general setup `price_decimal_point`. Otherwise `422`
+          on `quantity_percentage.{n}` (same for the non-inventory rows).
+        - **Number limits:** every number is at most 99,999,999,999,999 (the decimal(20,6) columns);
+          `for_finish_goods` also at most 20 characters. The calculated values (row total, raw materials used,
+          overhead / other cost totals = per-unit sum × finish goods) must fit too; otherwise `422`.
+        - `company_id` is the logged-in user's company (as the web and the other APIs; a superadmin's is 0).
+        - `201` with the new BOM's details (as `GET /boms/{id}`); `500` when saving fails (rolled back).
+
+        Required permission: `module:manufacturing.menu:bom.permission:create`
+      operationId: createBom
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BomInput"
+            example:
+              date: "2026-12-17"
+              name: test
+              cost_center_id: 1
+              for_finish_goods: 100
+              process_time: 2
+              process_loss: 5
+              note: test
+              product_id: [10, 11]
+              quantity: [60, 30]
+              unit_price: [50, 20]
+              non_inventory_account_id: [2]
+              non_inventory_quantity: [10]
+              non_inventory_unit_price: [5]
+              fixed_overhead_account_id: [120]
+              fixed_overhead_cost_per_unit: [2]
+              variable_overhead_account_id: [121]
+              variable_overhead_cost_per_unit: [1.5]
+              overhead_note: test
+              other_cost_account_id: [122]
+              other_cost_per_unit: [1]
+              other_cost_note: test
+
+      responses:
+        "201":
+          description: |
+            Created. `data` is the new BOM's details (as `GET /boms/{id}`). The BOM is already saved: if its details
+            cannot be loaded for the response (logged on the server), `data` has only `id` and `voucher_no`.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Bom"
+        "422":
+          description: Validation failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                rowCount:
+                  summary: Arrays of different length
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. quantity must have one value per product_id. "
+                    errors:
+                      quantity:
+                        - quantity must have one value per product_id.
+                notActive:
+                  summary: Inactive (or unknown) product
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected product does not exist or is not active. "
+                    errors:
+                      product_id.0:
+                        - The selected product does not exist or is not active.
+                percentageMismatch:
+                  summary: quantity and quantity_percentage do not agree
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The quantity_percentage.0 does not match the quantity: quantity must be for_finish_goods x percentage / 100 (60). "
+                    errors:
+                      quantity_percentage.0:
+                        - "The quantity_percentage.0 does not match the quantity: quantity must be for_finish_goods x percentage / 100 (60)."
+                tooLarge:
+                  summary: A calculated value does not fit the column
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The total overhead cost (cost per unit x finish goods) is too large. "
+                    errors:
+                      fixed_overhead_cost_per_unit:
+                        - The total overhead cost (cost per unit x finish goods) is too large.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /boms/documents:
+    post:
+      tags:
+        - BOMs
+      summary: Upload a BOM document (step 1 of 2)
+      description: |
+        Uploads an image to the user's temporary folder (`public/uploads/bom/tmp/{user}/{uuid}.{ext}`), scaled to
+        fit 500×500 like the web upload. Send the returned `path` as `documents` to `POST /boms` or
+        `PUT /boms/{id}`; the file is then moved to `public/uploads/bom/{id}/`. Temporary files that are never
+        used are deleted after 24 hours by the `uploads:clean-tmp` command.
+
+        Required permission: `module:manufacturing.menu:bom.permission:create` or
+        `module:manufacturing.menu:bom.permission:edit`
+      operationId: uploadBomDocument
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [document]
+              properties:
+                document:
+                  type: string
+                  format: binary
+                  description: jpg, jpeg, png or webp, max 5 MB.
+
+      responses:
+        "201":
+          description: Uploaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 201
+                success: true
+                message: Document uploaded successfully.
+                data:
+                  path: public/uploads/bom/tmp/1/0b6f7c1e-3d2a-4c55-9a8e-2f1d6b7c9e10.jpg
+                  url: http://localhost/storage/uploads/bom/tmp/1/0b6f7c1e-3d2a-4c55-9a8e-2f1d6b7c9e10.jpg
+        "422":
+          description: No file, or not a jpg / jpeg / png / webp image of at most 5 MB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+  /boms/{id}:
+    get:
+      tags:
+        - BOMs
+      summary: Show BOM
+      description: |
+        API version of `bom-transaction-bom-show/{id}` (`BomService::details()`): the BOM with its raw material
+        rows (`bom_details`), non-inventory rows (`non_inventory_details`), overhead (`over_head` with
+        `overhead_details`) and other cost (`other_cost` with `other_cost_details`). Added: each row's product /
+        account, the cost center, `summary` (the show page's cost summary, calculated from the rows) and the
+        action flags. Also the edit form's data.
+
+        A BOM of another company returns `404` (superadmin can open any company's BOM).
+
+        Required permission: `module:manufacturing.menu:bom.permission:view`
+      operationId: showBom
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/BomId"
+
+      responses:
+        "200":
+          description: BOM returned.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Bom"
+        "422":
+          $ref: "#/components/responses/BomInvalidId"
+        "404":
+          $ref: "#/components/responses/BomNotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    put:
+      tags:
+        - BOMs
+      summary: Update BOM
+      description: |
+        API version of `bom-transaction-bom-edit/{id}` (saved by `bom-transaction-bom-update/{id}`) with the
+        existing `BomService::update()`. Body, validation and calculated values are the same as
+        `POST /boms`; the rows are replaced.
+
+        - **API only:** only a **Pending** BOM can be edited (`409` otherwise). It stays Pending (the web update
+          sets Approved) and keeps its `created_by` / `company_id` (also on its rows, so a superadmin can edit
+          another company's BOM). Overheads or other costs that are not sent
+          any more are removed (the web keeps the old ones).
+        - `documents`: not sent → kept; the current path → kept; a new `path` from `POST /boms/documents` →
+          replaces it (the old file is deleted); `null` → removed (the old file is deleted). Only files the API
+          saved (under `public/uploads/bom/`) are deleted; a document uploaded from the web form is only unlinked.
+        - `200` with the BOM's details; `500` when saving fails (rolled back).
+
+        Required permission: `module:manufacturing.menu:bom.permission:edit`
+      operationId: updateBom
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/BomId"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BomInput"
+
+      responses:
+        "200":
+          description: |
+            Updated. `data` is the BOM's details (as `GET /boms/{id}`). The BOM is already saved: if its details
+            cannot be loaded for the response (logged on the server), `data` has only `id` and `voucher_no`.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Bom"
+        "422":
+          description: The ID is not numeric, or validation failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+        "404":
+          $ref: "#/components/responses/BomNotFound"
+        "409":
+          description: The BOM is not Pending.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Approved BOM cannot be edited.
+                errors:
+                  status: Approved
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+    delete:
+      tags:
+        - BOMs
+      summary: Delete BOM
+      description: |
+        API version of `bom-transaction-bom-delete/{id}` (`BomService::destroy()`): soft-deletes the BOM with its
+        raw material, non-inventory, overhead and other cost rows. The document file and the BOM's folder
+        `public/uploads/bom/{id}/` are deleted (a document uploaded from the web form is kept).
+
+        - **API only:** an **Approved** BOM cannot be deleted (`409`); Pending and Inactive can.
+        - A BOM used by a WIP cannot be deleted (`409`).
+
+        Required permission: `module:manufacturing.menu:bom.permission:delete`
+      operationId: deleteBom
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/BomId"
+
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Data Deleted
+                data: Deleted Successfully
+        "422":
+          $ref: "#/components/responses/BomInvalidId"
+        "404":
+          $ref: "#/components/responses/BomNotFound"
+        "409":
+          description: The BOM is Approved, or a WIP uses it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                approved:
+                  summary: Approved BOM
+                  value:
+                    code: 409
+                    success: false
+                    message: A Approved BOM cannot be deleted.
+                    errors:
+                      status: Approved
+                usedInWip:
+                  summary: Used in a WIP
+                  value:
+                    code: 409
+                    success: false
+                    message: This BOM is used in a WIP and cannot be deleted.
+                    errors:
+                      bom_id: 3
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Deleting failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /wips:
+    get:
+      tags:
+        - WIPs
+      summary: List WIPs
+      description: |
+        Paginated list of WIPs (work in progress; API version of the web list `wip-transaction-wip-list`).
+        Rows dated on or after the **opening date**, as the web list. Superadmin (role 1) sees every company's
+        WIPs; other users only their own company's, and only WIPs of the branches they can use (branch
+        permissions, as the Purchases API). The same scope applies to show / update / delete (`404` otherwise)
+        and to the export.
+
+        - Numbers are formatted like the web list. `grand_total` is the final finished goods
+          (`finish_goods` + `finished_goods_adjustment`).
+        - `can_edit` / `can_delete` follow the user's permissions **and** the status rules below; `can_show` is
+          the view permission.
+
+        **Status rules (API only):**
+
+        | Status | Edit | Delete | Approve |
+        |---|---|---|---|
+        | Draft | Allowed | Allowed | Approve (to In Progress) |
+        | In Progress | Not allowed | Not allowed | Close (to Closed, transfer to finished goods) |
+        | Closed | Not allowed | Not allowed | None |
+
+        Status changes: `PATCH /wips/{id}/wip-status/{status}` (`in_progress` / `closed`). In Progress / Closed WIPs have stock and journal rows.
+
+        Required permission: `module:manufacturing.menu:wip.permission:view`
+      operationId: listWips
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+          example: 1
+        - name: per_page
+          in: query
+          description: 1 to 100. Default 10.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          example: 10
+        - name: search
+          in: query
+          description: Partial match on id, voucher no, WIP name, date, final finished goods, note, status, or cost center / branch / store name.
+          schema:
+            type: string
+          example: WIP
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [Draft, In Progress, Closed]
+          example: Draft
+        - name: cost_center_id
+          in: query
+          schema:
+            type: integer
+        - name: branch_id
+          in: query
+          schema:
+            type: integer
+        - name: store_id
+          in: query
+          schema:
+            type: integer
+        - name: bom_id
+          in: query
+          schema:
+            type: integer
+        - name: from_date
+          in: query
+          schema:
+            type: string
+            format: date
+          example: "2026-01-01"
+        - name: to_date
+          in: query
+          description: On or after `from_date`.
+          schema:
+            type: string
+            format: date
+          example: "2026-12-31"
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [id, date, voucher_no, name, status, created_at]
+            default: id
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+
+      responses:
+        "200":
+          description: WIPs returned.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/WipRow"
+                          pagination:
+                            type: object
+                            properties:
+                              current_page:
+                                type: integer
+                              per_page:
+                                type: integer
+                              total:
+                                type: integer
+                              last_page:
+                                type: integer
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - id: 5
+                      date: "2026-12-17"
+                      voucher_no: WIP-000005
+                      name: test
+                      cost_center:
+                        id: 1
+                        name: test
+                      branch:
+                        id: 1
+                        name: Head Office
+                      store:
+                        id: 1
+                        name: Main Store
+                      bom:
+                        id: 3
+                        voucher_no: BOM-000003
+                        name: test
+                      row_materials_used: "100.00"
+                      for_finish_goods: "100.00"
+                      process_time: "2.00"
+                      process_loss: "5.00"
+                      production_loss: "5.00"
+                      finish_goods: "95.00"
+                      finished_goods_adjustment: "0.00"
+                      grand_total: "95.00"
+                      note: test
+                      status: Draft
+                      can_edit: true
+                      can_delete: true
+                      can_show: true
+                      can_approve: true
+                      can_close: false
+                  pagination:
+                    current_page: 1
+                    per_page: 10
+                    total: 1
+                    last_page: 1
+        "422":
+          description: A query value is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    post:
+      tags:
+        - WIPs
+      summary: Create WIP
+      description: |
+        Creates a WIP (API version of `wip-transaction-wip-create`, saved by `wip-transaction-wip-store`) with the
+        existing `WIPService::store()`: voucher no generated (general setup `wip_prefix`), raw material rows,
+        non-inventory rows, overheads and other costs.
+
+        - The WIP is saved **Draft** (as the web). Stock and journal are **not** touched (that happens at the web
+          approve / close).
+        - Rows are parallel arrays, as the web form (same order in each array). Send the BOM's rows (`GET /boms/{id}`)
+          or your own.
+        - Calculated by the API, as the web page's JS (values sent for them are ignored):
+          `total_price` = quantity × unit price per row; `quantity_percentage` (when not sent) =
+          quantity ÷ `for_finish_goods` × 100; `row_materials_used` = sum of raw material + non-inventory
+          quantities; `production_loss` = `row_materials_used` × `process_loss` ÷ 100.
+        - **API only:** `finish_goods` is saved: the sent value (at most `row_materials_used` − `production_loss`,
+          otherwise `422`), or that value (the web does not save it). `grand_total` (final finished goods) = `finish_goods` +
+          `finished_goods_adjustment` (default 0); it cannot be negative.
+        - Overhead and other cost totals are saved as the web show page shows them: per-unit sum × `finish_goods`.
+        - **Batches (API only):** `batch_no[]` (optional, one per product row) must be a batch with stock
+          (quantity > 0) of that product in the WIP's branch and store. An empty value takes the product's first
+          such batch. A product with no stock there returns `422` on `product_id.{n}`; a batch without stock there
+          `422` on `batch_no.{n}`. The quantity is not compared with the stock. `non_inventory_batch_no[]`
+          (optional): text, at most 55 characters.
+        - The same product can be in several rows, each with another batch: the same product + batch twice
+          (after empty batches are filled) returns `422` on `batch_no.{n}`. Non-inventory rows: the same item +
+          `non_inventory_batch_no` twice returns `422` on `non_inventory_batch_no.{n}`. `quantity_percentage` is
+          0 to 100.
+        - `documents` (optional): a `path` from `POST /wips/documents`. The file is moved to
+          `public/uploads/wip/{id}/` when the WIP is saved; the temporary upload is then deleted.
+        - `date` on or after the general setup `opening_date`.
+        - `bom_id` must be an **Approved** BOM. `branch_id`, `store_id`, `cost_center_id`, `product_id[]`,
+          `non_inventory_account_id[]` and the overhead / other cost account ids must exist and be **active**
+          (status `Approved`); the company is not checked. The branch must be one the user can use, and the store
+          must belong to the branch. Otherwise `422`.
+        - **Accounts, as the web form's dropdowns:** overhead and other cost accounts must be posted ledger
+          accounts (`is_posted` = 1, with a parent account). Raw material stock is not checked.
+        - **Quantity and percentage:** when a row sends both `quantity` and `quantity_percentage`, they must agree:
+          quantity = `for_finish_goods` × percentage ÷ 100 (or percentage = quantity ÷ `for_finish_goods` × 100),
+          allowing rounding to the general setup `price_decimal_point`. Otherwise `422` on `quantity_percentage.{n}`.
+        - **Number limits:** every number is at most 99,999,999,999,999 (the decimal(20,6) columns);
+          `for_finish_goods` also at most 20 characters. The calculated values must fit too; otherwise `422`.
+        - `company_id` is the logged-in user's company (as the web).
+        - `201` with the new WIP's details (as `GET /wips/{id}`); `500` when saving fails (rolled back).
+
+        Required permission: `module:manufacturing.menu:wip.permission:create`
+      operationId: createWip
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WipInput"
+            example:
+              date: "2026-12-17"
+              name: test
+              bom_id: 3
+              branch_id: 1
+              store_id: 1
+              cost_center_id: 1
+              for_finish_goods: 100
+              process_time: 2
+              process_loss: 5
+              finished_goods_adjustment: 0
+              note: test
+              product_id: [10, 11]
+              batch_no: [1, null]
+              quantity: [60, 30]
+              unit_price: [50, 20]
+              non_inventory_account_id: [2]
+              non_inventory_quantity: [10]
+              non_inventory_unit_price: [5]
+              fixed_overhead_account_id: [120]
+              fixed_overhead_cost_per_unit: [2]
+              variable_overhead_account_id: [121]
+              variable_overhead_cost_per_unit: [1.5]
+              overhead_note: test
+              other_cost_account_id: [122]
+              other_cost_per_unit: [1]
+              other_cost_note: test
+
+      responses:
+        "201":
+          description: |
+            Created. `data` is the new WIP's details (as `GET /wips/{id}`). The WIP is already saved: if its details
+            cannot be loaded for the response (logged on the server), `data` has only `id` and `voucher_no`.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Wip"
+        "422":
+          description: Validation failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                bomNotApproved:
+                  summary: BOM not Approved (or unknown)
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected BOM does not exist or is not approved. "
+                    errors:
+                      bom_id:
+                        - The selected BOM does not exist or is not approved.
+                storeBranch:
+                  summary: Store of another branch
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The store does not belong to the selected branch. "
+                    errors:
+                      store_id:
+                        - The store does not belong to the selected branch.
+                negativeOutput:
+                  summary: Final finished goods below zero
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The final finished goods (finish goods + finished goods adjustment) cannot be negative. "
+                    errors:
+                      finished_goods_adjustment:
+                        - The final finished goods (finish goods + finished goods adjustment) cannot be negative.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /wips/documents:
+    post:
+      tags:
+        - WIPs
+      summary: Upload a WIP document (step 1 of 2)
+      description: |
+        Uploads an image to the user's temporary folder (`public/uploads/wip/tmp/{user}/{uuid}.{ext}`), scaled to
+        fit 500×500 like the web upload. Send the returned `path` as `documents` to `POST /wips` or
+        `PUT /wips/{id}`; the file is then moved to `public/uploads/wip/{id}/`. Temporary files that are never
+        used are deleted after 24 hours by the `uploads:clean-tmp` command.
+
+        Required permission: `module:manufacturing.menu:wip.permission:create` or
+        `module:manufacturing.menu:wip.permission:edit`
+      operationId: uploadWipDocument
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [document]
+              properties:
+                document:
+                  type: string
+                  format: binary
+                  description: jpg, jpeg, png or webp, max 5 MB.
+
+      responses:
+        "201":
+          description: Uploaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 201
+                success: true
+                message: Document uploaded successfully.
+                data:
+                  path: public/uploads/wip/tmp/1/0b6f7c1e-3d2a-4c55-9a8e-2f1d6b7c9e10.jpg
+                  url: http://localhost/storage/uploads/wip/tmp/1/0b6f7c1e-3d2a-4c55-9a8e-2f1d6b7c9e10.jpg
+        "422":
+          description: No file, or not a jpg / jpeg / png / webp image of at most 5 MB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+  /wips/{id}/wip-status/{status}:
+    patch:
+      tags:
+        - WIPs
+      summary: Approve (Draft → In Progress) or close (In Progress → Closed) a WIP
+      description: |
+        `{status}` is a URL slug: **`in_progress`** (approve) or **`closed`** (transfer to finished goods); any
+        other value is `422`. The saved status (and `status` in responses) stays `In Progress` / `Closed`.
+
+        **`in_progress` - approve** (web `wip-transaction-wip-approved/{id}/{status}`, `WIPService::approved()`).
+        No body. In one DB transaction (rolled back on any error):
+
+        - a `generals` row (form 24, debit = total production cost) for the WIP's branch / store;
+        - **stock:** every raw material row (`wip_details`) leaves the WIP's store: a `stocks` row (type `out`,
+          quantity, unit price and total of the row) and its `stock_summaries` quantity goes down.
+          Non-inventory rows do not touch the stock;
+        - **journal** (`Journal::wipJournal`, form 24): debit the general setup **Work in Progress** account with the
+          total production cost (raw materials + non-inventory + overheads + other costs, per unit × `finish_goods`);
+          credit the **Inventory stock** account with the raw material + non-inventory cost, and each overhead /
+          other cost account with its cost per unit × `finish_goods`;
+        - the status becomes **In Progress** (no more edit / delete).
+
+        Only a **Draft** WIP (`409`). Checked before saving (`409`): raw material rows, branch and store, the BOM
+        still exists, the user's own company (a superadmin cannot approve another company's WIP), the general setup
+        `work_in_progress` and `inventory_stock` accounts, enough stock of every product + batch in the WIP's store
+        (`errors.stock` lists each shortage; rows without a batch and rows with batch `0` are checked separately,
+        as the stock is taken from each row's own batch).
+
+        **`closed` - transfer to finished goods** (web show page button, `wip-transaction-wip-status/{id}`,
+        `WIPRepositories::statusUpdate()`). Body below. In one DB transaction:
+
+        - quantity = `finish_goods` + `finished_goods_adjustment` (must be > 0, `422`); total production cost as
+          above; unit price = cost ÷ quantity, rounded as the general setup price settings; rounding difference =
+          cost − price × quantity;
+        - a `generals` row (form 25);
+        - **stock:** the finished product **enters** the WIP's store: a `stocks` row (type `in`, quantity, unit
+          price, total = price × quantity) and `stock_summaries` goes up. The batch is found by name or created;
+        - **journal** (`Journal::wipClosingJournal`, form 25): debit **Inventory stock** with price × quantity;
+          credit **Work in Progress** with the total production cost; the rounding difference is debited (positive)
+          or credited (negative) to **WIP adjusted expense**. **API only:** the web debits Inventory with the full
+          cost *and* the difference (the journal does not balance); the API debits price × quantity and refuses to
+          save a journal that does not balance (`409`);
+        - the WIP gets `finished_goods_adjustment`, `grand_total` (= quantity, API only) and status **Closed**.
+
+        Only an **In Progress** WIP (`409`). Checked (`422`): `finished_product_id` an active product of the user's
+        company with no other product of the same name (the web code finds the product by name); `unit_id`, when
+        sent, the product's unit; a batch name not used by another company or a deleted batch. Checked (`409`):
+        own company, branch / store, the BOM still exists, setup `work_in_progress`, `inventory_stock`, and
+        `wip_adjusted_expense` when there is a rounding difference.
+
+        Same scope as `GET /wips/{id}` (`404`). `200` with the WIP's details.
+
+        Required permission (both): `module:manufacturing.menu:wip.permission:approve`
+      operationId: changeWipStatus
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/WipId"
+        - name: status
+          in: path
+          required: true
+          description: "`in_progress` (approve a Draft WIP) or `closed` (transfer an In Progress WIP to finished goods)."
+          schema:
+            type: string
+            enum: [in_progress, closed]
+          example: in_progress
+
+      requestBody:
+        required: false
+        description: Only for `closed`.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                finished_product_id:
+                  type: integer
+                  description: Required for closed. Active product of your company.
+                batch_no:
+                  type: string
+                  maxLength: 100
+                  description: Required for closed. Batch name (found or created).
+                finished_goods_adjustment:
+                  type: [number, "null"]
+                  description: Default 0. finish_goods + adjustment must be > 0.
+                unit_id:
+                  type: [integer, "null"]
+                  description: Optional; must be the product's unit.
+                sale_price:
+                  type: [number, "null"]
+                  minimum: 0
+                  description: Optional; not saved (the product already exists).
+            example:
+              finished_product_id: 25
+              batch_no: test
+              finished_goods_adjustment: -2
+
+      responses:
+        "200":
+          description: Done. `data` is the WIP's details (as `GET /wips/{id}`).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Wip"
+        "422":
+          description: The ID is not numeric, `status` is not `in_progress` / `closed`, or the close body is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                status:
+                  summary: Unknown status (also the old `In Progress` / `Closed`)
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The status must be in_progress (approve a Draft WIP) or closed (transfer an In Progress WIP to finished goods). "
+                    errors:
+                      status:
+                        - The status must be in_progress (approve a Draft WIP) or closed (transfer an In Progress WIP to finished goods).
+                quantity:
+                  summary: Final quantity not above 0
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The final finished goods (finish goods + finished goods adjustment) must be more than 0. "
+                    errors:
+                      finished_goods_adjustment:
+                        - The final finished goods (finish goods + finished goods adjustment) must be more than 0.
+        "404":
+          $ref: "#/components/responses/WipNotFound"
+        "409":
+          description: The WIP cannot be approved / closed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                notDraft:
+                  summary: Approve a WIP that is not Draft
+                  value:
+                    code: 409
+                    success: false
+                    message: A In Progress WIP cannot be approved. Only a Draft WIP can be approved.
+                    errors:
+                      status: In Progress
+                notInProgress:
+                  summary: Close a WIP that is not In Progress
+                  value:
+                    code: 409
+                    success: false
+                    message: A Draft WIP cannot be closed. Only an In Progress WIP can be transferred to finished goods.
+                    errors:
+                      status: Draft
+                stock:
+                  summary: Not enough stock (approve)
+                  value:
+                    code: 409
+                    success: false
+                    message: Not enough stock in the WIP's store for 1 raw material(s).
+                    errors:
+                      stock:
+                        - product_id: 10
+                          product: test
+                          batch_no: 1
+                          batch: test
+                          required: 60
+                          available: 25
+                setup:
+                  summary: General setup account missing
+                  value:
+                    code: 409
+                    success: false
+                    message: "The general setup has no account for: wip_adjusted_expense."
+                    errors:
+                      general_setup: [wip_adjusted_expense]
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. Everything was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /wips/{id}:
+    get:
+      tags:
+        - WIPs
+      summary: Show WIP
+      description: |
+        API version of `wip-transaction-wip-show/{id}`: the WIP with its raw material rows (`wip_details`),
+        non-inventory rows (`non_inventory_details`), overhead (`over_head` with `overhead_details`) and other cost
+        (`other_cost` with `other_cost_details`). Added: each row's product / batch / account, the cost center,
+        branch, store and BOM, `summary` (the show page's cost summary) and the action flags. Also the edit form's data.
+
+        A WIP of another company returns `404` (superadmin can open any company's WIP).
+
+        Required permission: `module:manufacturing.menu:wip.permission:view`
+      operationId: showWip
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/WipId"
+
+      responses:
+        "200":
+          description: WIP returned.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Wip"
+        "422":
+          $ref: "#/components/responses/WipInvalidId"
+        "404":
+          $ref: "#/components/responses/WipNotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    put:
+      tags:
+        - WIPs
+      summary: Update WIP
+      description: |
+        API version of `wip-transaction-wip-edit/{id}` (saved by `wip-transaction-wip-update/{id}`) with the
+        existing `WIPService::update()`. Body, validation and calculated values are the same as `POST /wips`;
+        the rows are replaced.
+
+        - **API only:** only a **Draft** WIP can be edited (`409` otherwise). It stays Draft and keeps its
+          `created_by` / `company_id` (also on its rows, so a superadmin can edit another company's WIP).
+        - **API only:** `branch_id`, `store_id` and `bom_id` can be changed (the web edit keeps them).
+        - Non-inventory rows, overheads or other costs that are not sent any more are removed (the web keeps the
+          old ones).
+        - `documents`: not sent → kept; the current path → kept; a new `path` from `POST /wips/documents` →
+          replaces it (the old file is deleted); `null` → removed. Only files the API saved (under
+          `public/uploads/wip/`) are deleted; a document uploaded from the web form is only unlinked.
+        - `200` with the WIP's details; `500` when saving fails (rolled back).
+
+        Required permission: `module:manufacturing.menu:wip.permission:edit`
+      operationId: updateWip
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/WipId"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WipInput"
+
+      responses:
+        "200":
+          description: |
+            Updated. `data` is the WIP's details (as `GET /wips/{id}`). The WIP is already saved: if its details
+            cannot be loaded for the response (logged on the server), `data` has only `id` and `voucher_no`.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/Wip"
+        "422":
+          description: The ID is not numeric, or validation failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+        "404":
+          $ref: "#/components/responses/WipNotFound"
+        "409":
+          description: The WIP is not Draft.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A Closed WIP cannot be edited. Only a Draft WIP can be edited.
+                errors:
+                  status: Closed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Saving failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+    delete:
+      tags:
+        - WIPs
+      summary: Delete WIP
+      description: |
+        API version of `wip-transaction-wip-delete/{id}` (`WIPService::destroy()`): soft-deletes the WIP with its
+        raw material, non-inventory, overhead and other cost rows. The document file and the WIP's folder
+        `public/uploads/wip/{id}/` are deleted (a document uploaded from the web form is kept).
+
+        - **API only:** only a **Draft** WIP can be deleted (`409` otherwise): an In Progress / Closed WIP has
+          stock and journal rows. `deleted_by` is set to the user.
+
+        Required permission: `module:manufacturing.menu:wip.permission:delete`
+      operationId: deleteWip
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/WipId"
+
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+              example:
+                code: 204
+                success: true
+                message: Data Deleted
+                data: Deleted Successfully
+        "422":
+          $ref: "#/components/responses/WipInvalidId"
+        "404":
+          $ref: "#/components/responses/WipNotFound"
+        "409":
+          description: The WIP is not Draft.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 409
+                success: false
+                message: A In Progress WIP cannot be deleted. Only a Draft WIP can be deleted.
+                errors:
+                  status: In Progress
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+        "500":
+          description: Deleting failed. The change was rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
 components:
   securitySchemes:
     sessionCookie:
@@ -44863,6 +46218,29 @@ components:
         The actual cookie name comes from `SESSION_COOKIE` (default: the app name + `_session`).
 
   parameters:
+    BomId:
+      name: id
+      in: path
+      required: true
+      description: |
+        BOM ID. A non-numeric ID returns `422`; an unknown ID, or a BOM of another company, returns `404`
+        (superadmin, role 1, can use any company's BOM).
+      schema:
+        type: integer
+      example: 3
+
+    WipId:
+      name: id
+      in: path
+      required: true
+      description: |
+        WIP ID. A non-numeric ID returns `422`; an unknown ID, a WIP of another company, of a branch the user
+        cannot use, or dated before the opening date returns `404` (superadmin, role 1, can use any company's and
+        branch's WIP).
+      schema:
+        type: integer
+      example: 5
+
     CsrfHeader:
       name: X-CSRF-TOKEN
       in: header
@@ -45556,6 +46934,867 @@ components:
                 description: An image file (jpg, jpeg, png or webp, max 5 MB).
 
   schemas:
+    WipRow:
+      type: object
+      description: One row of `GET /wips`. Numbers are formatted strings, as the web list.
+      properties:
+        id:
+          type: integer
+        date:
+          type: string
+          format: date
+        voucher_no:
+          type: string
+        name:
+          type: string
+          description: WIP Name
+        cost_center:
+          $ref: "#/components/schemas/WipIdName"
+        branch:
+          $ref: "#/components/schemas/WipIdName"
+        store:
+          $ref: "#/components/schemas/WipIdName"
+        bom:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            voucher_no:
+              type: string
+            name:
+              type: string
+        row_materials_used:
+          type: string
+          description: Raw Materials Used
+        for_finish_goods:
+          type: string
+          description: Estimated output
+        process_time:
+          type: string
+          description: Production Processing Time
+        process_loss:
+          type: string
+          description: Process Loss (%)
+        production_loss:
+          type: string
+        finish_goods:
+          type: string
+          description: Raw materials used - production loss (or the sent value).
+        finished_goods_adjustment:
+          type: string
+        grand_total:
+          type: string
+          description: Final Finished Goods (finish_goods + finished_goods_adjustment).
+        note:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [Draft, In Progress, Closed]
+        can_edit:
+          type: boolean
+          description: Edit permission and status Draft.
+        can_delete:
+          type: boolean
+          description: Delete permission and status Draft.
+        can_show:
+          type: boolean
+        can_approve:
+          type: boolean
+          description: Approve permission and status Draft (stock and the other checks are made when approving).
+        can_close:
+          type: boolean
+          description: Approve permission and status In Progress (transfer to finished goods).
+
+    WipIdName:
+      type: [object, "null"]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+
+    WipInput:
+      type: object
+      description: |
+        Body of `POST /wips` and `PUT /wips/{id}`. Rows are parallel arrays (same order, one value per row).
+        `total_price`, `row_materials_used` and `production_loss` are calculated by the API.
+      required: [date, name, bom_id, branch_id, store_id, cost_center_id, for_finish_goods, product_id, quantity, unit_price]
+      properties:
+        date:
+          type: string
+          format: date
+          description: On or after the general setup opening date.
+        name:
+          type: string
+          maxLength: 100
+          description: WIP Name
+        bom_id:
+          type: integer
+          description: An Approved BOM.
+        branch_id:
+          type: integer
+          description: An active branch the user can use.
+        store_id:
+          type: integer
+          description: An active store of the branch.
+        cost_center_id:
+          type: integer
+        for_finish_goods:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 99999999999999
+          description: Estimated output (at most 20 characters).
+        process_time:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 99999999999999
+          description: Production Processing Time
+        process_loss:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+          description: Process Loss (%). Default 0.
+        finish_goods:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 99999999999999
+          description: Optional, at most raw materials used − production loss. Not sent → that value.
+        finished_goods_adjustment:
+          type: [number, "null"]
+          minimum: -99999999999999
+          maximum: 99999999999999
+          description: Optional, default 0. finish_goods + adjustment (final finished goods) cannot be negative.
+        note:
+          type: [string, "null"]
+        documents:
+          type: [string, "null"]
+          description: |
+            A `path` from `POST /wips/documents` (the user's own upload, within 24 hours). On update the current
+            path keeps the file and `null` removes it; not sent keeps it.
+          example: public/uploads/wip/tmp/1/0b6f7c1e-3d2a-4c55-9a8e-2f1d6b7c9e10.jpg
+        product_id:
+          type: array
+          minItems: 1
+          description: |
+            Raw material products (active, with stock in the WIP's branch and store). A product can repeat with
+            another batch; the same product + batch only once.
+          items:
+            type: integer
+        batch_no:
+          type: array
+          description: |
+            Optional, one per product row. A batch with stock of the product in the WIP's branch and store;
+            null / not sent → the product's first batch with stock there (none → `422`).
+          items:
+            type: [integer, "null"]
+        quantity:
+          type: array
+          items:
+            type: number
+            exclusiveMinimum: 0
+            maximum: 99999999999999
+        unit_price:
+          type: array
+          items:
+            type: number
+            minimum: 0
+            maximum: 99999999999999
+        quantity_percentage:
+          type: array
+          description: |
+            Optional. When not sent, quantity / for_finish_goods x 100. When sent, it must agree with `quantity`
+            (quantity = for_finish_goods x percentage / 100, within price_decimal_point rounding).
+          items:
+            type: number
+            minimum: 0
+            maximum: 100
+        non_inventory_account_id:
+          type: array
+          description: Optional non-inventory items (`GET /non-inventories`).
+          items:
+            type: integer
+        non_inventory_batch_no:
+          type: array
+          description: Optional, one per non-inventory row (text, max 55).
+          items:
+            type: [string, "null"]
+        non_inventory_quantity:
+          type: array
+          description: Required with `non_inventory_account_id`.
+          items:
+            type: number
+            exclusiveMinimum: 0
+            maximum: 99999999999999
+        non_inventory_unit_price:
+          type: array
+          description: Required with `non_inventory_account_id`.
+          items:
+            type: number
+            minimum: 0
+            maximum: 99999999999999
+        non_inventory_quantity_percentage:
+          type: array
+          description: Optional; as `quantity_percentage`.
+          items:
+            type: number
+            minimum: 0
+            maximum: 100
+        fixed_overhead_account_id:
+          type: array
+          description: Optional fixed overhead accounts (posted ledger accounts).
+          items:
+            type: integer
+        fixed_overhead_cost_per_unit:
+          type: array
+          description: Required with `fixed_overhead_account_id`.
+          items:
+            type: number
+            minimum: 0
+            maximum: 99999999999999
+        variable_overhead_account_id:
+          type: array
+          description: Optional variable overhead accounts (posted ledger accounts).
+          items:
+            type: integer
+        variable_overhead_cost_per_unit:
+          type: array
+          description: Required with `variable_overhead_account_id`.
+          items:
+            type: number
+            minimum: 0
+            maximum: 99999999999999
+        overhead_note:
+          type: [string, "null"]
+        other_cost_account_id:
+          type: array
+          description: Optional other cost accounts (posted ledger accounts).
+          items:
+            type: integer
+        other_cost_per_unit:
+          type: array
+          description: Required with `other_cost_account_id`.
+          items:
+            type: number
+            minimum: 0
+            maximum: 99999999999999
+        other_cost_note:
+          type: [string, "null"]
+
+    Wip:
+      type: object
+      description: WIP details (`GET /wips/{id}`; also returned by create and update).
+      properties:
+        id:
+          type: integer
+        company_id:
+          type: integer
+        date:
+          type: string
+          format: date
+        voucher_no:
+          type: string
+        name:
+          type: string
+        branch_id:
+          type: [integer, "null"]
+        branch:
+          $ref: "#/components/schemas/WipIdName"
+        store_id:
+          type: [integer, "null"]
+        store:
+          $ref: "#/components/schemas/WipIdName"
+        bom_id:
+          type: [integer, "null"]
+        bom:
+          type: [object, "null"]
+          description: The BOM (also when it was deleted later).
+          properties:
+            id:
+              type: integer
+            voucher_no:
+              type: string
+            name:
+              type: string
+        cost_center_id:
+          type: integer
+        cost_center:
+          $ref: "#/components/schemas/WipIdName"
+        for_finish_goods:
+          type: string
+        documents:
+          type: [string, "null"]
+          description: Local disk path of the document.
+        documents_url:
+          type: [string, "null"]
+          description: Public URL of the document (`/storage/...`).
+        process_time:
+          type: [string, "null"]
+        process_loss:
+          type: [string, "null"]
+        row_materials_used:
+          type: [string, "null"]
+        production_loss:
+          type: [string, "null"]
+        finish_goods:
+          type: [string, "null"]
+        finished_goods_adjustment:
+          type: [string, "null"]
+        grand_total:
+          type: [string, "null"]
+          description: Final finished goods.
+        note:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [Draft, In Progress, Closed]
+        wip_details:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              product_id:
+                type: integer
+              product:
+                type: [object, "null"]
+                properties:
+                  id:
+                    type: integer
+                  code:
+                    type: string
+                  name:
+                    type: string
+              batch_no:
+                type: [integer, "null"]
+              batch:
+                $ref: "#/components/schemas/WipIdName"
+              quantity_percentage:
+                type: string
+              quantity:
+                type: string
+              unit_price:
+                type: string
+              total_price:
+                type: string
+        non_inventory_details:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              non_inventory_account_id:
+                type: integer
+              account:
+                $ref: "#/components/schemas/WipIdName"
+              non_inventory_batch_no:
+                type: [string, "null"]
+              non_inventory_quantity_percentage:
+                type: string
+              non_inventory_quantity:
+                type: string
+              non_inventory_unit_price:
+                type: string
+              non_inventory_total_price:
+                type: string
+        over_head:
+          type: [object, "null"]
+          description: Overhead master (totals = per-unit sums x finish goods) with its rows.
+          properties:
+            id:
+              type: integer
+            total_fixed_overhead_cost_per_unit:
+              type: [string, "null"]
+            total_variable_overhead_cost_per_unit:
+              type: [string, "null"]
+            total_overhead_cost:
+              type: [string, "null"]
+            note:
+              type: [string, "null"]
+            overhead_details:
+              type: array
+              description: A fixed row has variable_overhead_cost_per_unit 0, a variable row fixed_overhead_cost_per_unit 0.
+              items:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  account_id:
+                    type: integer
+                  account:
+                    type: [object, "null"]
+                    properties:
+                      id:
+                        type: integer
+                      account_code:
+                        type: string
+                      name:
+                        type: string
+                  fixed_overhead_cost_per_unit:
+                    type: string
+                  variable_overhead_cost_per_unit:
+                    type: string
+        other_cost:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            total_other_cost:
+              type: [string, "null"]
+            note:
+              type: [string, "null"]
+            other_cost_details:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  account_id:
+                    type: integer
+                  account:
+                    type: [object, "null"]
+                    properties:
+                      id:
+                        type: integer
+                      account_code:
+                        type: string
+                      name:
+                        type: string
+                  other_cost_per_unit:
+                    type: string
+        summary:
+          type: object
+          description: |
+            The web show page's cost summary: costs per unit x finish_goods (as helper::calculateProductionCost),
+            cost per unit = total production cost / final finished goods.
+          properties:
+            total_raw_materials_cost:
+              type: number
+            finish_goods:
+              type: number
+            finished_goods_adjustment:
+              type: number
+            final_finished_goods:
+              type: number
+            fixed_overhead_per_unit:
+              type: number
+            variable_overhead_per_unit:
+              type: number
+            total_fixed_overhead:
+              type: number
+            total_variable_overhead:
+              type: number
+            total_overhead_cost:
+              type: number
+            other_cost_per_unit:
+              type: number
+            total_other_cost:
+              type: number
+            total_production_cost:
+              type: number
+            production_cost_per_unit:
+              type: number
+        can_edit:
+          type: boolean
+          description: Edit permission and status Draft.
+        can_delete:
+          type: boolean
+          description: Delete permission and status Draft.
+        can_show:
+          type: boolean
+        can_approve:
+          type: boolean
+          description: Approve permission and status Draft (stock and the other checks are made when approving).
+        can_close:
+          type: boolean
+          description: Approve permission and status In Progress (transfer to finished goods).
+
+    BomRow:
+      type: object
+      description: One row of `GET /boms`. Numbers are formatted strings, as the web list.
+      properties:
+        id:
+          type: integer
+        date:
+          type: string
+          format: date
+        voucher_no:
+          type: string
+        name:
+          type: string
+          description: Bom Name
+        cost_center:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        row_materials_used:
+          type: string
+          description: Raw Materials Used
+        for_finish_goods:
+          type: string
+          description: Estimated output
+        process_time:
+          type: string
+          description: Production Processing Time
+        process_loss:
+          type: string
+          description: Process Loss (%)
+        production_loss:
+          type: string
+        finish_goods:
+          type: string
+          description: Final output (raw materials used - production loss)
+        note:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [Approved, Pending, Inactive]
+        can_edit:
+          type: boolean
+          description: Edit permission and status Pending.
+        can_delete:
+          type: boolean
+          description: Delete permission and status Pending or Inactive.
+        can_show:
+          type: boolean
+
+    BomInput:
+      type: object
+      description: |
+        Body of `POST /boms` and `PUT /boms/{id}`. Rows are parallel arrays (same order, one value per row).
+        `total_price`, `row_materials_used`, `production_loss` and `finish_goods` are calculated by the API.
+      required: [date, name, cost_center_id, for_finish_goods, product_id, quantity, unit_price]
+      properties:
+        date:
+          type: string
+          format: date
+          description: On or after the general setup opening date.
+        name:
+          type: string
+          maxLength: 100
+          description: Bom Name
+        cost_center_id:
+          type: integer
+        for_finish_goods:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 99999999999999
+          description: Estimated output (at most 20 characters).
+        process_time:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 99999999999999
+          description: Production Processing Time
+        process_loss:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+          description: Process Loss (%). Default 0.
+        note:
+          type: [string, "null"]
+        documents:
+          type: [string, "null"]
+          description: |
+            A `path` from `POST /boms/documents` (the user's own upload, within 24 hours). On update the current
+            path keeps the file and `null` removes it; not sent keeps it.
+          example: public/uploads/bom/tmp/1/0b6f7c1e-3d2a-4c55-9a8e-2f1d6b7c9e10.jpg
+        product_id:
+          type: array
+          minItems: 1
+          description: Raw material products.
+          items:
+            type: integer
+        quantity:
+          type: array
+          items:
+            type: number
+            exclusiveMinimum: 0
+            maximum: 99999999999999
+        unit_price:
+          type: array
+          items:
+            type: number
+            minimum: 0
+            maximum: 99999999999999
+        quantity_percentage:
+          type: array
+          description: |
+            Optional. When not sent, quantity / for_finish_goods x 100. When sent, it must agree with `quantity`
+            (quantity = for_finish_goods x percentage / 100, within price_decimal_point rounding).
+          items:
+            type: number
+            maximum: 99999999999999
+        non_inventory_account_id:
+          type: array
+          description: Optional non-inventory items (`GET /non-inventories`).
+          items:
+            type: integer
+        non_inventory_quantity:
+          type: array
+          description: Required with `non_inventory_account_id`.
+          items:
+            type: number
+            exclusiveMinimum: 0
+            maximum: 99999999999999
+        non_inventory_unit_price:
+          type: array
+          description: Required with `non_inventory_account_id`.
+          items:
+            type: number
+            minimum: 0
+            maximum: 99999999999999
+        non_inventory_quantity_percentage:
+          type: array
+          description: |
+            Optional. When not sent, quantity / for_finish_goods x 100. When sent, it must agree with `quantity`
+            (quantity = for_finish_goods x percentage / 100, within price_decimal_point rounding).
+          items:
+            type: number
+            maximum: 99999999999999
+        fixed_overhead_account_id:
+          type: array
+          description: Optional fixed overhead accounts (chart of accounts).
+          items:
+            type: integer
+        fixed_overhead_cost_per_unit:
+          type: array
+          description: Required with `fixed_overhead_account_id`.
+          items:
+            type: number
+            minimum: 0
+            maximum: 99999999999999
+        variable_overhead_account_id:
+          type: array
+          description: Optional variable overhead accounts (chart of accounts).
+          items:
+            type: integer
+        variable_overhead_cost_per_unit:
+          type: array
+          description: Required with `variable_overhead_account_id`.
+          items:
+            type: number
+            minimum: 0
+            maximum: 99999999999999
+        overhead_note:
+          type: [string, "null"]
+        other_cost_account_id:
+          type: array
+          description: Optional other cost accounts (chart of accounts).
+          items:
+            type: integer
+        other_cost_per_unit:
+          type: array
+          description: Required with `other_cost_account_id`.
+          items:
+            type: number
+            minimum: 0
+            maximum: 99999999999999
+        other_cost_note:
+          type: [string, "null"]
+
+    Bom:
+      type: object
+      description: BOM details (`GET /boms/{id}`; also returned by create and update).
+      properties:
+        id:
+          type: integer
+        company_id:
+          type: integer
+        date:
+          type: string
+          format: date
+        voucher_no:
+          type: string
+        name:
+          type: string
+        cost_center_id:
+          type: integer
+        cost_center:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        for_finish_goods:
+          type: string
+        documents:
+          type: [string, "null"]
+          description: Local disk path of the document.
+        documents_url:
+          type: [string, "null"]
+          description: Public URL of the document (`/storage/...`).
+        process_time:
+          type: [string, "null"]
+        process_loss:
+          type: [string, "null"]
+        row_materials_used:
+          type: [string, "null"]
+        production_loss:
+          type: [string, "null"]
+        finish_goods:
+          type: [string, "null"]
+        note:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [Approved, Pending, Inactive]
+        bom_details:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              product_id:
+                type: integer
+              product:
+                type: [object, "null"]
+                properties:
+                  id:
+                    type: integer
+                  code:
+                    type: string
+                  name:
+                    type: string
+              quantity_percentage:
+                type: string
+              quantity:
+                type: string
+              unit_price:
+                type: string
+              total_price:
+                type: string
+        non_inventory_details:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              non_inventory_account_id:
+                type: integer
+              account:
+                type: [object, "null"]
+                properties:
+                  id:
+                    type: integer
+                  name:
+                    type: string
+              non_inventory_quantity_percentage:
+                type: string
+              non_inventory_quantity:
+                type: string
+              non_inventory_unit_price:
+                type: string
+              non_inventory_total_price:
+                type: string
+        over_head:
+          type: [object, "null"]
+          description: Overhead master (totals = per-unit sums x finish goods) with its rows.
+          properties:
+            id:
+              type: integer
+            total_fixed_overhead_cost_per_unit:
+              type: [string, "null"]
+            total_variable_overhead_cost_per_unit:
+              type: [string, "null"]
+            total_overhead_cost:
+              type: [string, "null"]
+            note:
+              type: [string, "null"]
+            overhead_details:
+              type: array
+              description: A fixed row has variable_overhead_cost_per_unit 0, a variable row fixed_overhead_cost_per_unit 0.
+              items:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  account_id:
+                    type: integer
+                  account:
+                    type: [object, "null"]
+                    properties:
+                      id:
+                        type: integer
+                      account_code:
+                        type: string
+                      name:
+                        type: string
+                  fixed_overhead_cost_per_unit:
+                    type: string
+                  variable_overhead_cost_per_unit:
+                    type: string
+        other_cost:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            total_other_cost:
+              type: [string, "null"]
+            note:
+              type: [string, "null"]
+            other_cost_details:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  account_id:
+                    type: integer
+                  account:
+                    type: [object, "null"]
+                    properties:
+                      id:
+                        type: integer
+                      account_code:
+                        type: string
+                      name:
+                        type: string
+                  other_cost_per_unit:
+                    type: string
+        summary:
+          type: object
+          description: The web show page's cost summary, calculated from the rows (output = raw materials - production loss).
+          properties:
+            total_raw_materials_cost:
+              type: number
+            final_output:
+              type: number
+            fixed_overhead_per_unit:
+              type: number
+            variable_overhead_per_unit:
+              type: number
+            total_fixed_overhead:
+              type: number
+            total_variable_overhead:
+              type: number
+            total_overhead_cost:
+              type: number
+            other_cost_per_unit:
+              type: number
+            total_other_cost:
+              type: number
+            total_production_cost:
+              type: number
+            production_cost_per_unit:
+              type: number
+        can_edit:
+          type: boolean
+          description: Edit permission and status Pending.
+        can_delete:
+          type: boolean
+          description: Delete permission and status Pending or Inactive.
+        can_show:
+          type: boolean
+
     SuccessEnvelope:
       type: object
       description: Wrapper used by every successful API response.
@@ -55048,6 +57287,54 @@ components:
                 description: 0 / empty = the loan line's price.
 
   responses:
+    WipNotFound:
+      description: No WIP with this ID, a WIP dated before the opening date, or (not superadmin) a WIP of another company or of a branch the user cannot use.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 404
+            success: false
+            message: Not Found
+            errors: Data Not Found
+
+    WipInvalidId:
+      description: The ID is not numeric.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 203
+            success: false
+            message: Invalid ID
+            errors: abc
+
+    BomNotFound:
+      description: No BOM with this ID, or (not superadmin) a BOM of another company.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 404
+            success: false
+            message: Not Found
+            errors: Data Not Found
+
+    BomInvalidId:
+      description: The ID is not numeric.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: 203
+            success: false
+            message: Invalid ID
+            errors: abc
+
     SessionUnavailable:
       description: No session for this origin. The origin is missing from `SANCTUM_STATEFUL_DOMAINS`.
       content:
