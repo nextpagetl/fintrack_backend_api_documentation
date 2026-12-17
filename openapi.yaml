@@ -11589,8 +11589,8 @@ paths:
           (`is_posted = 0`, not soft-deleted), the same list as the web form's **Account** dropdown.
         - `default_account_id` is optional: a posted ledger account (`is_posted = 1`) that is a
           **child of `account_id`**.
-        - `status` is always saved as `Approved`, `is_default` stays `NO`, and `company_id` is set
-          to the logged-in user's company.
+        - `status` is required: `Approved`, `Inactive` or `Pending` (the web form's statuses) and is
+          saved as sent. `is_default` stays `NO`, and `company_id` is set to the logged-in user's company.
 
         Required permission: `module:accounts-setup.menu:pay-head-config.permission:create`
       operationId: createPayHeadConfig
@@ -11610,6 +11610,7 @@ paths:
               required:
                 - name
                 - account_id
+                - status
               properties:
                 name:
                   $ref: "#/components/schemas/PayHeadConfigName"
@@ -11619,11 +11620,16 @@ paths:
                   $ref: "#/components/schemas/PayHeadConfigDefaultAccountId"
                 note:
                   $ref: "#/components/schemas/PayHeadConfigNote"
+                status:
+                  type: string
+                  enum: [Approved, Inactive, Pending]
+                  example: Approved
             example:
               name: test
               account_id: 57
               default_account_id: 58
               note: BKash or Nagad
+              status: Approved
 
       responses:
         "201":
@@ -11671,8 +11677,8 @@ paths:
       summary: Update pay head config
       description: |
         Updates a payment type (API version of the web edit form
-        `admin/account-setup-payment-type-edit/{id}`). This is a **partial update**: every field is
-        optional, and a field that is not sent keeps its current value.
+        `admin/account-setup-payment-type-edit/{id}`). This is a **partial update**: `status` is
+        required; every other field is optional, and a field that is not sent keeps its current value.
 
         - `name` uses the same rules as create; the payment type's own name may be kept.
           Because transactions store the payment type name, the name **cannot be changed**
@@ -11682,7 +11688,7 @@ paths:
           must be a child of the account" check runs only when one of the two is sent, so other
           fields of an existing record can be edited even if its saved pair does not follow the
           rule. Send `default_account_id: null` to clear it.
-        - `status` is changed only when sent (`Approved`, `Inactive` or `Pending`).
+        - `status` is required (`Approved`, `Inactive` or `Pending`); `422` when it is missing.
         - `company_id` is **not changed** by update; it stays as it was set on create (the
           built-in Cash, Credit and Bank keep `company_id` `0`).
 
@@ -11702,7 +11708,9 @@ paths:
           application/json:
             schema:
               type: object
-              description: All fields are optional; send only what should change.
+              description: "`status` is required; the other fields are optional (send only what should change)."
+              required:
+                - status
               properties:
                 name:
                   $ref: "#/components/schemas/PayHeadConfigName"
@@ -11721,15 +11729,18 @@ paths:
                 summary: Change only the note
                 value:
                   note: BKash or Nagad
+                  status: Approved
               clearDefaultAccount:
                 summary: Remove the default account
                 value:
                   default_account_id: null
+                  status: Approved
               accounts:
                 summary: Change both accounts
                 value:
                   account_id: 57
                   default_account_id: 58
+                  status: Approved
 
       responses:
         "200":
