@@ -45294,8 +45294,10 @@ paths:
           and credit: assets, cost of goods and expense on the debit side, liability, equity and income on the
           credit side.
         - `total`: the Total Ending Balance row.
-        - The numbers are the web page's, also where it numbers the cost of goods row with the asset counters and
-          starts the sub numbers of the next groups of B to E at 0.
+        - An account's `code` is its group's code and its place in the group, from 1 (`B. 2 . 1`, ...); the cost of
+          goods row is numbered in its own income group (`D. 1 . 4`). (The web page starts the sub numbers of the
+          next groups of B to E at 0 and numbers the cost of goods row with the asset counters.) The amounts are the
+          web page's.
 
         No branch input: the user's branches (Spatie branch permissions; superadmin: every branch).
 
@@ -45758,7 +45760,8 @@ paths:
         the web page opens under a voucher). `show_url` is the web voucher page of the report, `voucher_url` the
         voucher's own page.
 
-        As the web page, every voucher of the company (no branch filter). `message` when the period has no voucher.
+        The vouchers of the user's company and branches (Spatie branch permissions; superadmin: every branch; the web
+        page: every branch). `message` when the period has no voucher.
 
         Required permission: `module:accounts-report.menu:journal-check.permission:view`
       security:
@@ -45877,7 +45880,7 @@ paths:
         One voucher of the Journal Check, as the web page `account-report-journal-statement-show/{id}`
         (`Journal::journalCheckShow()` and its view): voucher type, number and date, the journal lines (account,
         debit, credit, memo) with their totals, the amount in words (`helper::get_bd_amount_in_text()` of the total
-        debit) and the note. Only a voucher of the user's company (else `404`). The web page shows no memo (it does
+        debit) and the note. Only a voucher of the user's company and branches (else `404`). The web page shows no memo (it does
         not load it); here each line has its memo. Its Prepared By / Approved By are always empty on the web page
         (the voucher has no such relations), so they are not here.
 
@@ -46059,8 +46062,10 @@ paths:
         - One customer: `opening` (pending cheques received before the period), a row per cheque with a running
           `balance` (opening + the cheques so far) and the Grand-Total `total_payment` / `total_balance`.
 
-        The sums are the web page's: the All Grand-Total also counts the customers without a cheque in the period,
-        and a cheque's balance under a customer adds the opening of the whole report. With one customer, `id` and
+        `customer_id=All`: a row per customer with a pending cheque (also one with only an opening), as the web page,
+        so the rows add up to the Grand-Total. A cheque's `balance` under a customer is that customer's own `opening`
+        + its cheques so far, and `cheques_total_balance` = the row's `balance` (the web page adds the opening of
+        every customer). With one customer, `id` and
         `show_url` are the cheque's.
 
         **Branches** (`customer_id=All`): the cheques of the user's branches (Spatie branch permissions; superadmin:
@@ -46177,8 +46182,10 @@ paths:
         - One customer: `opening` (pending cheques received before the period), a row per cheque with a running
           `balance` (opening + the cheques so far) and the Grand-Total `total_payment` / `total_balance`.
 
-        The sums are the web page's: the All Grand-Total also counts the customers without a cheque in the period,
-        and a cheque's balance under a customer adds the opening of the whole report. With one customer, `id` and
+        `customer_id=All`: a row per customer with a pending cheque (also one with only an opening), as the web page,
+        so the rows add up to the Grand-Total. A cheque's `balance` under a customer is that customer's own `opening`
+        + its cheques so far, and `cheques_total_balance` = the row's `balance` (the web page adds the opening of
+        every customer). With one customer, `id` and
         `show_url` are the cheque's.
 
         **Branches** (`customer_id=All`): the cheques of the user's branches (Spatie branch permissions; superadmin:
@@ -46477,7 +46484,7 @@ paths:
                   from_date: '2026-01-01'
                   to_date: '2026-12-31'
                   rows:
-                    - product_id: 172
+                    - product_id: 176
                       product_name: Product One
                       total_quantity: 12
                       average_unit_price: 103.33333333333333
@@ -46485,7 +46492,7 @@ paths:
                       total_price: 1240
                       total_price_formatted: 1,240.00
                       customers:
-                        - customer_id: 190
+                        - customer_id: 194
                           customer_name: Customer One
                           sr_name: SR One
                           total_quantity: 8
@@ -46496,10 +46503,10 @@ paths:
                           sales:
                             - sl: 1
                               date: '2026-02-10'
-                              voucher_id: 232
+                              voucher_id: 238
                               voucher_no: SV-1
                               voucher_type: sales
-                              voucher_url: https://example.com/admin/sales-transaction-sales-show/232
+                              voucher_url: https://example.com/admin/sales-transaction-sales-show/238
                               type: out
                               branch_name: Dhaka
                               store_name: Karamtola
@@ -46515,7 +46522,7 @@ paths:
                       customers_total_quantity: 12
                       customers_total_price: 1240
                       customers_total_price_formatted: 1,240.00
-                    - product_id: 173
+                    - product_id: 177
                       product_name: Product Two
                       total_quantity: 4
                       average_unit_price: 40
@@ -46523,7 +46530,7 @@ paths:
                       total_price: 160
                       total_price_formatted: '160.00'
                       customers:
-                        - customer_id: 190
+                        - customer_id: 194
                           customer_name: Customer One
                           sr_name: SR One
                           total_quantity: 5
@@ -46534,10 +46541,10 @@ paths:
                           sales:
                             - sl: 1
                               date: '2026-02-10'
-                              voucher_id: 232
+                              voucher_id: 238
                               voucher_no: SV-1
                               voucher_type: sales
-                              voucher_url: https://example.com/admin/sales-transaction-sales-show/232
+                              voucher_url: https://example.com/admin/sales-transaction-sales-show/238
                               type: out
                               branch_name: Dhaka
                               store_name: Karamtola
@@ -46782,7 +46789,7 @@ paths:
                   from_date: '2026-01-01'
                   to_date: '2026-12-31'
                   rows:
-                    - customer_id: 190
+                    - customer_id: 194
                       customer_name: Customer One
                       sr_name: SR One
                       total_quantity: 13
@@ -46791,7 +46798,7 @@ paths:
                       total_price: 1000
                       total_price_formatted: 1,000.00
                       products:
-                        - product_id: 172
+                        - product_id: 176
                           product_name: Product One
                           total_quantity: 8
                           average_unit_price: 100
@@ -46801,10 +46808,10 @@ paths:
                           sales:
                             - sl: 1
                               date: '2026-02-10'
-                              voucher_id: 232
+                              voucher_id: 238
                               voucher_no: SV-1
                               voucher_type: sales
-                              voucher_url: https://example.com/admin/sales-transaction-sales-show/232
+                              voucher_url: https://example.com/admin/sales-transaction-sales-show/238
                               type: out
                               branch_name: Dhaka
                               store_name: Karamtola
@@ -46820,7 +46827,7 @@ paths:
                       products_total_quantity: 13
                       products_total_price: 1000
                       products_total_price_formatted: 1,000.00
-                    - customer_id: 191
+                    - customer_id: 195
                       customer_name: Customer Two
                       sr_name: SR Two
                       total_quantity: 3
@@ -46829,7 +46836,7 @@ paths:
                       total_price: 400
                       total_price_formatted: '400.00'
                       products:
-                        - product_id: 172
+                        - product_id: 176
                           product_name: Product One
                           total_quantity: 4
                           average_unit_price: 110
@@ -46839,10 +46846,10 @@ paths:
                           sales:
                             - sl: 1
                               date: '2026-03-01'
-                              voucher_id: 233
+                              voucher_id: 239
                               voucher_no: SV-2
                               voucher_type: sales
-                              voucher_url: https://example.com/admin/sales-transaction-sales-show/233
+                              voucher_url: https://example.com/admin/sales-transaction-sales-show/239
                               type: out
                               branch_name: Chattogram
                               store_name: Chattogram
@@ -47054,10 +47061,10 @@ paths:
                   rows:
                     - sl: 1
                       date: '2026-02-10'
-                      voucher_id: 232
+                      voucher_id: 238
                       voucher_no: SV-1
                       voucher_type: sales
-                      voucher_url: https://example.com/admin/sales-transaction-sales-show/232
+                      voucher_url: https://example.com/admin/sales-transaction-sales-show/238
                       customer_name: Customer One
                       sr_name: SR One
                       product_name: Product One
@@ -47076,10 +47083,10 @@ paths:
                       balance_formatted: 1,000.00
                     - sl: 2
                       date: '2026-02-10'
-                      voucher_id: 232
+                      voucher_id: 238
                       voucher_no: SV-1
                       voucher_type: sales
-                      voucher_url: https://example.com/admin/sales-transaction-sales-show/232
+                      voucher_url: https://example.com/admin/sales-transaction-sales-show/238
                       customer_name: Customer One
                       sr_name: SR One
                       product_name: Product Two
@@ -47287,10 +47294,10 @@ paths:
                   rows:
                     - sl: 1
                       date: '2026-02-10'
-                      voucher_id: 232
+                      voucher_id: 238
                       voucher_no: SV-1
                       voucher_type: sales
-                      voucher_url: https://example.com/admin/sales-transaction-sales-show/232
+                      voucher_url: https://example.com/admin/sales-transaction-sales-show/238
                       customer_name: Customer One
                       sr_name: SR One
                       product_name: Product One
@@ -47308,10 +47315,10 @@ paths:
                       balance_formatted: 1,000.00
                     - sl: 2
                       date: '2026-02-10'
-                      voucher_id: 232
+                      voucher_id: 238
                       voucher_no: SV-1
                       voucher_type: sales
-                      voucher_url: https://example.com/admin/sales-transaction-sales-show/232
+                      voucher_url: https://example.com/admin/sales-transaction-sales-show/238
                       customer_name: Customer One
                       sr_name: SR One
                       product_name: Product Two
@@ -47545,10 +47552,10 @@ paths:
                     - sl: 1
                       date: '2026-03-01'
                       type: out
-                      voucher_id: 233
+                      voucher_id: 239
                       voucher_no: SV-2
                       voucher_type: sales
-                      voucher_url: https://example.com/admin/sales-transaction-sales-show/233
+                      voucher_url: https://example.com/admin/sales-transaction-sales-show/239
                       sr_name: SR Two
                       customer_name: Customer Two
                       product_name: Product One
@@ -47575,10 +47582,10 @@ paths:
                     - sl: 2
                       date: '2026-02-10'
                       type: out
-                      voucher_id: 232
+                      voucher_id: 238
                       voucher_no: SV-1
                       voucher_type: sales
-                      voucher_url: https://example.com/admin/sales-transaction-sales-show/232
+                      voucher_url: https://example.com/admin/sales-transaction-sales-show/238
                       sr_name: SR One
                       customer_name: Customer One
                       product_name: Product Two
@@ -47649,7 +47656,7 @@ paths:
         - The innermost `sales_total_*` of each sale list are its lines' totals: the sales added, the returns taken away (= the totals of the level above; the web page's inner Grand-Total rows show `0`).
         - Only the user's company (the report's SQL filters its company; the web page's did not).
         - A user without the all-employees access sees only the sales of their SRs (`sr_ids`); a user with no SR gets no row (on the web page too).
-        - **Branches:** this report has no branch filter (as the web page).
+        - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch). The web page shows every branch.
 
         Export: `GET /export?module=sales-report&menu=sales-commission-report-by-customer&type=all` (see `/export`).
 
@@ -47836,7 +47843,7 @@ paths:
                   from_date: '2026-01-01'
                   to_date: '2026-12-31'
                   rows:
-                    - customer_id: 190
+                    - customer_id: 194
                       customer_name: Customer One
                       total_quantity: 13
                       commission: 95
@@ -47844,7 +47851,7 @@ paths:
                       total_price: 1000
                       total_price_formatted: 1,000.00
                       products:
-                        - product_id: 172
+                        - product_id: 176
                           product_name: Product One
                           total_quantity: 8
                           commission: 45
@@ -47854,10 +47861,10 @@ paths:
                           sales:
                             - sl: 1
                               date: '2026-02-10'
-                              voucher_id: 232
+                              voucher_id: 238
                               voucher_no: SV-1
                               voucher_type: sales
-                              voucher_url: https://example.com/admin/sales-transaction-sales-show/232
+                              voucher_url: https://example.com/admin/sales-transaction-sales-show/238
                               type: out
                               branch_name: Dhaka
                               store_name: Karamtola
@@ -47876,7 +47883,7 @@ paths:
                       products_total_quantity: 13
                       products_total_price: 1000
                       products_total_price_formatted: 1,000.00
-                    - customer_id: 191
+                    - customer_id: 195
                       customer_name: Customer Two
                       total_quantity: 3
                       commission: 0
@@ -47884,7 +47891,7 @@ paths:
                       total_price: 400
                       total_price_formatted: '400.00'
                       products:
-                        - product_id: 172
+                        - product_id: 176
                           product_name: Product One
                           total_quantity: 4
                           commission: 0
@@ -47894,10 +47901,10 @@ paths:
                           sales:
                             - sl: 1
                               date: '2026-03-01'
-                              voucher_id: 233
+                              voucher_id: 239
                               voucher_no: SV-2
                               voucher_type: sales
-                              voucher_url: https://example.com/admin/sales-transaction-sales-show/233
+                              voucher_url: https://example.com/admin/sales-transaction-sales-show/239
                               type: out
                               branch_name: Chattogram
                               store_name: Chattogram
@@ -48153,19 +48160,19 @@ paths:
                   from_date: '2026-01-01'
                   to_date: '2026-12-31'
                   rows:
-                    - sr_id: 261
+                    - sr_id: 267
                       sr_name: SR One
                       total_quantity: 13
                       total_price: 1000
                       total_price_formatted: 1,000.00
                       customers:
-                        - customer_id: 190
+                        - customer_id: 194
                           customer_name: Customer One
                           total_quantity: 13
                           total_price: 1000
                           total_price_formatted: 1,000.00
                           products:
-                            - product_id: 172
+                            - product_id: 176
                               product_name: Product One
                               total_quantity: 8
                               total_price: 800
@@ -48173,10 +48180,10 @@ paths:
                               sales:
                                 - sl: 1
                                   date: '2026-02-10'
-                                  voucher_id: 232
+                                  voucher_id: 238
                                   voucher_no: SV-1
                                   voucher_type: sales
-                                  voucher_url: https://example.com/admin/sales-transaction-sales-show/232
+                                  voucher_url: https://example.com/admin/sales-transaction-sales-show/238
                                   type: out
                                   branch_name: Dhaka
                                   store_name: Karamtola
@@ -48195,19 +48202,19 @@ paths:
                       customers_total_quantity: 13
                       customers_total_price: 1000
                       customers_total_price_formatted: 1,000.00
-                    - sr_id: 262
+                    - sr_id: 268
                       sr_name: SR Two
                       total_quantity: 3
                       total_price: 400
                       total_price_formatted: '400.00'
                       customers:
-                        - customer_id: 191
+                        - customer_id: 195
                           customer_name: Customer Two
                           total_quantity: 3
                           total_price: 400
                           total_price_formatted: '400.00'
                           products:
-                            - product_id: 172
+                            - product_id: 176
                               product_name: Product One
                               total_quantity: 4
                               total_price: 440
@@ -48215,10 +48222,10 @@ paths:
                               sales:
                                 - sl: 1
                                   date: '2026-03-01'
-                                  voucher_id: 233
+                                  voucher_id: 239
                                   voucher_no: SV-2
                                   voucher_type: sales
-                                  voucher_url: https://example.com/admin/sales-transaction-sales-show/233
+                                  voucher_url: https://example.com/admin/sales-transaction-sales-show/239
                                   type: out
                                   branch_name: Chattogram
                                   store_name: Chattogram
@@ -48431,10 +48438,10 @@ paths:
                   rows:
                     - sl: 1
                       date: '2026-02-10'
-                      voucher_id: 232
+                      voucher_id: 238
                       voucher_no: SV-1
                       voucher_type: sales
-                      voucher_url: https://example.com/admin/sales-transaction-sales-show/232
+                      voucher_url: https://example.com/admin/sales-transaction-sales-show/238
                       customer_name: Customer One
                       product_name: Product One
                       batch_name: BATCH-1
@@ -48453,10 +48460,10 @@ paths:
                       gross_profit_formatted: '400.00'
                     - sl: 2
                       date: '2026-02-10'
-                      voucher_id: 232
+                      voucher_id: 238
                       voucher_no: SV-1
                       voucher_type: sales
-                      voucher_url: https://example.com/admin/sales-transaction-sales-show/232
+                      voucher_url: https://example.com/admin/sales-transaction-sales-show/238
                       customer_name: Customer One
                       product_name: Product Two
                       batch_name: BATCH-1
@@ -48598,13 +48605,13 @@ paths:
                   to_date: '2026-12-31'
                   rows:
                     - sl: 1
-                      customer_id: 190
+                      customer_id: 194
                       customer_name: Customer One
                       sr_name: SR One
                       balance: 1200
                       balance_formatted: 1,200.00
                     - sl: 2
-                      customer_id: 191
+                      customer_id: 195
                       customer_name: Customer Two
                       sr_name: SR Two
                       balance: 440
@@ -48647,7 +48654,7 @@ paths:
 
         - A row per product by sales (`quantity`, `balance` = the sum of its sale lines' total price), highest first; only products over 1 (as the web page).
         - Only branch, store and the dates (the sale line's `sales_date`) are used, as the web page (its category, product and brand filters are commented out); the lines of every sale count, whatever its status (deleted lines do not). The totals are formatted as the rows (the view prints them unformatted).
-        - **Branches:** this report has no branch filter (as the web page).
+        - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch). The web page shows every branch.
 
         Export: `GET /export?module=sales-report&menu=top-product-sales&type=all` (see `/export`).
 
@@ -48730,14 +48737,14 @@ paths:
                   to_date: '2026-12-31'
                   rows:
                     - sl: 1
-                      product_id: 172
+                      product_id: 176
                       product_name: Product One
                       quantity: 14
                       quantity_formatted: '14.00'
                       balance: 1440
                       balance_formatted: 1,440.00
                     - sl: 2
-                      product_id: 173
+                      product_id: 177
                       product_name: Product Two
                       quantity: 5
                       quantity_formatted: '5.00'
@@ -48900,7 +48907,7 @@ paths:
                       to_date: '2026-12-31'
                       customer_id: All
                       rows:
-                        - customer_id: 190
+                        - customer_id: 194
                           name: Customer One
                           address: Dhaka
                           phone: '0171'
@@ -48913,7 +48920,7 @@ paths:
                           paid_formatted: '500.00'
                           balance: 800
                           balance_formatted: '800.00'
-                        - customer_id: 191
+                        - customer_id: 195
                           name: Customer Two
                           address: Ctg
                           phone: 0181
@@ -48943,7 +48950,7 @@ paths:
                     data:
                       from_date: '2026-01-01'
                       to_date: '2026-12-31'
-                      customer_id: '190'
+                      customer_id: '194'
                       opening: 0
                       opening_formatted: '0.00'
                       rows:
@@ -49185,7 +49192,7 @@ paths:
                       to_date: '2026-12-31'
                       customer_id: All
                       rows:
-                        - customer_id: 190
+                        - customer_id: 194
                           name: Customer One
                           address: Dhaka
                           phone: '0171'
@@ -49198,7 +49205,7 @@ paths:
                           paid_formatted: '700.00'
                           balance: 600
                           balance_formatted: '600.00'
-                        - customer_id: 191
+                        - customer_id: 195
                           name: Customer Two
                           address: Ctg
                           phone: 0181
@@ -49228,7 +49235,7 @@ paths:
                     data:
                       from_date: '2026-01-01'
                       to_date: '2026-12-31'
-                      customer_id: '190'
+                      customer_id: '194'
                       opening_sl: null
                       opening: 0
                       opening_formatted: '0.00'
@@ -49263,9 +49270,9 @@ paths:
                         - sl: 4
                           date: '2026-04-01'
                           date_formatted: '2026-04-01'
-                          id: 190
+                          id: 194
                           voucher_no: PC-1
-                          show_url: https://example.com/admin/sales-transaction-sale-pending-cheque-show/190
+                          show_url: https://example.com/admin/sales-transaction-sale-pending-cheque-show/194
                           invoice_no: PC-1
                           payment_type: Cheque Payment
                           memo: Pending Cheque
@@ -49411,7 +49418,7 @@ paths:
                   to_date: '2026-12-31'
                   rows:
                     - sl: 1
-                      customer_id: 190
+                      customer_id: 194
                       name: Customer One
                       sr_name: SR One
                       address: Dhaka
@@ -49571,7 +49578,7 @@ paths:
                       customer_id: All
                       rows:
                         - sl: 1
-                          customer_id: 190
+                          customer_id: 194
                           name: Customer One
                           sr_name: SR One
                           address: Dhaka
@@ -49585,7 +49592,7 @@ paths:
                           present_due: 1200
                           present_due_formatted: 1,200.00
                         - sl: 2
-                          customer_id: 191
+                          customer_id: 195
                           name: Customer Two
                           sr_name: SR Two
                           address: Ctg
@@ -49615,7 +49622,7 @@ paths:
                     data:
                       from_date: '2026-01-01'
                       to_date: '2026-12-31'
-                      customer_id: '190'
+                      customer_id: '194'
                       rows:
                         - sl: 1
                           type: opening
@@ -49635,9 +49642,9 @@ paths:
                           type: voucher
                           date: '2026-02-10'
                           date_formatted: '2026-02-10'
-                          id: 232
+                          id: 238
                           voucher_no: SV-1
-                          show_url: https://example.com/admin/sales-transaction-sales-show/232
+                          show_url: https://example.com/admin/sales-transaction-sales-show/238
                           sr_name: SR One
                           grand_total: 1200
                           grand_total_formatted: 1,200.00
@@ -49858,7 +49865,7 @@ paths:
                   from_date: '2026-01-01'
                   to_date: '2026-12-31'
                   rows:
-                    - product_id: 172
+                    - product_id: 176
                       category_name: Cat One
                       brand_name: Brand One
                       product_name: Product One
@@ -49886,7 +49893,7 @@ paths:
                       closing_rate_formatted: '-31.00'
                       closing_amount: -220
                       closing_amount_formatted: '-220.00'
-                    - product_id: 173
+                    - product_id: 177
                       category_name: Cat One
                       brand_name: null
                       product_name: Product Two
@@ -50072,12 +50079,12 @@ paths:
                   to_date: '2026-12-31'
                   rows:
                     - sl: 1
-                      product_id: 172
+                      product_id: 176
                       category_name: Cat One
                       product_name: Product One
                       store_id: 1
                       store_name: Karamtola
-                      batch_id: '83'
+                      batch_id: '85'
                       batch_name: BATCH-1
                       quantity: 13
                       quantity_formatted: '13.00'
@@ -50263,7 +50270,7 @@ paths:
                       voucher_type: null
                       voucher_url: null
                       party_name: Opening Stock
-                      product_id: 172
+                      product_id: 176
                       product_name: Product One
                       batch_name: BATCH-1
                       store_name: Karamtola
@@ -50280,7 +50287,7 @@ paths:
                       voucher_type: null
                       voucher_url: null
                       party_name: Opening Stock
-                      product_id: 172
+                      product_id: 176
                       product_name: Product One
                       batch_name: BATCH-1
                       store_name: Karamtola
@@ -50450,10 +50457,10 @@ paths:
                   rows:
                     - sl: 1
                       date: '2026-04-01'
-                      voucher_id: 35
+                      voucher_id: 37
                       voucher_no: TR-1
                       voucher_type: transfer
-                      voucher_url: https://example.com/admin/inventory-transaction-transfer-show/35
+                      voucher_url: https://example.com/admin/inventory-transaction-transfer-show/37
                       from_branch: Dhaka
                       from_store: Karamtola
                       to_branch: Chattogram
@@ -50619,10 +50626,10 @@ paths:
                   rows:
                     - sl: 1
                       date: '2026-04-02'
-                      voucher_id: 35
+                      voucher_id: 37
                       voucher_no: TR-1
                       voucher_type: transfer
-                      voucher_url: https://example.com/admin/inventory-transaction-transfer-show/35
+                      voucher_url: https://example.com/admin/inventory-transaction-transfer-show/37
                       to_branch: Chattogram
                       to_store: Chattogram
                       from_branch: Dhaka
@@ -50983,7 +50990,7 @@ paths:
                   supplier_id: All
                   rows:
                     - sl: 1
-                      supplier_id: 76
+                      supplier_id: 86
                       name: Supplier One
                       address: Addr
                       phone: 019
@@ -51036,9 +51043,9 @@ paths:
         **Same code as the web page:** the input, the dates (a period that starts before the company opening date starts at it), and the rows, sums and if-rules of the web view; the web page's bugs are kept (listed below). Report title, company info and date format are left to the frontend (the company comes from `GET /me`). Each amount is a number and `<key>_formatted` (as the view prints it).
 
         - The pending cheques given to suppliers. `supplier_id=All`: a row per supplier (opening, cheque payment); a row's `balance` is its own opening + cheque payment (the view shows the running total).
-        - One supplier: `opening` and a row per pending cheque. The purchase link fields are `null`: the cheque table has no purchase (no `voucher_id`), so the web page leaves the cell empty.
+        - One supplier: `opening` and a row per pending cheque. `date` is the cheque's receive date and `voucher_url` the cheque's own page (the web page shows today's date, as it reads a `date` the cheque table has not, and links the purchase payment with the cheque's id). The purchase link fields are `null`: the cheque table has no purchase (no `voucher_id`), so the web page leaves the cell empty.
         - `message` is always `null`.
-        - **Branches:** this report has no branch filter (as the web page).
+        - **Branches:** the pending cheques have no branch, so the suppliers of the user's branches count (`suppliers.branch_id`, Spatie branch permissions; superadmin: every supplier): `supplier_id=All` lists them only, and a supplier of another branch gives no cheque and no opening. The web page shows every supplier.
 
         Export: `GET /export?module=inventory-report&menu=supplier-ledger-with-pending-payment&type=all` (see `/export`).
 
@@ -51133,7 +51140,7 @@ paths:
                   supplier_id: All
                   rows:
                     - sl: 1
-                      supplier_id: 76
+                      supplier_id: 86
                       name: Supplier One
                       address: Addr
                       phone: 019
@@ -51181,8 +51188,9 @@ paths:
 
         **Same code as the web page:** the input, the dates (a period that starts before the company opening date starts at it), and the rows, sums and if-rules of the web view; the web page's bugs are kept (listed below). Report title, company info and date format are left to the frontend (the company comes from `GET /me`). Each amount is a number and `<key>_formatted` (as the view prints it).
 
-        - The payments to suppliers. `supplier_id=All`: a row per supplier; as the view the row `balance` is opening + paid.
-        - One supplier: `opening` and a row per payment with a running `balance` (opening + the payments). The purchase link fields are `null`, as Supplier Ledger Details.
+        - The payments to suppliers, a payment register: `opening` = the payments before the period (a positive amount), `paid` = the payments of the period, `balance` = the total paid (opening + paid). It is not the amount owed: see Supplier Ledger Details for that. (The web page shows the opening as a negative number and adds it to the payments.)
+        - `supplier_id=All`: a row per supplier with a payment before or in the period; `total_*` are the Grand-Total.
+        - One supplier: `opening` and a row per payment with a running `balance` (opening + the payments so far). The purchase link fields are `null`, as Supplier Ledger Details.
         - `message` is always `null`.
         - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch), for the web page too.
 
@@ -51408,7 +51416,7 @@ paths:
                       supplier_id: All
                       rows:
                         - sl: 1
-                          supplier_id: 76
+                          supplier_id: 86
                           name: Supplier One
                           address: Addr
                           phone: 019
@@ -51437,15 +51445,15 @@ paths:
                     data:
                       from_date: '2026-01-01'
                       to_date: '2026-12-31'
-                      supplier_id: '76'
+                      supplier_id: '86'
                       rows:
                         - sl: 1
                           type: voucher
                           date: '2026-01-20'
                           date_formatted: '2026-01-20'
-                          purchase_id: 76
+                          purchase_id: 86
                           voucher_no: PV-1
-                          show_url: https://example.com/admin/inventory-transaction-purchases-show/76
+                          show_url: https://example.com/admin/inventory-transaction-purchases-show/86
                           grand_total: 500
                           grand_total_formatted: '500.00'
                           total_payment: 0
