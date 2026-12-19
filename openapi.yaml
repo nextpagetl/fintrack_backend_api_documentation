@@ -715,7 +715,8 @@ paths:
         `general_setup` holds values of the general setup that every user needs (no general setup
         permission is required). `default_datatable_list_number` is the number of rows per list page, as
         saved in `PUT /general-setup` (`form_name = general`), or `null` when it is not set. It is not
-        changed: send it as `per_page` to the list endpoints, which take at most `100`.
+        changed: send it as `per_page` to the list endpoints, which take at most `100`. The other values are
+        the settings the transaction forms (sales, purchases, returns, challans, adjustments, vouchers) need.
       operationId: getCurrentUser
 
       security:
@@ -774,6 +775,21 @@ paths:
                           email: test.company@example.com
                         general_setup:
                           default_datatable_list_number: 10
+                          is_vat_and_sd: false
+                          sales_approval: Auto Approval
+                          delivery_challan: "Yes"
+                          sales_commission: "No"
+                          sales_commission_type: Commission %
+                          sales_return_approval: Auto Approval
+                          challan_approval: Auto Approval
+                          inventory_approval: Auto Approval
+                          purchases_mrr: "Yes"
+                          purchases_return_approval: Auto Approval
+                          inventory_adjust_approval: Auto Approval
+                          payment_voucher_approval: Auto Approval
+                          receive_voucher_approval: Auto Approval
+                          accounts_receivable: 10
+                          accounts_payable: 11
                         status: Approved
                         email_verified_at: null
                 withoutRole:
@@ -798,6 +814,21 @@ paths:
                           email: test.company@example.com
                         general_setup:
                           default_datatable_list_number: null
+                          is_vat_and_sd: false
+                          sales_approval: Auto Approval
+                          delivery_challan: "Yes"
+                          sales_commission: "No"
+                          sales_commission_type: Commission %
+                          sales_return_approval: Auto Approval
+                          challan_approval: Auto Approval
+                          inventory_approval: Auto Approval
+                          purchases_mrr: "Yes"
+                          purchases_return_approval: Auto Approval
+                          inventory_adjust_approval: Auto Approval
+                          payment_voucher_approval: Auto Approval
+                          receive_voucher_approval: Auto Approval
+                          accounts_receivable: 10
+                          accounts_payable: 11
                         status: Approved
                         email_verified_at: null
 
@@ -14640,6 +14671,11 @@ paths:
         `parseFloat()` before calculating. `bank_id` is not checked against the bank list, as on the web; an
         unknown id gives `"0"`.
 
+        - `branch_id` (API only) — only that branch's opening balance and ledger rows are counted. It must be one of
+          the user's branches, otherwise `422`. Without it the ledger rows of all branches are counted, as on the web.
+          The Purchases Payment form sends its selected branch; `POST` / `PUT /purchases` check `paid_amount`
+          against the same per-branch balance.
+
         No permission is needed (logged-in users only), as the web routes.
       operationId: getAccountBalance
 
@@ -14660,6 +14696,12 @@ paths:
           schema:
             type: integer
           example: 45
+        - name: branch_id
+          in: query
+          description: Balance of this branch only. Empty = all branches.
+          schema:
+            type: integer
+          example: 1
 
       responses:
         "200":
@@ -19006,7 +19048,7 @@ paths:
                     - id: 32
                       voucher_id: 67
                       form_id: 4
-                      voucher_no: PAID00000020
+                      voucher_no: PUID00000020
                       date: "2026-12-15"
                       amount: 300
                     - id: 33
@@ -19179,7 +19221,7 @@ paths:
                     - voucher_id: 67
                       form_id: 4
                       date: "2026-12-01"
-                      voucher_no: PAID00000020
+                      voucher_no: PUID00000020
                       grand_total: 1000
                       total_payment: 300
                       due_amount: 700
@@ -19270,7 +19312,7 @@ paths:
                       - id: 32
                         voucher_id: 67
                         form_id: 4
-                        voucher_no: PAID00000020
+                        voucher_no: PUID00000020
                         date: "2026-12-15"
                         amount: 300
                     print_date: "2026-12-15"
@@ -19378,7 +19420,7 @@ paths:
                     - id: 35
                       voucher_id: 67
                       form_id: 4
-                      voucher_no: PAID00000020
+                      voucher_no: PUID00000020
                       date: "2026-12-15"
                       amount: 500
                   print_date: "2026-12-15"
@@ -19801,7 +19843,7 @@ paths:
                     - id: 115
                       voucher_id: 103
                       form_id: 5
-                      voucher_no: SAIP00000090
+                      voucher_no: SAID00000090
                       date: "2026-12-15"
                       amount: 400
                     - id: 116
@@ -19975,7 +20017,7 @@ paths:
                     - voucher_id: 103
                       form_id: 5
                       date: "2026-12-01"
-                      voucher_no: SAIP00000090
+                      voucher_no: SAID00000090
                       grand_total: 1000
                       total_payment: 400
                       due_amount: 600
@@ -20069,7 +20111,7 @@ paths:
                       - id: 115
                         voucher_id: 103
                         form_id: 5
-                        voucher_no: SAIP00000090
+                        voucher_no: SAID00000090
                         date: "2026-12-15"
                         amount: 400
                       - id: 116
@@ -20185,7 +20227,7 @@ paths:
                     - id: 118
                       voucher_id: 103
                       form_id: 5
-                      voucher_no: SAIP00000090
+                      voucher_no: SAID00000090
                       date: "2026-12-15"
                       amount: 600
                   print_date: "2026-12-15"
@@ -22393,9 +22435,11 @@ paths:
           has its own date (see `PUT /opening-balances` and the import). Can be sent together with
           `branch_id`.
 
-        `inventory_balance`, `customer_balance` and `supplier_balance` are the company's totals of
-        inventory, customer and supplier openings (shown next to the form on the web page); they
-        are not filtered by `branch_id` or `date`.
+        `inventory_balance`, `customer_balance` and `supplier_balance` are the totals of inventory,
+        customer and supplier openings, of the sent `branch_id` (not sent or `All`: the whole company).
+        Inventory goes by the opening's branch; customer and supplier openings have no branch, so they go
+        by the customer's / supplier's own branch (one without a branch is counted only in the whole
+        company). They are not filtered by `date`. The web page shows the company's totals for every branch.
         Accounts to choose from: `GET /chart-of-accounts` (only posted accounts can be saved).
 
         Required permission: `module:opening.menu:opening-balance.permission:view`
@@ -25105,7 +25149,8 @@ paths:
         - every `sr_ids` value must be an employee under that supervisor
           (the same list as the web form's sales representatives).
         - `company_id` is the logged-in user's company; it is not read from the body.
-        - `status` is always saved as `Approved`.
+        - `status` is optional: `Approved`, `Inactive` or `Pending`. Not sent saves `Approved`; an
+          empty or other value gives `422`. Only an `Approved` user can log in.
 
         Required permission: `module:system-configuration.menu:user.permission:create`
       operationId: createUser
@@ -29444,7 +29489,7 @@ paths:
                             voucher_id: 159
                             form_id: 4
                             date: "2026-08-30"
-                            voucher_no: PAID00000954
+                            voucher_no: PUID00000954
                             purchases_amount: "64012.0000"
                             total_payment: "55424.6433"
                             due_amount: "8587.3567"
@@ -29492,11 +29537,16 @@ paths:
           journal (debit the supplier side, credit the general setup cash in hand for `Cash`, `bank_id` for
           `Bank`, `account_id` for other types).
         - With no voucher rows: an advance payment of `credit_total` (`form_id` 9).
-        - **No server check** that a payment is within the due or the account balance (the web checks it only
-          in the browser). As on the web, `supplier_id` is not checked to exist and `date` is only required.
+        - As on the web, `supplier_id` is not checked to exist and `date` is only required.
+        - **Available balance (API only, also on update and approval):** a `Cash` / `Bank` payment can't be more than
+          the `branch_id`'s balance of the account (`GET /account-balance` with `branch_id`); otherwise `422`
+          (`errors.credit_total`). On update the payment's own posted amount counts as available. Other payment
+          types are not checked.
         - Documents are not saved (as on the web).
         - **Over-payment check (API only):** each voucher row's `credit[]` must not be more than that voucher's
           due after returns. A row above its due gives `422` and nothing is saved.
+        - **Branch check (API only, also on update):** every paid purchase (form 4) must be of the sent `branch_id`,
+          as its money leaves the purchase's branch; otherwise `422` (`errors.branch_id`).
         - If saving fails nothing is saved and the API returns `500` with the error message.
 
         Differences from the web: `branch_id` is checked against the user's branch access, and the response
@@ -29639,6 +29689,10 @@ paths:
           footer matches the table to the last digit. A fully paid
           voucher is neither listed nor counted.
         - `supplier_id` is required and must be an existing supplier; otherwise `422`.
+        - `branch_id` (API only) — only that branch's purchases, because paying a purchase takes the money from the
+          purchase's branch. Rows without a purchase (e.g. the supplier's opening balance) are paid from the
+          payment's branch, so they are listed for every branch. It must be one of the user's branches, otherwise
+          `422`. Without it the purchases of every branch are listed.
 
         Required permission: `module:purchases-manage.menu:purchases-payment.permission:create`
       operationId: listPurchasesPaymentDueVouchers
@@ -29649,7 +29703,14 @@ paths:
       parameters:
         - name: supplier_id
           in: query
-          description: Not validated, as on the web; an unknown or missing supplier gives an empty list.
+          required: true
+          description: An existing supplier.
+          schema:
+            type: integer
+          example: 1
+        - name: branch_id
+          in: query
+          description: The payment's branch. Empty = purchases of every branch.
           schema:
             type: integer
           example: 1
@@ -29690,7 +29751,7 @@ paths:
                       form_id: 4
                       date: "2025-09-29"
                       date_formatted: "2025-09-29"
-                      voucher_no: PAID00000316
+                      voucher_no: PUID00000316
                       purchases_amount: "76740.0000"
                       total_payment: "65336.6933"
                       due_amount: "11403.3067"
@@ -29880,7 +29941,7 @@ paths:
         - No check of the edit page's rows (the web edit page only hides its save button for a payment
           without detail rows; the server updates anyway).
         - The payment's journals and detail rows are deleted and written again from the sent rows (or an
-          advance payment of `credit_total` with no rows); a **new voucher no** is generated, `status` is
+          advance payment of `credit_total` with no rows); `voucher_no` is kept, `status` is
           `Approved` and `created_by` becomes the logged-in user.
         - **API only:** the payment's old amounts (its `form_id` 4 detail rows) are taken off the purchases'
           `paid_amount` / `due_amount` first, so the update does not add them twice. The web still does not
@@ -30130,8 +30191,8 @@ paths:
           done from its `pending_rows`: a payment detail row for each voucher row, the purchases' `paid_amount`
           / `due_amount`, and the journal (or an advance payment of `credit_total`); then `status` Approved,
           `approved_by` = the logged-in user and `pending_rows` cleared. First each row is checked against the
-          voucher's due now: a row above its due gives `422` (as on create) - another payment may have been
-          approved since this one was saved.
+          voucher's due and the payment against the branch's available balance now: above either, or a purchase of
+          another branch, gives `422` (as on create) - another payment may have been approved since this one was saved.
         - `Pending` / `Inactive`: the status only (nothing is posted).
         - `500`: saving failed (rolled back).
 
@@ -30770,8 +30831,8 @@ paths:
 
         - **Status rules:** only a `Pending` adjustment can be updated; any other status gets `409`
           and nothing is changed (the web has no status check).
-        - The product rows are replaced, `grand_total` and `total_qty` are recalculated, a **new voucher no** is
-          generated, `status` goes back to `Pending` and `created_by` becomes the logged-in user.
+        - The product rows are replaced, `grand_total` and `total_qty` are recalculated, `voucher_no` is
+          kept (a sent one is not used), `status` goes back to `Pending` and `created_by` becomes the logged-in user.
         - `adjustment_type` and `reason` are **not** updated.
         - Auto approval does not run again.
         - `documents`: a file or an upload path, as in create; not sent — kept. To send a file use
@@ -32176,14 +32237,11 @@ paths:
           `422`. The other query values are not validated, as on the web.
         - The stock is the stock of the sent branch (and store, when sent), whether Purchases MRR is
           on or off: with a store, the same stock row the sales stock check reads.
-        - When general setup **Purchases MRR** (`purchases_mrr`) is `Yes`: stock rows of the
-          branch (and store / `batch_no` when sent), quantity summed per product (and per
-          batch when `product_id` is sent). Without `zero_quantity=1` only rows with
-          `quantity > 0` are returned. `data` is a **list** (can be empty).
-        - When it is not `Yes`: only the first stock row of `product_id` in the branch and store
-          with `quantity > 0`; `batch_no` and `zero_quantity` are not used, and `data` is
-          **one object** (or the "not found" body when `product_id` is not sent or has no stock).
-        - Nothing found returns HTTP **200** with the "not found" body (`code: 404`), as on the web.
+        - `data` is always a **list**: the stock rows of the branch (and store / `batch_no` when sent),
+          quantity summed per product (and per batch when `product_id` is sent), whether general setup
+          **Purchases MRR** (`purchases_mrr`) is `Yes` or `No`. Without `zero_quantity=1` only rows with
+          `quantity > 0` are returned. (The web gives only the first row when it is `No`.)
+        - Nothing found returns an empty list.
 
         Required permission: `module:stock-manage.menu:stock.permission:view`
       operationId: getStockInfo
@@ -32224,25 +32282,21 @@ paths:
 
       responses:
         "200":
-          description: "Stock rows, or the \"not found\" body (`code: 404`) when nothing is returned."
+          description: Stock rows (an empty list when there are none).
           content:
             application/json:
               schema:
-                oneOf:
-                  - allOf:
-                      - $ref: "#/components/schemas/SuccessEnvelope"
-                      - type: object
-                        properties:
-                          data:
-                            oneOf:
-                              - type: array
-                                items:
-                                  $ref: "#/components/schemas/StockInfoRow"
-                              - $ref: "#/components/schemas/StockInfoRow"
-                  - $ref: "#/components/schemas/ErrorEnvelope"
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/StockInfoRow"
               examples:
                 found:
-                  summary: Stock found (Purchases MRR on)
+                  summary: Stock found
                   value:
                     code: 200
                     success: true
@@ -32267,10 +32321,10 @@ paths:
                 notFound:
                   summary: Nothing found
                   value:
-                    code: 404
-                    success: false
-                    message: Not Found
-                    errors: Data Not Found
+                    code: 200
+                    success: true
+                    message: List Data
+                    data: []
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -32281,7 +32335,7 @@ paths:
         "422":
           description: >-
             `branch_id` is missing, not a branch, or outside the user's branch access; or
-            `store_id` is missing, not a store of the company, or not a store of `branch_id`.
+            `store_id` is not a store of the company, or not a store of `branch_id`.
           content:
             application/json:
               schema:
@@ -43831,7 +43885,7 @@ paths:
       summary: Purchase Return Only Report
       operationId: purchaseReturnOnlyReport
       description: |
-        Posted purchase returns: one row per stock line sent back. Only the user's company and branches; a user without *all employees* sees only the
+        Posted purchase returns and purchase returns without reference: one row per stock line sent back. Only the user's company and branches; a user without *all employees* sees only the
         customers of their own sales reps.
 
         Required permission: `module:inventory-report.menu:purchase-return-only-report.permission:view`
@@ -43859,7 +43913,8 @@ paths:
         - Print / export the whole period: read the pages one after another with `per_page=2000`.
         - `voucher_form` + `voucher_id` tell which voucher page a row links to (`sales_return` → `/returns/sales/{id}`,
           `sales_return_without_reference` → `/returns/sales-without-reference/{id}`, `purchase_return` →
-          `/returns/purchases/{id}`, `loan_return` → `/loans/returns/{id}`).
+          `/returns/purchases/{id}`, `purchase_return_without_reference` →
+          `/returns/purchases-without-reference/{id}`, `loan_return` → `/loans/returns/{id}`).
       security:
         - sessionCookie: []
       parameters:
@@ -43963,6 +44018,7 @@ paths:
                                   type: number
                                 voucher_form:
                                   type: string
+                                  enum: [purchase_return, purchase_return_without_reference]
                                 voucher_id:
                                   type: integer
                           meta:
@@ -45883,6 +45939,67 @@ components:
                 Rows per list page, as saved in the general setup (`1`-`127`); `null` when not set.
                 Not changed: list endpoints take `per_page` up to `100`.
               example: 10
+            is_vat_and_sd:
+              type: boolean
+              description: |
+                VAT & SD is on. This and the fields below are the settings the transaction forms need, with
+                the same values as in `GET /general-setup`.
+              example: false
+            sales_approval:
+              type: [string, "null"]
+              description: "`Auto Approval`: a new sale is approved and posted on save. Any other value or `null`: it is saved `Pending`."
+              example: Auto Approval
+            sales_return_approval:
+              type: [string, "null"]
+              description: "`Auto Approval`: a new sales return is approved on save. Any other value or `null`: it is saved `Pending`."
+              example: Auto Approval
+            delivery_challan:
+              type: [string, "null"]
+              enum: ["Yes", "No", null]
+              example: "Yes"
+            challan_approval:
+              type: [string, "null"]
+              description: "`Auto Approval`: a new delivery challan is approved on save. Any other value or `null`: it is saved `Pending`."
+              example: Auto Approval
+            sales_commission:
+              type: [string, "null"]
+              enum: ["Yes", "No", null]
+              example: "No"
+            sales_commission_type:
+              type: [string, "null"]
+              example: Commission %
+            inventory_approval:
+              type: [string, "null"]
+              description: "`Auto Approval`: a new purchase is approved and posted on save. Any other value or `null`: it is saved `Pending`."
+              example: Auto Approval
+            purchases_mrr:
+              type: [string, "null"]
+              enum: ["Yes", "No", null]
+              example: "Yes"
+            purchases_return_approval:
+              type: [string, "null"]
+              description: "`Auto Approval`: a new purchase return is approved on save. Any other value or `null`: it is saved `Pending`."
+              example: Auto Approval
+            inventory_adjust_approval:
+              type: [string, "null"]
+              description: "`Auto Approval`: a new inventory adjustment is approved on save. Any other value or `null`: it is saved `Pending`."
+              example: Auto Approval
+            payment_voucher_approval:
+              type: [string, "null"]
+              description: "`Auto Approval`: a new payment voucher is approved on save. Any other value or `null`: it is saved `Pending`."
+              example: Auto Approval
+            receive_voucher_approval:
+              type: [string, "null"]
+              description: "`Auto Approval`: a new receive voucher is approved on save. Any other value or `null`: it is saved `Pending`."
+              example: Auto Approval
+            accounts_receivable:
+              type: [integer, "null"]
+              description: Ledger ID a customer line of a payment / receive voucher starts with; `null` when not set.
+              example: 10
+            accounts_payable:
+              type: [integer, "null"]
+              description: Ledger ID a supplier line of a payment / receive voucher starts with; `null` when not set.
+              example: 11
         status:
           type: string
           example: Approved
@@ -49097,6 +49214,12 @@ components:
           type: integer
           description: An `Active` Spatie role ID (`GET /roles`).
           example: 2
+        status:
+          type: string
+          enum: [Approved, Inactive, Pending]
+          default: Approved
+          description: Not sent saves `Approved`. Cannot be empty when sent.
+          example: Approved
         all_employees:
           type: boolean
           default: false
@@ -51346,6 +51469,8 @@ components:
           format: date
         voucher_no:
           type: [string, "null"]
+          description: The purchase's, sale's or POS invoice's own voucher no. Other rows (e.g. an opening balance) have the payment's voucher no.
+          example: PUID00000020
         grand_total:
           type: number
         total_payment:
@@ -51781,7 +51906,7 @@ components:
             properties:
               purchases_payment_detail_id:
                 type: integer
-                description: The payment detail row id (web hidden input `purchases_payment_detail_id[]`).
+                description: The payment detail row id (web hidden input `purchases_payment_detail_id[]`). `0` for a payment waiting for approval, which has no detail rows yet (its rows are the ones saved with it).
                 example: 1136
               voucher_id:
                 type: [integer, "null"]
@@ -51797,8 +51922,8 @@ components:
                 example: "2026-08-30"
               voucher_no:
                 type: [string, "null"]
-                description: The payment's own voucher no on every row, as on the web ("Voucher No").
-                example: PAID00000954
+                description: The purchase's own voucher no. A row without a purchase (form other than 4, e.g. an opening balance) has the payment's voucher no.
+                example: PUID00000954
               purchases_amount:
                 type: string
                 description: Web "Grand Total" (`helper::numberFormat()`).
@@ -52031,8 +52156,8 @@ components:
           example: "2025-09-29"
         voucher_no:
           type: [string, "null"]
-          description: The voucher no the web page shows (of the payment record the due row belongs to).
-          example: PAID00000316
+          description: The purchase's own voucher no. A row without a purchase (form other than 4, e.g. an opening balance) has the payment's voucher no.
+          example: PUID00000316
         purchases_amount:
           type: [string, number]
           description: Grand total (`numberFormat()`).
