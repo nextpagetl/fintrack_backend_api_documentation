@@ -25786,8 +25786,8 @@ paths:
         needed; every user gets the same setup.
 
         - The values are grouped by tab; each key is a `form_name` of `PUT /general-setup`.
-        - `coa_configuration` accounts are `{id, name}` (`null` when not set); `cheque_clearance_accounts` is a
-          list of them. The update takes only the IDs.
+        - `coa_configuration` accounts are `{id, name}` (`null` when not set); `cheque_clearance_accounts` and
+          `contra_voucher_accounts` are lists of them (`[]` when not set). The update takes only the IDs.
         - `general.currency` is the saved currency, or `null` when it does not exist.
         - `options`: `separator` is for `thousand_separate`, `decimal_separator` for `decimal_separate`,
           `approval` for every approval field and `yes_no`
@@ -25931,6 +25931,9 @@ paths:
                     cheque_clearance_accounts:
                       - {id: 7, name: test}
                       - {id: 8, name: test}
+                    contra_voucher_accounts:
+                      - {id: 7, name: test}
+                      - {id: 8, name: test}
                   updated_at: "2026-12-14T07:39:18.000000Z"
                   options:
                     timezone: [Asia/Dhaka]
@@ -25975,8 +25978,8 @@ paths:
           `purchases_mrr`, and `mrr_approval` when it is `Yes`; `sales`: `delivery_challan`, and
           `challan_approval` when it is `Yes`.
         - **Other fields are optional:** a field not sent, or sent as `null`, keeps its current value.
-        - **Clearing:** only `opening_date` (`null`), `decimal_separate` (`null`), `thousand_separate` (`null`)
-          and `cheque_clearance_accounts` (`null` or `[]`) can be cleared; leave them out to keep them.
+        - **Clearing:** only `opening_date` (`null`), `decimal_separate` (`null`), `thousand_separate` (`null`),
+          `cheque_clearance_accounts` and `contra_voucher_accounts` (`null` or `[]`) can be cleared; leave them out to keep them.
         - Dropdown values must be one of the `options` of `GET /general-setup`, or the value already saved.
         - **Separators** (`form_name = general`):
 
@@ -26022,6 +26025,7 @@ paths:
         | `income` | account group | Income |
         | `expense` | account group | Expense |
         | `cheque_clearance_accounts` | array of posting accounts | Assets |
+        | `contra_voucher_accounts` | array of posting accounts | any |
 
         Required permission: `module:system-configuration.menu:general-setup.permission:edit`
       operationId: updateGeneralSetup
@@ -26158,6 +26162,7 @@ paths:
                   income: 31
                   expense: 39
                   cheque_clearance_accounts: [4, 7, 8]
+                  contra_voucher_accounts: [7, 8]
               manufacturing:
                 summary: "form_name = manufacturing"
                 value:
@@ -26289,6 +26294,9 @@ paths:
                     income: {id: 31, name: test}
                     expense: {id: 39, name: test}
                     cheque_clearance_accounts:
+                      - {id: 7, name: test}
+                      - {id: 8, name: test}
+                    contra_voucher_accounts:
                       - {id: 7, name: test}
                       - {id: 8, name: test}
                   updated_at: "2026-12-14T07:39:18.000000Z"
@@ -58454,6 +58462,10 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/GeneralSetupAccount"
+            contra_voucher_accounts:
+              type: array
+              items:
+                $ref: "#/components/schemas/GeneralSetupAccount"
         manufacturing:
           type: object
           properties:
@@ -58680,6 +58692,7 @@ components:
             expense: {type: [integer, "null"], description: "Account group - Expense.", example: 39}
             purchases_return_deduction_account: {type: [integer, "null"], description: "Posting account - debited with the deduction a supplier keeps on a purchase return (starts as `expense`).", example: 39}
             cheque_clearance_accounts: {type: [array, "null"], description: "Posting accounts - Assets, no duplicates. `null` or `[]` clears the list.", items: {type: integer}, example: [4, 7, 8]}
+            contra_voucher_accounts: {type: [array, "null"], description: "Posting accounts for contra vouchers - any account type, no duplicates. `null` or `[]` clears the list.", items: {type: integer}, example: [7, 8]}
         - title: manufacturing
           type: object
           required: [form_name]
