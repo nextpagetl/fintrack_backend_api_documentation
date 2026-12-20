@@ -14879,8 +14879,7 @@ paths:
         - Negative — advance paid to the supplier.
         - Zero — nothing due: `"0"` with no transactions, `"0.000000"` when they cancel out.
 
-        With manual purchases payment approval, payments still waiting for approval are **already counted**,
-        as on the web.
+        Purchases payments not approved (posted) yet are **left out**, as on the web.
 
         `balance` is a **string**; use `parseFloat()` before calculating.
 
