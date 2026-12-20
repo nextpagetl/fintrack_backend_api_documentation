@@ -14739,6 +14739,201 @@ paths:
                   bank_id:
                     - The bank id field is required when type is bank.
 
+  /supplier-balance:
+    get:
+      tags:
+        - Chart of Accounts
+      summary: Supplier balance
+      description: |
+        Balance of one supplier, for the web forms' supplier dropdown. API version of the web route
+        `admin/account-setup-chartOfAccount-supplier-balance`, with the same code:
+        `Journal::supplierBalance($id) ?? 0` (debit − credit of the supplier's `purchases_payments` rows).
+
+        - Positive — due to the supplier.
+        - Negative — advance paid to the supplier.
+        - Zero — nothing due: `"0"` with no transactions, `"0.000000"` when they cancel out.
+
+        With manual purchases payment approval, payments still waiting for approval are **already counted**,
+        as on the web.
+
+        `balance` is a **string**; use `parseFloat()` before calculating.
+
+        No permission is needed (logged-in users only), as `GET /account-balance`.
+      operationId: getSupplierBalance
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: supplier_id
+          in: query
+          required: true
+          description: Id of an existing (not deleted) supplier.
+          schema:
+            type: integer
+          example: 1
+
+      responses:
+        "200":
+          description: Balance
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          supplier_id:
+                            type: integer
+                          balance:
+                            type: string
+                            description: Positive = due to the supplier, negative = advance paid.
+              examples:
+                due:
+                  summary: due to the supplier
+                  value:
+                    code: 200
+                    success: true
+                    message: Detail data
+                    data:
+                      supplier_id: 1
+                      balance: "7000.000000"
+                advance:
+                  summary: advance paid
+                  value:
+                    code: 200
+                    success: true
+                    message: Detail data
+                    data:
+                      supplier_id: 2
+                      balance: "-2500.000000"
+                noTransactions:
+                  summary: No transactions
+                  value:
+                    code: 200
+                    success: true
+                    message: Detail data
+                    data:
+                      supplier_id: 3
+                      balance: "0"
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "422":
+          description: "`supplier_id` missing, not an integer, or not an existing supplier."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected supplier id is invalid. "
+                errors:
+                  supplier_id:
+                    - The selected supplier id is invalid.
+
+  /customer-balance:
+    get:
+      tags:
+        - Chart of Accounts
+      summary: Customer balance
+      description: |
+        Balance of one customer, for the web forms' customer dropdown. API version of the web route
+        `admin/account-setup-chartOfAccount-customer-balance`, with the same code:
+        `Journal::customerBalance($id) ?? 0` (debit − credit of the customer's `sale_payments` rows).
+
+        - Positive — due from the customer.
+        - Negative — advance received from the customer.
+        - Zero — nothing due: `"0"` with no transactions, `"0.000000"` when they cancel out.
+
+        Sales payments not approved (posted) yet are **left out**, as on the web.
+
+        `balance` is a **string**; use `parseFloat()` before calculating.
+
+        No permission is needed (logged-in users only), as `GET /account-balance`.
+      operationId: getCustomerBalance
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: customer_id
+          in: query
+          required: true
+          description: Id of an existing (not deleted) customer.
+          schema:
+            type: integer
+          example: 1
+
+      responses:
+        "200":
+          description: Balance
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          customer_id:
+                            type: integer
+                          balance:
+                            type: string
+                            description: Positive = due from the customer, negative = advance received.
+              examples:
+                due:
+                  summary: due from the customer
+                  value:
+                    code: 200
+                    success: true
+                    message: Detail data
+                    data:
+                      customer_id: 1
+                      balance: "7000.000000"
+                advance:
+                  summary: advance received
+                  value:
+                    code: 200
+                    success: true
+                    message: Detail data
+                    data:
+                      customer_id: 2
+                      balance: "-2500.000000"
+                noTransactions:
+                  summary: No transactions
+                  value:
+                    code: 200
+                    success: true
+                    message: Detail data
+                    data:
+                      customer_id: 3
+                      balance: "0"
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "422":
+          description: "`customer_id` missing, not an integer, or not an existing customer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected customer id is invalid. "
+                errors:
+                  customer_id:
+                    - The selected customer id is invalid.
+
   /chart-of-accounts:
     get:
       tags:
