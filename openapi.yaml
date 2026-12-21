@@ -19108,7 +19108,7 @@ paths:
           description: Partial match on id, voucher no, date, total amount, customer, supplier, branch or reason name.
           schema:
             type: string
-          example: CAID
+          example: DN
         - name: branch_id
           in: query
           schema:
@@ -19195,7 +19195,7 @@ paths:
                     - serial: 1
                       id: 3
                       date: "2026-12-15"
-                      voucher_no: CAID00000003
+                      voucher_no: DN00000003
                       voucher_type: Supplier
                       customer: null
                       supplier:
@@ -19242,7 +19242,7 @@ paths:
         Creates a debit note (API version of `admin/account-transaction-debit-note-create`, saved by
         `admin/account-transaction-debit-note-store`) with the existing `DebitNoteService::store()`.
 
-        - Voucher no is generated (General Setup `customer_adjust_prefix`); the note is saved **Approved**.
+        - Voucher no is generated (General Setup `debit_note_prefix`); the note is saved **Approved**.
         - **Supplier:** a purchases payment (`payment_type` `Debit Note`) is made with one row per voucher in
           `credit[]`; a purchase's paid / due amounts are updated. **Customer:** a sales payment is made the same
           way; the amount is added to the sale's / POS invoice's due.
@@ -19338,7 +19338,7 @@ paths:
                   company_id: 1
                   voucher_id: 44
                   form_id: 0
-                  voucher_no: CAID00000003
+                  voucher_no: DN00000003
                   branch_id: 1
                   customer_id: null
                   supplier_id: 7
@@ -19605,7 +19605,7 @@ paths:
                 data:
                   details:
                     id: 3
-                    voucher_no: CAID00000003
+                    voucher_no: DN00000003
                     date: "2026-12-15"
                     payment_type: Supplier
                     voucher_type: Supplier
@@ -19713,7 +19713,7 @@ paths:
                 message: Debit note updated successfully.
                 data:
                   id: 3
-                  voucher_no: CAID00000003
+                  voucher_no: DN00000003
                   date: "2026-12-15"
                   payment_type: Supplier
                   voucher_type: Supplier
@@ -19894,7 +19894,7 @@ paths:
             supplier, branch or reason name.
           schema:
             type: string
-          example: CAID
+          example: CN
         - name: branch_id
           in: query
           schema:
@@ -19984,7 +19984,7 @@ paths:
                 data:
                   items:
                     - id: 10
-                      voucher_no: CAID00000010
+                      voucher_no: CN00000010
                       date: "2026-12-15"
                       voucher_type: Customer
                       customer:
@@ -20035,7 +20035,7 @@ paths:
         Creates a credit note (API version of `admin/account-transaction-credit-note-create`, saved by
         `admin/account-transaction-credit-note-store`) with the existing `CreditNoteService::store()`.
 
-        - Voucher no is generated (General Setup `customer_adjust_prefix`); the note is saved **Approved**.
+        - Voucher no is generated (General Setup `credit_note_prefix`); the note is saved **Approved**.
         - **Customer:** a sales payment (`payment_type` `Credit Note`) is made with one row per voucher in
           `credit[]`; the amount is taken off a sale's / POS invoice's due (its paid amount goes up).
           **Supplier:** a purchases payment is made the same way; the amount is added to a purchase's due (its
@@ -20133,7 +20133,7 @@ paths:
                   company_id: 1
                   voucher_id: 115
                   form_id: 0
-                  voucher_no: CAID00000010
+                  voucher_no: CN00000010
                   branch_id: 1
                   customer_id: 9
                   supplier_id: null
@@ -20403,7 +20403,7 @@ paths:
                   details:
                     id: 10
                     voucher_id: 115
-                    voucher_no: CAID00000010
+                    voucher_no: CN00000010
                     date: "2026-12-15"
                     payment_type: Customer
                     voucher_type: Customer
@@ -20519,7 +20519,7 @@ paths:
                 data:
                   id: 10
                   voucher_id: 117
-                  voucher_no: CAID00000010
+                  voucher_no: CN00000010
                   date: "2026-12-15"
                   payment_type: Customer
                   voucher_type: Customer
@@ -25879,7 +25879,8 @@ paths:
                     purchases_download: "No"
                   sales:
                     customer_prefix: CUID
-                    customer_adjust_prefix: CAID
+                    debit_note_prefix: DN
+                    credit_note_prefix: CN
                     sales_quatation_prefix: SQID
                     sales_prefix: SAID
                     sales_payment_prefix: SAIP
@@ -26103,7 +26104,8 @@ paths:
                 value:
                   form_name: sales
                   customer_prefix: CUID
-                  customer_adjust_prefix: CAID
+                  debit_note_prefix: DN
+                  credit_note_prefix: CN
                   sales_quatation_prefix: SQID
                   sales_prefix: SAID
                   sales_payment_prefix: SAIP
@@ -26244,7 +26246,8 @@ paths:
                     purchases_download: "No"
                   sales:
                     customer_prefix: CUID
-                    customer_adjust_prefix: CAID
+                    debit_note_prefix: DN
+                    credit_note_prefix: CN
                     sales_quatation_prefix: SQID
                     sales_prefix: SAID
                     sales_payment_prefix: SAIP
@@ -58403,7 +58406,8 @@ components:
           type: object
           properties:
             customer_prefix: {type: [string, "null"], maxLength: 25, example: CUID}
-            customer_adjust_prefix: {type: [string, "null"], maxLength: 25, example: CAID}
+            debit_note_prefix: {type: [string, "null"], maxLength: 25, example: DN}
+            credit_note_prefix: {type: [string, "null"], maxLength: 25, example: CN}
             sales_quatation_prefix: {type: [string, "null"], maxLength: 25, example: SQID}
             sales_prefix: {type: [string, "null"], maxLength: 25, example: SAID}
             sales_payment_prefix: {type: [string, "null"], maxLength: 25, example: SAIP}
@@ -58649,7 +58653,8 @@ components:
           properties:
             form_name: {type: string, const: sales}
             customer_prefix: {type: [string, "null"], maxLength: 25, example: CUID}
-            customer_adjust_prefix: {type: [string, "null"], maxLength: 25, example: CAID}
+            debit_note_prefix: {type: [string, "null"], maxLength: 25, example: DN}
+            credit_note_prefix: {type: [string, "null"], maxLength: 25, example: CN}
             sales_quatation_prefix: {type: [string, "null"], maxLength: 25, example: SQID}
             sales_prefix: {type: [string, "null"], maxLength: 25, example: SAID}
             sales_payment_prefix: {type: [string, "null"], maxLength: 25, example: SAIP}
@@ -60469,7 +60474,7 @@ components:
           example: "2026-12-15"
         voucher_no:
           type: string
-          example: CAID00000003
+          example: DN00000003
         voucher_type:
           type: string
           enum: [Supplier, Customer]
@@ -60675,7 +60680,7 @@ components:
           example: 10
         voucher_no:
           type: string
-          example: CAID00000010
+          example: CN00000010
         date:
           type: string
           format: date
