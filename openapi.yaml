@@ -729,6 +729,9 @@ paths:
         saved in `PUT /general-setup` (`form_name = general`), or `null` when it is not set. It is not
         changed: send it as `per_page` to the list endpoints, which take at most `100`. The other values are
         the settings the transaction forms (sales, purchases, returns, challans, adjustments, vouchers) need.
+        Two account lists are added only with a permission (left out of `general_setup` otherwise):
+        `cheque_clearance_accounts` with `sales-transaction` > `pending-cheque` `view`, and
+        `contra_voucher_accounts` with `accounts-transaction` > `contra-voucher` `create` or `edit`.
       operationId: getCurrentUser
 
       security:
@@ -802,6 +805,16 @@ paths:
                           receive_voucher_approval: Auto Approval
                           accounts_receivable: 10
                           accounts_payable: 11
+                          cheque_clearance_accounts:
+                            - id: 4
+                              name: test
+                            - id: 44
+                              name: test
+                          contra_voucher_accounts:
+                            - id: 7
+                              name: test
+                            - id: 8
+                              name: test
                         status: Approved
                         email_verified_at: null
                 withoutRole:
@@ -55002,6 +55015,29 @@ components:
               type: [integer, "null"]
               description: Ledger ID a supplier line of a payment / receive voucher starts with; `null` when not set.
               example: 11
+            cheque_clearance_accounts:
+              type: array
+              description: |
+                Only with the `sales-transaction` > `pending-cheque` `view` permission (left out otherwise).
+                The general setup's cheque clearance accounts: the `account_id` choices of the "Cheque Clear"
+                popup, which `PUT /sales-pending-cheques/{id}/status` (`Approved`) accepts. `[]` when not set.
+              items:
+                type: object
+                properties:
+                  id: {type: integer, example: 4}
+                  name: {type: string, example: test}
+              example: [{id: 4, name: test}, {id: 44, name: test}]
+            contra_voucher_accounts:
+              type: array
+              description: |
+                Only with the `accounts-transaction` > `contra-voucher` `create` or `edit` permission (left out
+                otherwise). The general setup's contra voucher accounts. `[]` when not set.
+              items:
+                type: object
+                properties:
+                  id: {type: integer, example: 7}
+                  name: {type: string, example: test}
+              example: [{id: 7, name: test}, {id: 8, name: test}]
         status:
           type: string
           example: Approved
