@@ -50,6 +50,14 @@ info:
     When the server runs with `APP_DEBUG=true`, these framework errors also contain
     `exception`, `file`, `line` and `trace`. Production must run with `APP_DEBUG=false`.
 
+    **A damaged image upload** (cut off, broken, or not really an image although its name or type
+    says so) returns `422` on every upload endpoint that opens the image (product and company
+    images, sales quotation / purchase order / BOM / WIP / MRR / adjustment documents, loan and
+    return documents), with the error on the upload field, e.g.
+    `{ "code": 422, "success": false, "message": "Validation Failed. The image could not be read. …",
+    "errors": { "image": ["The image could not be read. The file may be damaged or not a real image;
+    choose another file."] } }`. Nothing is saved.
+
     ## Rate limits
     `POST /login`, `POST /forgot-password`, `POST /verify-reset-code` and `PATCH /reset-password`
     share the same limits,
@@ -57,12 +65,17 @@ info:
 
     | Counted by | What is counted | Limit |
     |---|---|---|
-    | IP | every request | 5 per minute |
+    | IP | every request | 30 per minute on `POST /login`, 5 per minute on the others |
     | email + IP | failed responses (`401` / `422`) | 5 per minute |
     | email | failed responses (`401` / `422`) | 20 per hour |
 
     The email limits apply only when the email belongs to a user (matched case-insensitively);
-    a successful (`2xx`) response clears them. Over the limit the API returns `429` in the
+    a successful (`2xx`) response clears them.
+
+    The IP is the user's own IP only when the request comes through a proxy the server trusts
+    (`TRUSTED_PROXIES` on the server, for example the Next.js server and nginx): then it is taken
+    from `X-Forwarded-For`. From anyone else `X-Forwarded-For` is ignored. Users behind one
+    internet connection (an office) share one IP, so they share the IP limit. Over the limit the API returns `429` in the
     normal envelope:
 
     ```json
@@ -618,7 +631,8 @@ paths:
                 password:
                   type: string
                   format: password
-                  minLength: 6
+                  minLength: 8
+                  description: At least 8 characters, with an upper and a lower case letter, a number and a symbol (QA P1-18; before, min 6).
                   example: NewPass@123
 
       responses:
@@ -1481,9 +1495,11 @@ paths:
           number format, Excel drops the leading `0` and the number is saved without it.
         - **No `code` column:** each customer's code is made by the backend when the row is saved
           (same as `POST /customers`), one after another (e.g. `CUID00001739`, `CUID00001740` ...).
+          While the import saves, other customer / supplier creates and imports (and voucher saves
+          that number the same way) wait until it is finished, so no code is given twice.
           A file with a `code` column (the old 17-column format) returns `422`.
         - Same rules as `POST /customers`: `name` required (2–100 characters), `customer_group` required,
-          `phone` max 20, `email` a valid email (max 55), `address` max 200, `credit_limit` a number ≥ 0;
+          `phone` max 20 and a Bangladeshi number (as in `POST /customers`), `email` a valid email (max 55), `address` max 200, `credit_limit` a number ≥ 0;
           the other columns are optional.
         - **Names, not ids:** `customer_group`, `branch`, `customer_media` and `sales_representative`
           are given by name, and the name must match **exactly** (spelling, upper / lower case and
@@ -1520,6 +1536,8 @@ paths:
         - **No `code` column:** each supplier's code is made by the backend when the row is saved
           (same as `POST /suppliers`, `SID` + year + month + the next supplier number); every row
           gets a new code.
+          While the import saves, other customer / supplier creates and imports (and voucher saves
+          that number the same way) wait until it is finished, so no code is given twice.
         - **No location or pay term columns:** `division_id`, `district_id`, `upazila_id`, `union_id`,
           `pay_term` and `pay_term_type` are saved empty.
         - Keep the `phone` cells formatted as **Text** so Excel keeps the leading `0` (e.g. `01700000000`).
@@ -1568,7 +1586,7 @@ paths:
         - `parent`: optional; the **exact** name (spelling, upper / lower case and spaces) of a category
           that already exists and is not soft-deleted (`Parent category 'test x' not found. Use the exact
           name.`). A category added earlier in the same file cannot be used as a parent.
-        - `priority`: optional, a whole number.
+        - `priority`: optional, a whole number from `0` to `2147483647` (same as `POST /product-categories`).
         - `status`: **required**, exactly one of `Approved`, `Inactive`, `Pending` (case-sensitive).
 
         ### menu `product-unit`
@@ -2666,11 +2684,17 @@ paths:
         - `recent_transactions`: up to 15 purchase lines and 15 sale lines, newest date first.
         - `inventory_alert`: current stock per product, lowest quantity first.
 
+        Only `Approved` sales and purchases count, as in the accounts (a `Pending` sale is posted
+        only when approved); collection and receivables / payables come from posted records.
+
         Amounts and quantities are returned as decimal strings (for example `"21754.0000"`).
         The first entry of each `business_summary` sales/purchases/collection array is the
         number `0`. Lists are not paginated.
 
-        Super admin users (`role_id = 1`) get `403`.
+        A super admin (`role_id = 1`) gets the same dashboard, of the one company the app runs.
+
+        Required permission (either one): `module:sales-transaction.menu:sales.permission:view` or
+        `module:purchases-manage.menu:purchases.permission:view`. Without both: `403`.
       operationId: getDashboard
 
       security:
@@ -2749,16 +2773,7 @@ paths:
           $ref: "#/components/responses/Unauthorized"
 
         "403":
-          description: The user is a super admin (`role_id = 1`). The dashboard is not available for this role yet.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 403
-                success: false
-                message: Development ongoing
-                errors: null
+          $ref: "#/components/responses/Forbidden"
 
   /roles:
     get:
@@ -2885,6 +2900,9 @@ paths:
         Creates a role (guard `web`) and gives it the listed permissions.
         `created_by` is the logged-in user.
 
+        Unless you are a `superadmin`, every permission sent must be one of your own; otherwise `422`
+        on `permissions`: "You cannot give permissions you do not have: <up to 5 names> and N more."
+
         Required permission: `module:system-configuration.menu:user-role.permission:create`
       operationId: createRole
 
@@ -2977,6 +2995,14 @@ paths:
         send the full list. If `status` is missing, the current status is kept.
         `updated_by` is the logged-in user.
 
+        **Access limits** (none for a `superadmin`), checked before validation, `403`:
+        - your own role cannot be changed: "You cannot change your own role.";
+        - a role with a permission you lack cannot be changed: "You cannot change a role that has
+          more access than yours."
+
+        Every permission sent must also be one of your own; otherwise `422` on `permissions`:
+        "You cannot give permissions you do not have: <up to 5 names> and N more."
+
         Required permission: `module:system-configuration.menu:user-role.permission:edit`
       operationId: updateRole
 
@@ -3056,6 +3082,11 @@ paths:
 
         The `superadmin` role cannot be changed (`404`); a `superadmin` user always keeps full access.
         The `admin` role cannot be changed (`403`).
+
+        **Access limits** (none for a `superadmin`), checked before validation, `403`:
+        - your own role cannot be changed: "You cannot change your own role.";
+        - a role with a permission you lack cannot be changed: "You cannot change a role that has
+          more access than yours."
 
         Required permission: `module:system-configuration.menu:user-role.permission:change-status`
       operationId: updateRoleStatus
@@ -3257,8 +3288,9 @@ paths:
         - `status` is `Approved` when not sent; `Approved` or `Inactive` can be sent.
         - `name` must be unique (not case-sensitive; spaces and `-` count as the same, so `Dhaka`,
           `dhaka` and `Dha ka` clash with `Dha-ka`). Names in other scripts (e.g. Bangla) must match exactly.
-        - `phone` and `email` must be unique across **all** branches (every company, including
-          soft-deleted branches).
+        - `phone` and `email` must be unique across all branches (every company) that are not
+          deleted: a deleted branch's phone and email can be used again (QA P2-11).
+          One number written another way (`01720814419`, `1720814419`, `+8801720814419`, `+881720814419`) counts as the same number (QA P2-12).
         - `is_default` is required (`Yes` or `NO`). `Yes` makes the new branch the only default
           branch: the old default branch of the company is set to `NO`.
         - An `Inactive` branch cannot be the default branch: `is_default=Yes` with
@@ -3336,7 +3368,8 @@ paths:
 
         - `status` is taken from the body when sent (`Approved` or `Inactive`); when not sent, the
           current status is kept (an `Inactive` branch stays `Inactive`).
-        - `name` must be unique, as on create (the branch's own name is not counted).
+        - `name`, `phone` and `email` must be unique, as on create (the branch's own values are
+          not counted, deleted branches neither, QA P2-11).
         - `company_id` is set to the logged-in user's company.
         - `is_default` is required (`Yes` or `NO`). `Yes` makes this branch the only default
           branch: the old default branch of the company is set to `NO`.
@@ -3344,6 +3377,8 @@ paths:
           `is_default=Yes` on the new one.
         - An `Inactive` branch cannot be the default branch: `is_default=Yes` returns `422` when
           `status` is `Inactive`, or when `status` is not sent and the branch is `Inactive`.
+        - An `Approved` branch whose stores have stock (quantity above 0) cannot be set
+          `Inactive` (`422` on `status`, QA P2-09). A branch already `Inactive` can still be saved.
         - If the name changes, the branch's permission is renamed too. The role assignments are kept,
           because the permission row keeps its id (see "Branch access permissions").
 
@@ -3436,7 +3471,8 @@ paths:
           `temporary_pending_checks`
         - Transfer: `transfer_details`, and `transpfers` (as `from_branch_id` or `to_branch_id`)
 
-        When the branch is deleted, its permission is removed too.
+        When the branch is deleted, its permission is removed too. Its phone and email can then
+        be used by another branch (QA P2-11).
 
         Required permission: `module:system-configuration.menu:branch.permission:delete`
       operationId: deleteBranch
@@ -3524,6 +3560,9 @@ paths:
         Sets the branch's status to `Approved` or `Inactive`. The default branch cannot be set to
         `Inactive` (`422`); make another branch the default first (`PUT /branches/{id}` with
         `is_default=Yes`).
+
+        A branch whose stores have stock (quantity above 0) cannot be set `Inactive` either
+        (`422`, QA P2-09): transfer or adjust the stock first.
 
         Required permission: `module:system-configuration.menu:branch.permission:change-status`
       operationId: updateBranchStatus
@@ -3613,6 +3652,15 @@ paths:
                     errors:
                       status:
                         - The default branch cannot be Inactive. Make another branch default first.
+                stockInactive:
+                  summary: Branch with stock set to Inactive
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The branch has stock in its stores and cannot be Inactive. Transfer or adjust the stock first. "
+                    errors:
+                      status:
+                        - The branch has stock in its stores and cannot be Inactive. Transfer or adjust the stock first.
 
   /stores:
     get:
@@ -3749,6 +3797,7 @@ paths:
         - `name` must be unique within the branch (not case-sensitive). Soft-deleted stores
           are not counted; the same name may be used in another branch.
         - `phone` and `email` must be unique across all stores; soft-deleted stores are not counted.
+          One number written another way (`01720814419`, `1720814419`, `+8801720814419`, `+881720814419`) counts as the same number (QA P2-12).
         - `email` may be at most 50 characters.
         - `is_default` must be `Yes` or `NO`. Missing or empty is saved as `NO`.
         - `is_default = Yes` makes this the only default store: the old default store is set to
@@ -3840,7 +3889,8 @@ paths:
         - **Default store rules (`422`):** the default store cannot be set to `NO` (or empty) —
           make another store default instead; the default store's status must stay `Approved`;
           only an `Approved` store can become the default store (the current status counts when
-          `status` is not sent).
+          `status` is not sent); an `Approved` store with stock (quantity above 0) cannot be set
+          `Inactive` (QA P2-09; a store already `Inactive` can still be saved).
         - **Branch change (`409`):** a store in use (stock or transactions, see `DELETE /stores/{id}`)
           cannot move to another branch, because its stock and transaction rows keep the old branch.
           Sending the same `branch_id` is allowed.
@@ -4081,6 +4131,9 @@ paths:
         Sets the store's status to `Approved` or `Inactive`. The default store cannot be set
         to `Inactive` (`422`); make another store default first.
 
+        A store with stock (quantity above 0) cannot be set `Inactive` either (`422`, QA P2-09):
+        transfer or adjust the stock first.
+
         Required permission: `module:system-configuration.menu:store.permission:change-status`
       operationId: updateStoreStatus
 
@@ -4173,6 +4226,15 @@ paths:
                     errors:
                       status:
                         - The default store cannot be Inactive. Make another store default first.
+                stockInactive:
+                  summary: Store with stock set to Inactive
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The store has stock and cannot be Inactive. Transfer or adjust the stock first. "
+                    errors:
+                      status:
+                        - The store has stock and cannot be Inactive. Transfer or adjust the stock first.
 
   /divisions:
     get:
@@ -6144,7 +6206,7 @@ paths:
 
         - `name` (required): 2–100 characters.
         - `phone` (required): a Bangladeshi number (same pattern as the web form), at most 20
-          characters, unique among employees that are not soft-deleted.
+          characters, unique among employees that are not soft-deleted. One number written another way (`01720814419`, `1720814419`, `+8801720814419`, `+881720814419`) counts as the same number (QA P2-12).
         - `email` (optional): a valid email, at most 55 characters, unique among employees that
           are not soft-deleted.
         - `designation` (optional): at most 100 characters. `address` (optional): at most 200
@@ -7941,10 +8003,15 @@ paths:
         - `customer_group_id` (customer group), `customer_media_id` (customer media) and `sr_id` (sales
           representative, an employee) must be of the logged-in user's company, not soft-deleted
           and **`Approved`**; an `Inactive` / `Pending` one returns `422`.
-        - `phone` is optional and **not** unique (same as the web form).
+        - `phone` is optional and **not** unique (same as the web form). When sent it must be a
+          Bangladeshi number, the same format as suppliers, employees, users, stores, branches and the
+          company (`01700000001`, `1700000001`, `+8801700000001`, land line `0222-123456`); otherwise
+          `422` "The phone format is invalid." Spaces are not accepted (`01712 345678` → `422`).
         - **`code` is made by the backend** (same as the web create form): the General Setup
           `customer_prefix` + the next customer number, padded to `voucher_length` digits
           (e.g. `CUID00001739`). Do not send it; a sent `code` is ignored.
+          Saves at the same moment (and an import running at that time) wait for each other, so
+          two customers never get the same code.
         - `branch_id` is required: an existing, not soft-deleted branch.
         - **Location is not used by the API:** `division_id`, `district_id`, `upazila_id` and
           `union_id` are saved empty, even when sent (no error).
@@ -8908,6 +8975,8 @@ paths:
           among suppliers that are not soft-deleted.
         - `code` is **generated** by the backend (`SID` + year + month + the next supplier number,
           5 digits, e.g. `SID261200075`); every supplier gets a new code. A sent `code` is ignored.
+          Saves at the same moment (and an import running at that time) wait for each other, so
+          two suppliers never get the same code.
         - The supplier and its status are saved together: if saving fails, nothing is saved.
         - The location must fit together: `district_id` must be of `division_id`, `upazila_id` of
           `district_id` and `union_id` of `upazila_id`; a lower level needs the level above it.
@@ -9362,6 +9431,8 @@ paths:
         - `status` is always saved as `Approved`, even if another value is sent.
         - `name` must be unique within the logged-in user's company (not case-sensitive).
           Soft-deleted units and other companies' units are not counted.
+        - Saves at the same moment wait for each other, so the same name is never saved twice: the
+          second one gets `422` "The name has already been taken."
 
         Required permission: `module:product-manage.menu:product-unit.permission:create`
       operationId: createUnit
@@ -9766,6 +9837,8 @@ paths:
 
         `status` is always saved as `Approved` and `company_id` is set to the logged-in user's
         company, even if other values are sent.
+        - Saves at the same moment wait for each other, so the same name is never saved twice: the
+          second one gets `422` "The name has already been taken."
 
         Required permission: `module:product-manage.menu:product-brand.permission:create`
       operationId: createBrand
@@ -10188,10 +10261,13 @@ paths:
           of any company. The web form does not check this.
         - `parent_id`, when sent, must be the ID of a category that is not soft-deleted. Leave
           it out or send `null` for a top-level category.
-        - `priority`, when sent, must be an integer.
+        - `priority`, when sent, must be a whole number from `0` to `2147483647` (the column's limit);
+          a negative or bigger number returns `422` (before, a bigger number was saved as `2147483647`).
 
         `status` is always saved as `Approved` and `company_id` is set to the logged-in user's
         company, even if other values are sent.
+        - Saves at the same moment wait for each other, so the same name is never saved twice: the
+          second one gets `422` "The name has already been taken."
 
         Required permission: `module:product-manage.menu:product-category.permission:create`
       operationId: createProductCategory
@@ -10650,6 +10726,8 @@ paths:
           The web form also requires it.
         - `name` must be unique within the logged-in user's company (not case-sensitive).
           Soft-deleted product types and other companies' product types are not counted.
+        - Saves at the same moment wait for each other, so the same name is never saved twice: the
+          second one gets `422` "The name has already been taken."
 
         Required permission: `module:product-manage.menu:product-type.permission:create`
       operationId: createProductType
@@ -14434,7 +14512,12 @@ paths:
         - `branch_id` is required: a branch that exists and is not deleted.
         - `parent_id` is set from the account type's root account (general setup values
           `assets`, `liability`, `owners_equity`, `income`, `expense`).
-        - `account_code` is generated from the last account group under that root account.
+        - `account_code` is `ACG00000` + the account type digit + the group's number (Assets:
+          `ACG0000011`, `ACG0000012` …; the 10th group is `ACG00000110`, so a type never runs into
+          the next type's codes). The number is the highest one of that type under the root
+          account (deleted groups counted) + 1, and a code already used by any account (deleted
+          ones too) is skipped, so two groups never share a code. Codes already saved are not
+          changed.
         - `is_posted` is always `0`, `status` is always `Approved` and `company_id` is set to the
           logged-in user's company. `is_posted` and `status` in the request are ignored.
 
@@ -14518,8 +14601,8 @@ paths:
           create): `1` Assets, `2` Liability, `3` Owner's Equity, `4` Income, `5` Expense root
           account.
         - `account_code` changes **only when the parent changes** (the account type is changed);
-          the new code is made the same way as create (next code after the last account group
-          under the new parent, e.g. `ACG0000023`). When only the name, branch or status changes,
+          the new code is made the same way as create (next free code of the new account type,
+          e.g. `ACG0000023`). When only the name, branch or status changes,
           the code stays the same.
         - `is_posted` is always set to `0` (a posted ledger account in the list becomes a group);
           `is_posted` in the request is ignored.
@@ -20818,6 +20901,9 @@ paths:
           ignored.
         - The product and its images are saved together; if anything fails nothing is saved and
           the API returns `500`.
+        - Saves at the same moment (and an import running at that time) wait for each other: the
+          same name is never saved twice (the second gets `422` "The name has already been taken.")
+          and every product gets its own code (no `500`).
 
         Required permission: `module:product-manage.menu:product.permission:create`
       operationId: createProduct
@@ -20928,6 +21014,14 @@ paths:
         (02:00 Asia/Dhaka) once it is older than 24 hours; sending its path after that returns `422`
         and the file must be uploaded again. The URL works only when the server has
         `php artisan storage:link`.
+
+        **Server upload limit:** PHP must accept the file before the API sees it. The project sets
+        `upload_max_filesize = 10M` and `post_max_size = 12M` in `public/.user.ini` (PHP-FPM, FastCGI,
+        LiteSpeed) and in `public/.htaccess` (Apache with mod_php). A server that ignores both (for
+        example `php artisan serve`, which uses the CLI `php.ini`) keeps PHP's default 2 MB; a bigger
+        file then returns `422` "The image failed to upload. It may be larger than the server allows
+        (2M)." with the server's real limit in brackets. A file over 5 MB returns `422` "The image must
+        not be greater than 5120 kilobytes."
 
         Required permission: `module:product-manage.menu:product.permission:create` **or**
         `module:product-manage.menu:product.permission:edit`
@@ -21083,6 +21177,12 @@ paths:
           may be kept.
         - **`code` cannot be changed:** the current code is always kept; a `code` sent in the
           request is ignored.
+        - **`product_unit_id` cannot be changed once the product is used** (stock, purchase, sale,
+          quotation, challan, transfer, adjustment, opening, BOM, WIP, LC … — the same list as
+          `DELETE /products/{id}`): a different unit returns `422` with `errors.product_unit_id`
+          "The unit cannot be changed because this product already has stock or transactions."
+          The unit is kept only on the product, so a change would change every old invoice and the
+          stock. Sending the current unit, or a new unit for an unused product, is fine.
         - `status` is changed only when sent (`Approved`, `Inactive` or `Pending`;
           cannot be empty); otherwise the current status is kept.
         - `images`:
@@ -21542,7 +21642,12 @@ paths:
         - **Ledger:** each customer has one `Opening Balance` sale payment (ledger entry). It follows
           the customer's **latest opening by date** (same date: the last saved). So an opening dated
           before the customer's other openings does not change the ledger.
+          The entry is saved in the **customer's own branch** (the company's default branch when the
+          customer has none), so the Customer Ledger filtered by that branch includes the opening.
         - Everything is saved in one DB transaction; on an error nothing is saved.
+        - **Saves at the same moment** run one after the other (company voucher lock), so each gets
+          its own `voucher_no` and ledger payment number. The same lock is used on update, delete
+          and import.
 
         Required permission: `module:opening.menu:customer-opening.permission:create`
       operationId: createCustomerOpening
@@ -21950,7 +22055,11 @@ paths:
         - **Ledger:** each supplier has one `Opening Balance` purchase payment (ledger entry). It
           follows the supplier's **latest opening by date** (same date: the last saved). So an
           opening dated before the supplier's other openings does not change the ledger.
+          The entry is saved in the **supplier's own branch** (the company's default branch when the
+          supplier has none), so a branch-filtered report shows it.
         - Everything is saved in one DB transaction; on an error nothing is saved.
+        - **Saves at the same moment** run one after the other (company voucher lock), so each gets
+          its own `voucher_no` and ledger payment number. The same lock is used on update and delete.
 
         Required permission: `module:opening.menu:supplier-opening.permission:create`
       operationId: createSupplierOpening
@@ -22346,6 +22455,9 @@ paths:
         - `documents` (optional): a `path` from `POST /inventory-openings/documents`; it is moved to
           `public/uploads/inventory-opening/{id}/` in the same transaction. When saving fails
           nothing is saved and the copied file is removed.
+        - **Saves at the same moment** run one after the other (company voucher lock): each gets its
+          own `voucher_no`, and the same new `batch_no` sent twice is made once (no `500`). The same
+          lock is used on update and import.
 
         Required permission: `module:opening.menu:inventory-opening.permission:create`
       operationId: createInventoryOpening
@@ -23275,6 +23387,7 @@ paths:
         are required; `tax_identification_number`, `website` and `address` are optional.
 
         - `email` and `phone` must not be used by another company; the company's own values may be kept.
+          One number written another way (`01720814419`, `1720814419`, `+8801720814419`, `+881720814419`) counts as the same number (QA P2-12).
         - `status` is taken from the body (`Approved`, `Inactive` or `Pending`).
         - `company_id` is set to the logged-in user's company (same as the web).
 
@@ -25325,6 +25438,9 @@ paths:
         Soft-deleted users are not listed. `role` is the user's Spatie role, or `null` when the
         user has none. The users are in `data.items` and the pagination info in `data.pagination`.
 
+        The query is validated (QA P1-16): a wrong type (e.g. `search[]=a`) or value (e.g. an
+        unknown `role`, `per_page=500`, `sort_dir=up`) is `422` with the field's message.
+
         Required permission: `module:system-configuration.menu:user.permission:view`
       operationId: listUsers
 
@@ -25346,13 +25462,13 @@ paths:
             enum: [Approved, Inactive, Pending]
         - name: role
           in: query
-          description: Only users with this Spatie role name.
+          description: Only users with this Spatie role name. An unknown name is `422`.
           schema:
             type: string
           example: admin
         - name: per_page
           in: query
-          description: Items per page (1–100). Any other value falls back to `10`.
+          description: Items per page (1–100). Any other value is `422`.
           schema:
             type: integer
             minimum: 1
@@ -25366,14 +25482,14 @@ paths:
             default: 1
         - name: sort_by
           in: query
-          description: Any other value falls back to `id`.
+          description: Any other value is `422`.
           schema:
             type: string
             enum: [id, name, email, phone, status, created_at]
             default: id
         - name: sort_dir
           in: query
-          description: Any value other than `asc` sorts descending.
+          description: Any other value is `422`.
           schema:
             type: string
             enum: [asc, desc]
@@ -25438,6 +25554,20 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+        "422":
+          description: Invalid query
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected role is invalid. "
+                errors:
+                  role:
+                    - The selected role is invalid.
+
     post:
       tags:
         - Users
@@ -25445,10 +25575,17 @@ paths:
       description: |
         Creates a user (API version of the web form `admin/usermanage-user-create`). The validation
         rules are written in the API (the same rules the old user form settings had: `name` 2–100
-        characters, `email` a unique email, `phone` a unique Bangladeshi number; issue #151), with
+        characters, `email` a unique email, `phone` a unique Bangladeshi number; issue #151;
+        `name` and `phone` must be text, so an array or a JSON number is `422`, QA P1-16), with
         these checks on top:
 
-        - `password` is required (min 6) and must match `password_confirmation`.
+        - One number written another way (`01720814419`, `1720814419`, `+8801720814419`, `+881720814419`) counts as the same number (QA P2-12).
+
+        - `password` is required and must match `password_confirmation`. At least 8 characters,
+          with an upper and a lower case letter, a number and a symbol (QA P1-18; before, min 6).
+          Login is not checked, so an older, shorter password still signs in.
+        - `phone`: `999` (the emergency number) is not a phone number any more (QA P1-18). The
+          same goes for every form with a phone (employees, suppliers, stores, branches, company).
         - `role_id` must be an `Active` Spatie role (`GET /roles`). The role is assigned to the user;
           the same id is also saved in the old `users.role_id` / role access, as the web form does.
         - `all_employees`: `true` gives access to all employees. `false`, `0` or not sent saves `0`,
@@ -25457,6 +25594,12 @@ paths:
         - every `sr_ids` value must be an employee under that supervisor
           (the same list as the web form's sales representatives).
         - `company_id` is the logged-in user's company; it is not read from the body.
+
+        **Access limits** (none for a `superadmin`):
+        - `role_id` cannot be the `superadmin` role, the `admin` role only by an `admin`, and any
+          other role only if every one of its permissions is one of your own. Otherwise `422` on
+          `role_id`: "You cannot give a role that has more access than your own." (the `superadmin`
+          role gives "The selected role id is invalid.").
         - `status` is optional: `Approved`, `Inactive` or `Pending`. Not sent saves `Approved`; an
           empty or other value gives `422`. Only an `Approved` user can log in.
 
@@ -25482,8 +25625,8 @@ paths:
                   name: Test User
                   email: test.user@example.com
                   phone: "01700000001"
-                  password: secret12
-                  password_confirmation: secret12
+                  password: Secret@12
+                  password_confirmation: Secret@12
                   role_id: 2
                   all_employees: true
               supervisor:
@@ -25492,8 +25635,8 @@ paths:
                   name: Test User
                   email: test.user@example.com
                   phone: "01700000001"
-                  password: secret12
-                  password_confirmation: secret12
+                  password: Secret@12
+                  password_confirmation: Secret@12
                   role_id: 2
                   all_employees: false
                   sv_id: 4
@@ -25541,6 +25684,84 @@ paths:
         "422":
           $ref: "#/components/responses/UserValidationError"
 
+  /users/options:
+    get:
+      tags:
+        - Users
+      summary: User form options
+      operationId: userOptions
+      description: |
+        The pickers of the user form (create and edit), with the user form's own permission, so a
+        user manager without the roles or employees `view` permission can still open the form.
+
+        - `roles`: `Active` roles the logged-in user may give (see "Access limits" on `POST /users`):
+          the `superadmin` role only for a superadmin, the `admin` role only for an admin, any other
+          role only if all its permissions are the user's own. Sorted by name.
+        - `supervisors`: employees whose `parent_id` is their own id.
+        - `sales_reps`: per supervisor id (object key), the employees under them (`parent_id` = that
+          id); the supervisor is in their own list. `{}` when there are none.
+
+        Employees: not deleted, of the logged-in user's company, sorted by name. A missing name is
+        sent as `Employee #<id>`.
+
+        Required permission: `module:system-configuration.menu:user.permission:create` or
+        `module:system-configuration.menu:user.permission:edit`
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Options
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          roles:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id: { type: integer }
+                                name: { type: string }
+                          supervisors:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id: { type: integer }
+                                name: { type: string }
+                          sales_reps:
+                            type: object
+                            additionalProperties:
+                              type: array
+                              items:
+                                type: object
+                                properties:
+                                  id: { type: integer }
+                                  name: { type: string }
+              example:
+                code: 200
+                success: true
+                message: Options
+                data:
+                  roles:
+                    - { id: 6, name: Sales }
+                  supervisors:
+                    - { id: 3, name: Karim }
+                  sales_reps:
+                    "3":
+                      - { id: 3, name: Karim }
+                      - { id: 7, name: Rahim }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /users/{id}:
     put:
       tags:
@@ -25557,6 +25778,15 @@ paths:
           their own status to anything other than `Approved`. A user set to another status is
           logged out on their next request (`AccountInactive`).
         - The Spatie role is replaced with `role_id`.
+
+        **Access limits** (none for a `superadmin`):
+        - `role_id` cannot be the `superadmin` role, the `admin` role only by an `admin`, and any
+          other role only if every one of its permissions is one of your own. Otherwise `422` on
+          `role_id`: "You cannot give a role that has more access than your own." (the `superadmin`
+          role gives "The selected role id is invalid.").
+        - The user to change must have no permission you lack; a `superadmin` user never, an `admin`
+          user only by an `admin`. Otherwise `403`: "You cannot change a user who has more access
+          than you." (checked before validation). Editing yourself is allowed.
 
         Required permission: `module:system-configuration.menu:user.permission:edit`
       operationId: updateUser
@@ -25638,8 +25868,18 @@ paths:
         stays in the database). A deleted user is no longer listed, returns `404` on every other
         endpoint, and is logged out on their next request.
 
+        There is no "in use" check: a user who made or approved vouchers can be deleted too. Their
+        name still shows on those vouchers (`created_by` / `approved_by` and the like, QA P1-19).
+
         The deleted user's email and phone are still counted as used, so a new user cannot be
         created with them (`422`, "has already been taken").
+
+        The user must have no permission you lack; a `superadmin` user only by a `superadmin`, an
+        `admin` user only by an `admin` or `superadmin`. Otherwise `403`: "You cannot change a user
+        who has more access than you."
+
+        Nobody can delete their own account, a `superadmin` neither (QA P1-13): `422` with
+        `errors.record` "You cannot delete your own account." Show it as a toast.
 
         Required permission: `module:system-configuration.menu:user.permission:delete`
       operationId: deleteUser
@@ -25686,6 +25926,20 @@ paths:
         "419":
           $ref: "#/components/responses/CsrfMismatch"
 
+        "422":
+          description: Your own account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. You cannot delete your own account. "
+                errors:
+                  record:
+                    - You cannot delete your own account.
+
   /users/{id}/status:
     patch:
       tags:
@@ -25695,6 +25949,10 @@ paths:
         Sets the user's status to `Approved` or `Inactive`. A user cannot set themselves
         `Inactive`. An `Inactive` user cannot log in, and if already logged in is logged out on
         their next request (`AccountInactive`).
+
+        The user must have no permission you lack; a `superadmin` user only by a `superadmin`, an
+        `admin` user only by an `admin` or `superadmin`. Otherwise `403`: "You cannot change a user
+        who has more access than you."
 
         Required permission: `module:system-configuration.menu:user.permission:change-status`
       operationId: updateUserStatus
@@ -28045,7 +28303,9 @@ paths:
         `admin/inventory-transaction-purchases-create`, saved by
         `admin/inventory-transaction-purchases-store`). Works like the web form:
 
-        - Required: `purchase_date`, `supplier_id`, `payment_type`. `purchase_date` must be `Y-m-d` and
+        - Required: `purchase_date`, `supplier_id`, `payment_type`. `supplier_id` must be an **`Approved`**
+          supplier (not deleted); an `Inactive` / `Pending` one returns `422` ("The selected supplier is not
+          an approved supplier."). `purchase_date` must be `Y-m-d` and
           on or after the general setup `opening_date` (not checked when it is not set), otherwise `422`
           ("The purchase date must be on or after the opening date (…)."). `voucher_no` is **not** taken
           from the body: the voucher no is generated (general setup `purchases_prefix`).
@@ -28488,6 +28748,8 @@ paths:
         - **Only a `Pending` purchase with no supplier payment can be updated.** Any other purchase gets
           `409`; this endpoint never removes a payment.
         - **`payment_type` cannot be changed**: a value different from the purchase's current one gets `409`.
+        - **`supplier_id`:** an `Approved` supplier as in create, or the purchase's own supplier even if it
+          was made `Inactive` after the purchase was saved.
         - **Available balance (`Cash` and `Bank`):** checked as in create — `paid_amount` over the cash in
           hand / `bank_id` ledger's available balance gets `422` (`errors.paid_amount`). If the purchase
           already has a payment from that account in the ledger, that amount counts as available, since
@@ -33641,6 +33903,8 @@ paths:
           bank must belong to the user's company and not be deleted. `branch_id` is **required** and
           must be one of the user's branch access branches; `store_id` is **required** and must belong
           to that branch. `sales_date` must be on or after the general setup `opening_date`.
+          `customer_id` must be an **`Approved`** customer; an `Inactive` / `Pending` one returns `422`
+          ("The selected customer is not an approved customer.").
         - **Payment:** `payment_type` is an `Approved` payment type name.
           - `Credit`: `paid_amount` not needed.
           - Any other type: `paid_amount` > 0 and not more than `grand_total`.
@@ -34003,7 +34267,8 @@ paths:
         - The body is checked exactly as in `POST /sales` (validation, payment, amounts, required
           `batch_no[]`, and the stock **in the sale's branch and store**; see `SalesInput`), except that
           **`sales_quatation_id` is not accepted** (`422`): the web edit form has no quotation, and the
-          sale keeps its quotations. A `Pending` sale has taken no stock yet, so the whole quantity is
+          sale keeps its quotations. `customer_id` may also be the sale's own customer even if it was
+          made `Inactive` after the sale was saved. A `Pending` sale has taken no stock yet, so the whole quantity is
           checked.
 
         **What the save does:**
@@ -56220,7 +56485,9 @@ components:
 
     ProductCategoryPriority:
       type: [integer, "null"]
-      description: Display order of the category.
+      description: Display order of the category. A whole number from `0` to `2147483647`; anything else returns `422`.
+      minimum: 0
+      maximum: 2147483647
       example: 5
 
     ProductType:
@@ -58244,13 +58511,13 @@ components:
           example: "01700000001"
         password:
           type: string
-          minLength: 6
-          example: secret12
+          minLength: 8
+          description: At least 8 characters, with an upper and a lower case letter, a number and a symbol (QA P1-18; before, min 6).
+          example: Secret@12
         password_confirmation:
           type: string
-          minLength: 6
           description: Must be the same as `password`.
-          example: secret12
+          example: Secret@12
         role_id:
           type: integer
           description: An `Active` Spatie role ID (`GET /roles`).
@@ -58307,13 +58574,13 @@ components:
           example: "01700000001"
         password:
           type: [string, "null"]
-          minLength: 6
-          description: Optional. Empty or not sent keeps the current password.
-          example: newpass1
+          minLength: 8
+          description: Optional. Empty or not sent keeps the current password. A new one needs at least 8 characters, with an upper and a lower case letter, a number and a symbol (QA P1-18; before, min 6).
+          example: Newpass@1
         password_confirmation:
           type: [string, "null"]
           description: Required with `password`; must be the same.
-          example: newpass1
+          example: Newpass@1
         role_id:
           type: integer
           description: An `Active` Spatie role ID (`GET /roles`); replaces the user's role.
