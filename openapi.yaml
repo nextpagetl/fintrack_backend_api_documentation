@@ -743,6 +743,9 @@ paths:
         saved in `PUT /general-setup` (`form_name = general`), or `null` when it is not set. It is not
         changed: send it as `per_page` to the list endpoints, which take at most `100`. The other values are
         the settings the transaction forms (sales, purchases, returns, challans, adjustments, vouchers) need.
+        Two account lists are added only with a permission (left out of `general_setup` otherwise):
+        `cheque_clearance_accounts` with `sales-transaction` > `pending-cheque` `view`, and
+        `contra_voucher_accounts` with `accounts-transaction` > `contra-voucher` `create` or `edit`.
       operationId: getCurrentUser
 
       security:
@@ -816,6 +819,16 @@ paths:
                           receive_voucher_approval: Auto Approval
                           accounts_receivable: 10
                           accounts_payable: 11
+                          cheque_clearance_accounts:
+                            - id: 4
+                              name: test
+                            - id: 44
+                              name: test
+                          contra_voucher_accounts:
+                            - id: 7
+                              name: test
+                            - id: 8
+                              name: test
                         status: Approved
                         email_verified_at: null
                 withoutRole:
@@ -14948,6 +14961,200 @@ paths:
                   bank_id:
                     - The bank id field is required when type is bank.
 
+  /supplier-balance:
+    get:
+      tags:
+        - Chart of Accounts
+      summary: Supplier balance
+      description: |
+        Balance of one supplier, for the web forms' supplier dropdown. API version of the web route
+        `admin/account-setup-chartOfAccount-supplier-balance`, with the same code:
+        `Journal::supplierBalance($id) ?? 0` (debit − credit of the supplier's `purchases_payments` rows).
+
+        - Positive — due to the supplier.
+        - Negative — advance paid to the supplier.
+        - Zero — nothing due: `"0"` with no transactions, `"0.000000"` when they cancel out.
+
+        Purchases payments not approved (posted) yet are **left out**, as on the web.
+
+        `balance` is a **string**; use `parseFloat()` before calculating.
+
+        No permission is needed (logged-in users only), as `GET /account-balance`.
+      operationId: getSupplierBalance
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: supplier_id
+          in: query
+          required: true
+          description: Id of an existing (not deleted) supplier.
+          schema:
+            type: integer
+          example: 1
+
+      responses:
+        "200":
+          description: Balance
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          supplier_id:
+                            type: integer
+                          balance:
+                            type: string
+                            description: Positive = due to the supplier, negative = advance paid.
+              examples:
+                due:
+                  summary: due to the supplier
+                  value:
+                    code: 200
+                    success: true
+                    message: Detail data
+                    data:
+                      supplier_id: 1
+                      balance: "7000.000000"
+                advance:
+                  summary: advance paid
+                  value:
+                    code: 200
+                    success: true
+                    message: Detail data
+                    data:
+                      supplier_id: 2
+                      balance: "-2500.000000"
+                noTransactions:
+                  summary: No transactions
+                  value:
+                    code: 200
+                    success: true
+                    message: Detail data
+                    data:
+                      supplier_id: 3
+                      balance: "0"
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "422":
+          description: "`supplier_id` missing, not an integer, or not an existing supplier."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected supplier id is invalid. "
+                errors:
+                  supplier_id:
+                    - The selected supplier id is invalid.
+
+  /customer-balance:
+    get:
+      tags:
+        - Chart of Accounts
+      summary: Customer balance
+      description: |
+        Balance of one customer, for the web forms' customer dropdown. API version of the web route
+        `admin/account-setup-chartOfAccount-customer-balance`, with the same code:
+        `Journal::customerBalance($id) ?? 0` (debit − credit of the customer's `sale_payments` rows).
+
+        - Positive — due from the customer.
+        - Negative — advance received from the customer.
+        - Zero — nothing due: `"0"` with no transactions, `"0.000000"` when they cancel out.
+
+        Sales payments not approved (posted) yet are **left out**, as on the web.
+
+        `balance` is a **string**; use `parseFloat()` before calculating.
+
+        No permission is needed (logged-in users only), as `GET /account-balance`.
+      operationId: getCustomerBalance
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: customer_id
+          in: query
+          required: true
+          description: Id of an existing (not deleted) customer.
+          schema:
+            type: integer
+          example: 1
+
+      responses:
+        "200":
+          description: Balance
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          customer_id:
+                            type: integer
+                          balance:
+                            type: string
+                            description: Positive = due from the customer, negative = advance received.
+              examples:
+                due:
+                  summary: due from the customer
+                  value:
+                    code: 200
+                    success: true
+                    message: Detail data
+                    data:
+                      customer_id: 1
+                      balance: "7000.000000"
+                advance:
+                  summary: advance received
+                  value:
+                    code: 200
+                    success: true
+                    message: Detail data
+                    data:
+                      customer_id: 2
+                      balance: "-2500.000000"
+                noTransactions:
+                  summary: No transactions
+                  value:
+                    code: 200
+                    success: true
+                    message: Detail data
+                    data:
+                      customer_id: 3
+                      balance: "0"
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "422":
+          description: "`customer_id` missing, not an integer, or not an existing customer."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected customer id is invalid. "
+                errors:
+                  customer_id:
+                    - The selected customer id is invalid.
+
   /chart-of-accounts:
     get:
       tags:
@@ -25850,8 +26057,8 @@ paths:
         needed; every user gets the same setup.
 
         - The values are grouped by tab; each key is a `form_name` of `PUT /general-setup`.
-        - `coa_configuration` accounts are `{id, name}` (`null` when not set); `cheque_clearance_accounts` is a
-          list of them. The update takes only the IDs.
+        - `coa_configuration` accounts are `{id, name}` (`null` when not set); `cheque_clearance_accounts` and
+          `contra_voucher_accounts` are lists of them (`[]` when not set). The update takes only the IDs.
         - `general.currency` is the saved currency, or `null` when it does not exist.
         - `options`: `separator` is for `thousand_separate`, `decimal_separator` for `decimal_separate`,
           `approval` for every approval field and `yes_no`
@@ -25995,6 +26202,9 @@ paths:
                     cheque_clearance_accounts:
                       - {id: 7, name: test}
                       - {id: 8, name: test}
+                    contra_voucher_accounts:
+                      - {id: 7, name: test}
+                      - {id: 8, name: test}
                   updated_at: "2026-12-14T07:39:18.000000Z"
                   options:
                     timezone: [Asia/Dhaka]
@@ -26039,8 +26249,8 @@ paths:
           `purchases_mrr`, and `mrr_approval` when it is `Yes`; `sales`: `delivery_challan`, and
           `challan_approval` when it is `Yes`.
         - **Other fields are optional:** a field not sent, or sent as `null`, keeps its current value.
-        - **Clearing:** only `opening_date` (`null`), `decimal_separate` (`null`), `thousand_separate` (`null`)
-          and `cheque_clearance_accounts` (`null` or `[]`) can be cleared; leave them out to keep them.
+        - **Clearing:** only `opening_date` (`null`), `decimal_separate` (`null`), `thousand_separate` (`null`),
+          `cheque_clearance_accounts` and `contra_voucher_accounts` (`null` or `[]`) can be cleared; leave them out to keep them.
         - Dropdown values must be one of the `options` of `GET /general-setup`, or the value already saved.
         - **Separators** (`form_name = general`):
 
@@ -26086,6 +26296,7 @@ paths:
         | `income` | account group | Income |
         | `expense` | account group | Expense |
         | `cheque_clearance_accounts` | array of posting accounts | Assets |
+        | `contra_voucher_accounts` | array of posting accounts | any |
 
         Required permission: `module:system-configuration.menu:general-setup.permission:edit`
       operationId: updateGeneralSetup
@@ -26222,6 +26433,7 @@ paths:
                   income: 31
                   expense: 39
                   cheque_clearance_accounts: [4, 7, 8]
+                  contra_voucher_accounts: [7, 8]
               manufacturing:
                 summary: "form_name = manufacturing"
                 value:
@@ -26353,6 +26565,9 @@ paths:
                     income: {id: 31, name: test}
                     expense: {id: 39, name: test}
                     cheque_clearance_accounts:
+                      - {id: 7, name: test}
+                      - {id: 8, name: test}
+                    contra_voucher_accounts:
                       - {id: 7, name: test}
                       - {id: 8, name: test}
                   updated_at: "2026-12-14T07:39:18.000000Z"
@@ -55065,6 +55280,29 @@ components:
               type: [integer, "null"]
               description: Ledger ID a supplier line of a payment / receive voucher starts with; `null` when not set.
               example: 11
+            cheque_clearance_accounts:
+              type: array
+              description: |
+                Only with the `sales-transaction` > `pending-cheque` `view` permission (left out otherwise).
+                The general setup's cheque clearance accounts: the `account_id` choices of the "Cheque Clear"
+                popup, which `PUT /sales-pending-cheques/{id}/status` (`Approved`) accepts. `[]` when not set.
+              items:
+                type: object
+                properties:
+                  id: {type: integer, example: 4}
+                  name: {type: string, example: test}
+              example: [{id: 4, name: test}, {id: 44, name: test}]
+            contra_voucher_accounts:
+              type: array
+              description: |
+                Only with the `accounts-transaction` > `contra-voucher` `create` or `edit` permission (left out
+                otherwise). The general setup's contra voucher accounts. `[]` when not set.
+              items:
+                type: object
+                properties:
+                  id: {type: integer, example: 7}
+                  name: {type: string, example: test}
+              example: [{id: 7, name: test}, {id: 8, name: test}]
         status:
           type: string
           example: Approved
@@ -58527,6 +58765,10 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/GeneralSetupAccount"
+            contra_voucher_accounts:
+              type: array
+              items:
+                $ref: "#/components/schemas/GeneralSetupAccount"
         manufacturing:
           type: object
           properties:
@@ -58753,6 +58995,7 @@ components:
             expense: {type: [integer, "null"], description: "Account group - Expense.", example: 39}
             purchases_return_deduction_account: {type: [integer, "null"], description: "Posting account - debited with the deduction a supplier keeps on a purchase return (starts as `expense`).", example: 39}
             cheque_clearance_accounts: {type: [array, "null"], description: "Posting accounts - Assets, no duplicates. `null` or `[]` clears the list.", items: {type: integer}, example: [4, 7, 8]}
+            contra_voucher_accounts: {type: [array, "null"], description: "Posting accounts for contra vouchers - any account type, no duplicates. `null` or `[]` clears the list.", items: {type: integer}, example: [7, 8]}
         - title: manufacturing
           type: object
           required: [form_name]
