@@ -1056,6 +1056,7 @@ paths:
         | `sales-transaction` | `sales` | `GET /sales` | `id` (Serial), `sales_status` (Sales Status), `challan_status` (Challan Status), `sales_date` (Sales Date), `voucher_no` (Voucher No.), `customer` (Customer), `branch` (Branch), `store` (Store), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `subtotal` (Subtotal), `total_qty` (Total Quantity), `grand_total` (Total), `note` (Note) |
         | `sales-transaction` | `delivery-challan` | `GET /delivery-challans` | `id` (Serial), `receive_status` (Status), `challan_date` (Challan Date), `voucher_no` (Voucher No.), `customer` (Customer), `branch` (Branch), `store` (Store), `delivery_location` (Delivery Location), `total_qty` (Challan Qty), `note` (Note) |
         | `sales-transaction` | `pending-cheque` | `GET /sales-pending-cheques` | `id` (Serial), `status` (Payment Status), `receive_date` (Receive Date), `cheque_date` (Cheque Date), `voucher_no` (Voucher No.), `customer` (Customer), `bank` (Bank), `cheque_number` (Cheque Number), `payment` (Payment), `note` (Note) |
+        | `sales-transaction` | `approved-cheque` | `GET /sales-approved-cheques` | `id` (Serial), `status` (Payment Status), `payment_date` (Payment Date), `voucher_no` (Voucher No.), `customer` (Customer), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `clearing_account` (Clearing Account), `clearing_date` (Clearing Date), `branch` (Branch), `total_payment` (Total Payment) |
         | `sales-transaction` | `receive-sales-payment` | `GET /sales-payments` | `id` (Serial), `status` (Payment Status), `date` (Payment Date), `voucher_no` (Voucher No.), `customer` (Customer), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `branch` (Branch), `credit` (Total Payment) |
         | `manufacturing` | `bom` | `GET /boms` | `id` (Serial), `date` (Date), `voucher_no` (Voucher No.), `name` (Bom Name), `cost_center` (Cost Center), `row_materials_used` (Raw Materials Used), `for_finish_goods` (Estimated output), `process_time` (Production Processing Time), `process_loss` (Process Loss (%)), `production_loss` (Production Loss), `note` (Note) |
         | `manufacturing` | `wip` | `GET /wips` | `id` (Serial), `status` (Status), `date` (Date), `voucher_no` (Voucher No.), `name` (WIP Name), `cost_center` (Cost Center), `branch` (Branch), `store` (Store), `row_materials_used` (Raw Materials Used), `for_finish_goods` (Estimated output), `process_time` (Production Processing Time), `process_loss` (Process Loss (%)), `production_loss` (Production Loss), `finished_goods_adjustment` (Finished Goods Adjustment), `grand_total` (Final Finished Goods), `note` (Note) |
@@ -1273,6 +1274,13 @@ paths:
         `to_date` can be sent too. `customer` and `bank` are exported as the names; `voucher_no` is
         the sale payment's voucher no; `payment` is formatted like the list. The `id` column's heading
         is `Serial` (not `SL`).
+
+        **Menu `approved-cheque`:** one row per approved cheque, the same rows as the list (the user's
+        company, status `Approved`, payment above 0, received on or after the opening date, the sale
+        payment in the user's branch access branches). The list's filters `customer_id`, `bank_id`,
+        `branch_id`, `from_date` and `to_date` can be sent too. `customer`, `bank`,
+        `clearing_account` and `branch` are exported as the names; `total_payment` is formatted like
+        the list. The `id` column's heading is `Serial` (not `SL`).
 
         Required permission: `module:<module>.menu:<menu>.permission:view`
         (e.g. `module:customer-manage.menu:customer-group.permission:view`).
@@ -35577,6 +35585,166 @@ paths:
         "422":
           $ref: "#/components/responses/SalesPendingChequeListValidationError"
 
+  /sales-approved-cheques:
+    get:
+      tags:
+        - Sales Pending Cheques
+      summary: List sales approved cheques
+      description: |
+        Paginated list of cleared customer cheques (API version of the web "Approved Cheque List"
+        `admin/sales-transaction-other-cheque-list`).
+
+        - Only the logged-in user's company, status `Approved`, payment above 0, received on or after
+          the **opening date** (general setup `opening_date`).
+        - **Branch limit:** only cheques whose sale payment is in a branch the user's roles have a
+          branch access permission for (`module:branch-access.menu:{branch}.permission:view`).
+          Superadmin sees every branch; a user with no branch permission gets an empty list.
+        - `serial` is the row number and continues over the pages. Use `id` (not `serial`) to open a
+          cheque with `GET /sales-pending-cheques/{id}`.
+        - `payment_date` is the cheque's receive date, `clearing_date` its deposit date and
+          `clearing_account` the account it was cleared to.
+        - `voucher_no`, `payment_type` and `branch` are the **sale payment's**.
+        - `total_payment` is formatted like the web list (general setup `price_decimal_point` and
+          `thousand_separate`).
+        - `can_show`: the user has the `pending-cheque` `view` permission, which
+          `GET /sales-pending-cheques/{id}` needs.
+
+        Export: `GET /export?module=sales-transaction&menu=approved-cheque` (see `/export`).
+
+        Required permission: `module:sales-transaction.menu:approved-cheque.permission:view`
+      operationId: listSalesApprovedCheques
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: search
+          in: query
+          description: Partial match on receive / cheque / deposit date, cheque number, payment, bank name, customer name, sale payment voucher no, payment type, branch name or clearing account name.
+          schema:
+            type: string
+          example: test
+        - name: customer_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: bank_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: branch_id
+          in: query
+          description: The sale payment's branch.
+          schema:
+            type: integer
+          example: 1
+        - name: from_date
+          in: query
+          description: "`receive_date` (`payment_date`) on or after this date (`Y-m-d`)."
+          schema:
+            type: string
+            format: date
+          example: "2026-12-01"
+        - name: to_date
+          in: query
+          description: "`receive_date` (`payment_date`) on or before this date (`Y-m-d`)."
+          schema:
+            type: string
+            format: date
+          example: "2026-12-31"
+        - name: sort_by
+          in: query
+          description: Any other value falls back to `receive_date`.
+          schema:
+            type: string
+            enum: [id, receive_date, cheque_date, deposit_date, cheque_number, payment]
+            default: receive_date
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: per_page
+          in: query
+          description: Rows per page (1–100). Any other value falls back to `10`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+
+      responses:
+        "200":
+          description: Sales approved cheques
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/SalesApprovedChequeRow"
+                          pagination:
+                            $ref: "#/components/schemas/PaginationMeta"
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - id: 45
+                      serial: 1
+                      status: Approved
+                      payment_date: "2026-12-07"
+                      voucher_no: SPID00000045
+                      customer:
+                        id: 1
+                        name: test
+                      payment_type: Cheque
+                      bank:
+                        id: 1
+                        name: test
+                      cheque_number: "123456"
+                      cheque_date: "2026-12-10"
+                      clearing_account:
+                        id: 4
+                        name: test
+                      clearing_date: "2026-12-10"
+                      branch:
+                        id: 1
+                        name: test
+                      total_payment: "5,000.0000"
+                      can_show: true
+                  pagination:
+                    current_page: 1
+                    per_page: 10
+                    total: 1
+                    last_page: 1
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "422":
+          $ref: "#/components/responses/SalesPendingChequeListValidationError"
+
   /sales-pending-cheques/{id}:
     get:
       tags:
@@ -62764,6 +62932,73 @@ components:
         can_show:
           type: boolean
         can_approve:
+          type: boolean
+
+    SalesApprovedChequeRow:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 45
+        serial:
+          type: integer
+          description: Row number, continues over the pages.
+          example: 1
+        status:
+          type: string
+          enum: [Approved]
+        payment_date:
+          type: [string, "null"]
+          format: date
+          description: The cheque's receive date.
+        voucher_no:
+          type: string
+          description: The sale payment's voucher no (empty string when there is none).
+        customer:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        payment_type:
+          type: string
+          description: The sale payment's payment type (empty string when there is none).
+        bank:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        cheque_number:
+          type: [string, "null"]
+        cheque_date:
+          type: [string, "null"]
+          format: date
+        clearing_account:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        clearing_date:
+          type: [string, "null"]
+          format: date
+          description: The cheque's deposit date.
+        branch:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        total_payment:
+          type: string
+          description: Cheque amount, formatted like the web list.
+          example: "5,000.0000"
+        can_show:
           type: boolean
 
     SalesPendingCheque:
