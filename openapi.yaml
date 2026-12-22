@@ -1064,6 +1064,7 @@ paths:
         | `sales-transaction` | `sales` | `GET /sales` | `id` (Serial), `sales_status` (Sales Status), `challan_status` (Challan Status), `sales_date` (Sales Date), `voucher_no` (Voucher No.), `customer` (Customer), `branch` (Branch), `store` (Store), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `subtotal` (Subtotal), `total_qty` (Total Quantity), `grand_total` (Total), `note` (Note) |
         | `sales-transaction` | `delivery-challan` | `GET /delivery-challans` | `id` (Serial), `receive_status` (Status), `challan_date` (Challan Date), `voucher_no` (Voucher No.), `customer` (Customer), `branch` (Branch), `store` (Store), `delivery_location` (Delivery Location), `total_qty` (Challan Qty), `note` (Note) |
         | `sales-transaction` | `pending-cheque` | `GET /sales-pending-cheques` | `id` (Serial), `status` (Payment Status), `receive_date` (Receive Date), `cheque_date` (Cheque Date), `voucher_no` (Voucher No.), `customer` (Customer), `bank` (Bank), `cheque_number` (Cheque Number), `payment` (Payment), `note` (Note) |
+        | `sales-transaction` | `approved-cheque` | `GET /sales-approved-cheques` | `id` (Serial), `status` (Payment Status), `payment_date` (Payment Date), `voucher_no` (Voucher No.), `customer` (Customer), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `clearing_account` (Clearing Account), `clearing_date` (Clearing Date), `branch` (Branch), `total_payment` (Total Payment) |
         | `sales-transaction` | `receive-sales-payment` | `GET /sales-payments` | `id` (Serial), `status` (Payment Status), `date` (Payment Date), `voucher_no` (Voucher No.), `customer` (Customer), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `branch` (Branch), `credit` (Total Payment) |
         | `manufacturing` | `bom` | `GET /boms` | `id` (Serial), `date` (Date), `voucher_no` (Voucher No.), `name` (Bom Name), `cost_center` (Cost Center), `row_materials_used` (Raw Materials Used), `for_finish_goods` (Estimated output), `process_time` (Production Processing Time), `process_loss` (Process Loss (%)), `production_loss` (Production Loss), `note` (Note) |
         | `manufacturing` | `wip` | `GET /wips` | `id` (Serial), `status` (Status), `date` (Date), `voucher_no` (Voucher No.), `name` (WIP Name), `cost_center` (Cost Center), `branch` (Branch), `store` (Store), `row_materials_used` (Raw Materials Used), `for_finish_goods` (Estimated output), `process_time` (Production Processing Time), `process_loss` (Process Loss (%)), `production_loss` (Production Loss), `finished_goods_adjustment` (Finished Goods Adjustment), `grand_total` (Final Finished Goods), `note` (Note) |
@@ -1281,6 +1282,13 @@ paths:
         `to_date` can be sent too. `customer` and `bank` are exported as the names; `voucher_no` is
         the sale payment's voucher no; `payment` is formatted like the list. The `id` column's heading
         is `Serial` (not `SL`).
+
+        **Menu `approved-cheque`:** one row per approved cheque, the same rows as the list (the user's
+        company, status `Approved`, payment above 0, received on or after the opening date, the sale
+        payment in the user's branch access branches). The list's filters `customer_id`, `bank_id`,
+        `branch_id`, `from_date` and `to_date` can be sent too. `customer`, `bank`,
+        `clearing_account` and `branch` are exported as the names; `total_payment` is formatted like
+        the list. The `id` column's heading is `Serial` (not `SL`).
 
         Required permission: `module:<module>.menu:<menu>.permission:view`
         (e.g. `module:customer-manage.menu:customer-group.permission:view`).
@@ -19213,7 +19221,7 @@ paths:
           description: Partial match on id, voucher no, date, total amount, customer, supplier, branch or reason name.
           schema:
             type: string
-          example: CAID
+          example: DN
         - name: branch_id
           in: query
           schema:
@@ -19300,7 +19308,7 @@ paths:
                     - serial: 1
                       id: 3
                       date: "2026-12-15"
-                      voucher_no: CAID00000003
+                      voucher_no: DN00000003
                       voucher_type: Supplier
                       customer: null
                       supplier:
@@ -19347,7 +19355,7 @@ paths:
         Creates a debit note (API version of `admin/account-transaction-debit-note-create`, saved by
         `admin/account-transaction-debit-note-store`) with the existing `DebitNoteService::store()`.
 
-        - Voucher no is generated (General Setup `customer_adjust_prefix`); the note is saved **Approved**.
+        - Voucher no is generated (General Setup `debit_note_prefix`); the note is saved **Approved**.
         - **Supplier:** a purchases payment (`payment_type` `Debit Note`) is made with one row per voucher in
           `credit[]`; a purchase's paid / due amounts are updated. **Customer:** a sales payment is made the same
           way; the amount is added to the sale's / POS invoice's due.
@@ -19443,7 +19451,7 @@ paths:
                   company_id: 1
                   voucher_id: 44
                   form_id: 0
-                  voucher_no: CAID00000003
+                  voucher_no: DN00000003
                   branch_id: 1
                   customer_id: null
                   supplier_id: 7
@@ -19710,7 +19718,7 @@ paths:
                 data:
                   details:
                     id: 3
-                    voucher_no: CAID00000003
+                    voucher_no: DN00000003
                     date: "2026-12-15"
                     payment_type: Supplier
                     voucher_type: Supplier
@@ -19818,7 +19826,7 @@ paths:
                 message: Debit note updated successfully.
                 data:
                   id: 3
-                  voucher_no: CAID00000003
+                  voucher_no: DN00000003
                   date: "2026-12-15"
                   payment_type: Supplier
                   voucher_type: Supplier
@@ -19999,7 +20007,7 @@ paths:
             supplier, branch or reason name.
           schema:
             type: string
-          example: CAID
+          example: CN
         - name: branch_id
           in: query
           schema:
@@ -20089,7 +20097,7 @@ paths:
                 data:
                   items:
                     - id: 10
-                      voucher_no: CAID00000010
+                      voucher_no: CN00000010
                       date: "2026-12-15"
                       voucher_type: Customer
                       customer:
@@ -20140,7 +20148,7 @@ paths:
         Creates a credit note (API version of `admin/account-transaction-credit-note-create`, saved by
         `admin/account-transaction-credit-note-store`) with the existing `CreditNoteService::store()`.
 
-        - Voucher no is generated (General Setup `customer_adjust_prefix`); the note is saved **Approved**.
+        - Voucher no is generated (General Setup `credit_note_prefix`); the note is saved **Approved**.
         - **Customer:** a sales payment (`payment_type` `Credit Note`) is made with one row per voucher in
           `credit[]`; the amount is taken off a sale's / POS invoice's due (its paid amount goes up).
           **Supplier:** a purchases payment is made the same way; the amount is added to a purchase's due (its
@@ -20238,7 +20246,7 @@ paths:
                   company_id: 1
                   voucher_id: 115
                   form_id: 0
-                  voucher_no: CAID00000010
+                  voucher_no: CN00000010
                   branch_id: 1
                   customer_id: 9
                   supplier_id: null
@@ -20508,7 +20516,7 @@ paths:
                   details:
                     id: 10
                     voucher_id: 115
-                    voucher_no: CAID00000010
+                    voucher_no: CN00000010
                     date: "2026-12-15"
                     payment_type: Customer
                     voucher_type: Customer
@@ -20624,7 +20632,7 @@ paths:
                 data:
                   id: 10
                   voucher_id: 117
-                  voucher_no: CAID00000010
+                  voucher_no: CN00000010
                   date: "2026-12-15"
                   payment_type: Customer
                   voucher_type: Customer
@@ -26192,7 +26200,8 @@ paths:
                     purchases_download: "No"
                   sales:
                     customer_prefix: CUID
-                    customer_adjust_prefix: CAID
+                    debit_note_prefix: DN
+                    credit_note_prefix: CN
                     sales_quatation_prefix: SQID
                     sales_prefix: SAID
                     sales_payment_prefix: SAIP
@@ -26416,7 +26425,8 @@ paths:
                 value:
                   form_name: sales
                   customer_prefix: CUID
-                  customer_adjust_prefix: CAID
+                  debit_note_prefix: DN
+                  credit_note_prefix: CN
                   sales_quatation_prefix: SQID
                   sales_prefix: SAID
                   sales_payment_prefix: SAIP
@@ -26557,7 +26567,8 @@ paths:
                     purchases_download: "No"
                   sales:
                     customer_prefix: CUID
-                    customer_adjust_prefix: CAID
+                    debit_note_prefix: DN
+                    credit_note_prefix: CN
                     sales_quatation_prefix: SQID
                     sales_prefix: SAID
                     sales_payment_prefix: SAIP
@@ -35837,6 +35848,166 @@ paths:
         "422":
           $ref: "#/components/responses/SalesPendingChequeListValidationError"
 
+  /sales-approved-cheques:
+    get:
+      tags:
+        - Sales Pending Cheques
+      summary: List sales approved cheques
+      description: |
+        Paginated list of cleared customer cheques (API version of the web "Approved Cheque List"
+        `admin/sales-transaction-other-cheque-list`).
+
+        - Only the logged-in user's company, status `Approved`, payment above 0, received on or after
+          the **opening date** (general setup `opening_date`).
+        - **Branch limit:** only cheques whose sale payment is in a branch the user's roles have a
+          branch access permission for (`module:branch-access.menu:{branch}.permission:view`).
+          Superadmin sees every branch; a user with no branch permission gets an empty list.
+        - `serial` is the row number and continues over the pages. Use `id` (not `serial`) to open a
+          cheque with `GET /sales-pending-cheques/{id}`.
+        - `payment_date` is the cheque's receive date, `clearing_date` its deposit date and
+          `clearing_account` the account it was cleared to.
+        - `voucher_no`, `payment_type` and `branch` are the **sale payment's**.
+        - `total_payment` is formatted like the web list (general setup `price_decimal_point` and
+          `thousand_separate`).
+        - `can_show`: the user has the `pending-cheque` `view` permission, which
+          `GET /sales-pending-cheques/{id}` needs.
+
+        Export: `GET /export?module=sales-transaction&menu=approved-cheque` (see `/export`).
+
+        Required permission: `module:sales-transaction.menu:approved-cheque.permission:view`
+      operationId: listSalesApprovedCheques
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: search
+          in: query
+          description: Partial match on receive / cheque / deposit date, cheque number, payment, bank name, customer name, sale payment voucher no, payment type, branch name or clearing account name.
+          schema:
+            type: string
+          example: test
+        - name: customer_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: bank_id
+          in: query
+          schema:
+            type: integer
+          example: 1
+        - name: branch_id
+          in: query
+          description: The sale payment's branch.
+          schema:
+            type: integer
+          example: 1
+        - name: from_date
+          in: query
+          description: "`receive_date` (`payment_date`) on or after this date (`Y-m-d`)."
+          schema:
+            type: string
+            format: date
+          example: "2026-12-01"
+        - name: to_date
+          in: query
+          description: "`receive_date` (`payment_date`) on or before this date (`Y-m-d`)."
+          schema:
+            type: string
+            format: date
+          example: "2026-12-31"
+        - name: sort_by
+          in: query
+          description: Any other value falls back to `receive_date`.
+          schema:
+            type: string
+            enum: [id, receive_date, cheque_date, deposit_date, cheque_number, payment]
+            default: receive_date
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: per_page
+          in: query
+          description: Rows per page (1–100). Any other value falls back to `10`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+
+      responses:
+        "200":
+          description: Sales approved cheques
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/SalesApprovedChequeRow"
+                          pagination:
+                            $ref: "#/components/schemas/PaginationMeta"
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - id: 45
+                      serial: 1
+                      status: Approved
+                      payment_date: "2026-12-07"
+                      voucher_no: SPID00000045
+                      customer:
+                        id: 1
+                        name: test
+                      payment_type: Cheque
+                      bank:
+                        id: 1
+                        name: test
+                      cheque_number: "123456"
+                      cheque_date: "2026-12-10"
+                      clearing_account:
+                        id: 4
+                        name: test
+                      clearing_date: "2026-12-10"
+                      branch:
+                        id: 1
+                        name: test
+                      total_payment: "5,000.0000"
+                      can_show: true
+                  pagination:
+                    current_page: 1
+                    per_page: 10
+                    total: 1
+                    last_page: 1
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "422":
+          $ref: "#/components/responses/SalesPendingChequeListValidationError"
+
   /sales-pending-cheques/{id}:
     get:
       tags:
@@ -36242,8 +36413,9 @@ paths:
           account, bank and cheque for `Bank`, branch access, no negative amounts).
         - The payment amount (as saved, see above) must be above 0.
         - `credit_total`, when sent with voucher rows, can't be less than the sum of `credit[]`.
-        - Each row's `credit` can't be more than that voucher's due after returns (the customer's advance
-          balance already taken off the oldest dues, as the web form shows them).
+        - Each row's `credit` can't be more than that voucher's `due_amount` in
+          `GET /sales-payments/due-vouchers` (after Approved returns, less what was refunded in cash; the
+          customer's advance balance already taken off the oldest dues).
 
         **Limits (QA P8-19):** `credit_total` and `credit[]` are at most `99,999,999,999,999`
         ("The payment must not be greater than 99,999,999,999,999.") and, when above 0, at least
@@ -36399,6 +36571,128 @@ paths:
                 success: false
                 message: Sales payment could not be saved.
                 errors: Server Error
+
+  /sales-payments/due-vouchers:
+    get:
+      tags:
+        - Sales Payments
+      summary: Customer's due vouchers
+      description: |
+        The due voucher table of the create form (API version of
+        `admin/sales-transaction-sale-due-voucher-list`, loaded when a customer is picked). Uses the existing
+        `SalesPaymentService::dueVoucherList()` unchanged (the customer's advance balance is already taken off
+        the oldest dues) and takes the sale's returns off the due:
+
+        - `total_payment` = paid so far + return; `due_amount` = due − return.
+        - **Return** = Σ (`grand_total` − `paid_amount`) of the sale's **Approved** sale returns: the part refunded in
+          cash does not lower the due, and Pending or Cancel returns do not count. (The web takes off the whole
+          grand total of every return.) Example: due 100 and a return of 74 → Credit: 26; Cash with 74
+          refunded: 100; Cash with 50 refunded: 76.
+        - Only rows with `due_amount` > 0 are listed.
+        - `totals` add up the listed rows' shown (rounded) amounts, so the footer matches the table.
+        - `voucher_no` is the sale's (`form_id` 5) or POS sale's (`form_id` 17) own; for other rows (e.g. a customer
+          opening) the payment's.
+        - `branch_id` — only that branch's sales and POS sales; other rows are listed for every branch. It must be
+          one of the user's branches, otherwise `422`. Without it every branch is listed.
+
+        Send each paid row's `voucher_id` / `form_id` to `POST /sales-payments` as `sale_voucher_id[]` /
+        `sale_form_id[]` with the amount paid now in `credit[]`; the over-due check there uses the same due.
+
+        `due_amount` of `GET /sales` is `grand_total` − `paid_amount` without returns, so do not use it for this form.
+
+        Required permission: `module:sales-transaction.menu:receive-sales-payment.permission:create`
+      operationId: listSalesPaymentDueVouchers
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - name: customer_id
+          in: query
+          required: true
+          description: An existing customer.
+          schema:
+            type: integer
+          example: 2
+        - name: branch_id
+          in: query
+          description: The payment's branch. Empty = sales of every branch.
+          schema:
+            type: integer
+          example: 1
+
+      responses:
+        "200":
+          description: Due vouchers
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/SalesPaymentDueVoucher"
+                          totals:
+                            type: object
+                            properties:
+                              sales_amount:
+                                type: string
+                              total_payment:
+                                type: string
+                              due_amount:
+                                type: string
+              example:
+                code: 200
+                success: true
+                message: List Data
+                data:
+                  items:
+                    - voucher_id: 4
+                      form_id: 5
+                      date: "2026-12-13"
+                      date_formatted: "2026-12-13"
+                      voucher_no: SAID00000004
+                      sales_amount: 3700
+                      total_payment: 3674
+                      due_amount: 26
+                    - voucher_id: 6
+                      form_id: 5
+                      date: "2026-12-14"
+                      date_formatted: "2026-12-14"
+                      voucher_no: SAID00000006
+                      sales_amount: 360
+                      total_payment: 300
+                      due_amount: 60
+                  totals:
+                    sales_amount: "4,060.00"
+                    total_payment: "3,974.00"
+                    due_amount: "86.00"
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "422":
+          description: "`customer_id` is missing or not an existing (not deleted) customer, or `branch_id` is not one of the user's branches."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              example:
+                code: 422
+                success: false
+                message: "Validation Failed. The customer id field is required. "
+                errors:
+                  customer_id:
+                    - The customer id field is required.
 
   /sales-payments/{id}:
     get:
@@ -59005,7 +59299,8 @@ components:
           type: object
           properties:
             customer_prefix: {type: [string, "null"], maxLength: 25, example: CUID}
-            customer_adjust_prefix: {type: [string, "null"], maxLength: 25, example: CAID}
+            debit_note_prefix: {type: [string, "null"], maxLength: 25, example: DN}
+            credit_note_prefix: {type: [string, "null"], maxLength: 25, example: CN}
             sales_quatation_prefix: {type: [string, "null"], maxLength: 25, example: SQID}
             sales_prefix: {type: [string, "null"], maxLength: 25, example: SAID}
             sales_payment_prefix: {type: [string, "null"], maxLength: 25, example: SAIP}
@@ -59251,7 +59546,8 @@ components:
           properties:
             form_name: {type: string, const: sales}
             customer_prefix: {type: [string, "null"], maxLength: 25, example: CUID}
-            customer_adjust_prefix: {type: [string, "null"], maxLength: 25, example: CAID}
+            debit_note_prefix: {type: [string, "null"], maxLength: 25, example: DN}
+            credit_note_prefix: {type: [string, "null"], maxLength: 25, example: CN}
             sales_quatation_prefix: {type: [string, "null"], maxLength: 25, example: SQID}
             sales_prefix: {type: [string, "null"], maxLength: 25, example: SAID}
             sales_payment_prefix: {type: [string, "null"], maxLength: 25, example: SAIP}
@@ -61071,7 +61367,7 @@ components:
           example: "2026-12-15"
         voucher_no:
           type: string
-          example: CAID00000003
+          example: DN00000003
         voucher_type:
           type: string
           enum: [Supplier, Customer]
@@ -61277,7 +61573,7 @@ components:
           example: 10
         voucher_no:
           type: string
-          example: CAID00000010
+          example: CN00000010
         date:
           type: string
           format: date
@@ -61779,6 +62075,41 @@ components:
           items:
             type: [number, string, "null"]
           example: [10]
+
+    SalesPaymentDueVoucher:
+      type: object
+      properties:
+        voucher_id:
+          type: integer
+          description: Send back as `sale_voucher_id[]` (a sale ID for `form_id` 5).
+          example: 4
+        form_id:
+          type: integer
+          description: Send back as `sale_form_id[]` (`5` sale, `17` POS sale, `19` customer opening).
+          example: 5
+        date:
+          type: [string, "null"]
+          format: date
+          description: The sale's date; for other rows the payment's date.
+          example: "2026-12-13"
+        date_formatted:
+          type: [string, "null"]
+          example: "2026-12-13"
+        voucher_no:
+          type: [string, "null"]
+          example: SAID00000004
+        sales_amount:
+          type: [number, string]
+          description: The voucher's grand total.
+          example: 3700
+        total_payment:
+          type: [number, string]
+          description: Paid so far + return.
+          example: 3674
+        due_amount:
+          type: [number, string]
+          description: Due after returns; the most that can be paid on this voucher.
+          example: 26
 
     PurchasesPaymentDueVoucher:
       type: object
@@ -63094,6 +63425,73 @@ components:
         can_show:
           type: boolean
         can_approve:
+          type: boolean
+
+    SalesApprovedChequeRow:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 45
+        serial:
+          type: integer
+          description: Row number, continues over the pages.
+          example: 1
+        status:
+          type: string
+          enum: [Approved]
+        payment_date:
+          type: [string, "null"]
+          format: date
+          description: The cheque's receive date.
+        voucher_no:
+          type: string
+          description: The sale payment's voucher no (empty string when there is none).
+        customer:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        payment_type:
+          type: string
+          description: The sale payment's payment type (empty string when there is none).
+        bank:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        cheque_number:
+          type: [string, "null"]
+        cheque_date:
+          type: [string, "null"]
+          format: date
+        clearing_account:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        clearing_date:
+          type: [string, "null"]
+          format: date
+          description: The cheque's deposit date.
+        branch:
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        total_payment:
+          type: string
+          description: Cheque amount, formatted like the web list.
+          example: "5,000.0000"
+        can_show:
           type: boolean
 
     SalesPendingCheque:
