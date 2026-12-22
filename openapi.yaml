@@ -97,6 +97,14 @@ info:
     The installed packages (Symfony 8.1) need **PHP 8.4 or newer**. On an older PHP every
     request fails with a PHP parse error before reaching the API.
 
+    ## Document numbers (QA P9-07)
+    Every number the API makes (`voucher_no` of sales, purchases, returns, loans, payments, vouchers,
+    and so on, and the `code` of customers and products) is the module's prefix plus the biggest number
+    already given with that prefix, + 1, padded to `voucher_length`. Example: `SRWR00000001`,
+    `SRWR00000002`, `SRWR00000003`. Before, it was the table's last row id + 1, so after deleted rows
+    the second number jumped (`SRWR00000001`, then `SRWR00000259`). Numbers already given are not changed.
+    A number typed by hand or with another prefix is not counted.
+
   contact:
     name: FinTrack360 API Support
 
@@ -1799,8 +1807,12 @@ paths:
           (`The customer "test" was not found.`) or an inactive customer
           (`The customer "test" is not active.`) is an error; no customer is created. A customer
           can be in the file only once.
-        - `amount`: required, a number. Negative is a credit.
-        - `date`: required; a text date (e.g. `2026-01-01`) or an Excel date cell.
+        - `amount`: required, a number. Negative is a credit. From -`99,999,999,999,999` to `99,999,999,999,999`
+          ("The amount must be between -99,999,999,999,999 and 99,999,999,999,999.").
+        - `date`: required; an Excel date cell, or a text date as `YYYY-MM-DD`,
+          `DD/MM/YYYY` or `DD-MM-YYYY` (**day first**: `05/12/2026` is 5 December). Any other text (`tomorrow`,
+          `12/25/2026`, `05/12/26`) or an impossible date (`31/02/2026`, `2026-02-30`) is
+          `The date is not a valid date.`
         - **Each row becomes one opening** with one customer: the voucher no is made automatically
           (e.g. `COID00000258`), `status` is `Pending`.
         - **Ledger:** the customer's `Opening Balance` ledger entry follows the customer's latest
@@ -1829,8 +1841,15 @@ paths:
           (`The store "test" does not belong to the branch "test".`); not created.
         - `unit price`, `quantity`: required, a number greater than 0.
         - `pack size`, `pack no`: optional numbers (empty = 0).
-        - `order date`: required; a text date (e.g. `2026-01-01`) or an Excel date cell, on or after
-          the opening date (general setup `opening_date`).
+        - Each of these four at most `99,999,999,999,999`, and `quantity × unit price` too.
+        - **Packs:** when `pack size` and `pack no` are both above 0, `quantity` must be
+          `pack size × pack no` (e.g. 10 × 5 with quantity 4: "The quantity must be 50 (pack size 10 x
+          pack no 5)."). An empty or 0 pack is not checked.
+        - `order date`: required; an Excel date cell, or a text date as `YYYY-MM-DD`,
+          `DD/MM/YYYY` or `DD-MM-YYYY` (**day first**: `05/12/2026` is 5 December). Any other text (`tomorrow`,
+          `12/25/2026`, `05/12/26`) or an impossible date (`31/02/2026`, `2026-02-30`) is
+          `The order date is not a valid date.`;
+          on or after the opening date (general setup `opening_date`).
         - **Each row becomes one opening** with one product: the voucher no is made automatically
           (e.g. `IOID00000268`), `total_price` / `grand_total` = unit price × quantity, and the
           general entry, stock row and stock summary are added (same as `POST /inventory-openings`).
@@ -1852,10 +1871,13 @@ paths:
         - `branch`: required; an existing, active branch of the company. Not found
           (`The branch "test" was not found.`) or inactive is an error; **no branch is created**
           (the web import creates one).
-        - `debit`, `credit`: numbers, 0 or more (empty = 0). In each row **exactly one** of them must
-          be greater than 0.
+        - `debit`, `credit`: numbers, 0 or more (empty = 0), at most `99,999,999,999,999`. In each row **exactly
+          one** of them must be greater than 0.
         - `memo`: optional.
-        - `date`: required; a text date (e.g. `2024-12-31`) or an Excel date cell, on or after the
+        - `date`: required; an Excel date cell, or a text date as `YYYY-MM-DD`,
+          `DD/MM/YYYY` or `DD-MM-YYYY` (**day first**: `05/12/2026` is 5 December). Any other text (`tomorrow`,
+          `12/25/2026`, `05/12/26`) or an impossible date (`31/02/2026`, `2026-02-30`) is
+          `The date is not a valid date.`; on or after the
           opening date (general setup `opening_date`; not checked when it is not set). Each row is
           saved with its own date.
         - **Each row is added** as a new opening balance row; the rows already saved are **kept**
@@ -2645,7 +2667,7 @@ paths:
                     message: Validation Failed. Nothing was saved.
                     errors:
                       stock:
-                        - Not enough stock for product 1, batch 12 in store 1 (stock 4).
+                        - Not enough stock for Rice 5kg, batch B-1 in Karamtola (in stock 4, needed 6).
 
         "500":
           description: The file passed validation but saving failed; nothing is saved.
@@ -18581,7 +18603,7 @@ paths:
 
         - Allowed: `jpg`, `jpeg`, `png`, `webp`, `pdf`, `doc`, `docx`, `xls`, `xlsx`, `csv`; max 5 MB.
         - The file name's extension is checked. A `jpg` / `jpeg` / `png` / `webp` file must really be an
-          image; it is scaled to fit 500×500. Any other file is saved as it is.
+          image; it is **saved as uploaded** (same pixels and bytes, not scaled down, so a scanned bill stays readable). Any other file is saved as it is.
 
         Step 2: send the `path` in `documents` to `POST /contra-vouchers` or `PUT /contra-vouchers/{id}`.
         The file is then moved to `public/uploads/contraVoucher/{id}/` when the voucher is saved.
@@ -21499,6 +21521,9 @@ paths:
         Each opening is one item with its customers in `details`. The openings are in
         `data.items` and the pagination info in `data.pagination`.
 
+        Each query value (`page`, `per_page`, `search`, `status`, `customer_id`, `from_date`, `to_date`, `sort_by`, `sort_dir`) must be **one value**, not a list: e.g. `search[]=a` is `422`
+        ("The search must be a string."). An unknown `sort_by` / `sort_dir` still means the default.
+
         Required permission: `module:opening.menu:customer-opening.permission:view`
       operationId: listCustomerOpenings
 
@@ -21633,7 +21658,10 @@ paths:
             customer of the company that is not deleted, and **only once** per opening
             (`The customer is duplicated in this opening.`).
           - `opening_balance`: required, an array of numbers with **one item per `customer_id`**
-            (same order). A negative balance is a credit.
+            (same order). A negative balance is a credit. Each from -`99,999,999,999,999` to `99,999,999,999,999`
+            ("The opening balance must not be greater than 99,999,999,999,999."), and their total
+            (`total_balance`) too (`422` on `opening_balance`: "The total balance must not be greater
+            than 99,999,999,999,999.").
         - One detail is saved per `customer_id`, with the `opening_balance` at the same index.
         - `voucher_no` is **made automatically** (general setup `customer_opening_prefix`, e.g.
           `COID00000210`); a `voucher_no` sent is ignored.
@@ -21645,6 +21673,9 @@ paths:
           The entry is saved in the **customer's own branch** (the company's default branch when the
           customer has none), so the Customer Ledger filtered by that branch includes the opening.
         - Everything is saved in one DB transaction; on an error nothing is saved.
+        - The arrays must be **plain lists** (`[1, 2]`, keys 0, 1, 2 ...): named keys such as
+          `{"customer_id": {"a": 1}}` are `422` ("The customer id must be a list of values ([1, 2]),
+          not named keys.").
         - **Saves at the same moment** run one after the other (company voucher lock), so each gets
           its own `voucher_no` and ledger payment number. The same lock is used on update, delete
           and import.
@@ -21943,6 +21974,9 @@ paths:
         - `pagination.total` is the number of **rows** (with the `search` applied), so
           `last_page` covers every row.
 
+        Each query value (`page`, `per_page`, `search`, `sort_by`, `sort_dir`) must be **one value**, not a list: e.g. `search[]=a` is `422`
+        ("The search must be a string."). An unknown `sort_by` / `sort_dir` still means the default.
+
         Required permission: `module:opening.menu:supplier-opening.permission:view`
       operationId: listSupplierOpenings
 
@@ -22046,7 +22080,10 @@ paths:
             supplier of the company that is not deleted, and **only once** per opening
             (`The supplier is duplicated in this opening.`).
           - `opening_balance`: required, an array of numbers with **one item per `supplier_id`**
-            (same order). A negative balance is a credit.
+            (same order). A negative balance is a credit. Each from -`99,999,999,999,999` to `99,999,999,999,999`
+            ("The opening balance must not be greater than 99,999,999,999,999."), and their total
+            (`total_balance`) too (`422` on `opening_balance`: "The total balance must not be greater
+            than 99,999,999,999,999.").
         - One detail is saved per `supplier_id`, with the `opening_balance` at the same index.
         - `voucher_no` is **made automatically** (general setup `supplier_opening_prefix`, e.g.
           `SOID00000002`); a `voucher_no` sent is ignored.
@@ -22058,6 +22095,9 @@ paths:
           The entry is saved in the **supplier's own branch** (the company's default branch when the
           supplier has none), so a branch-filtered report shows it.
         - Everything is saved in one DB transaction; on an error nothing is saved.
+        - The arrays must be **plain lists** (`[1, 2]`, keys 0, 1, 2 ...): named keys such as
+          `{"supplier_id": {"a": 1}}` are `422` ("The supplier id must be a list of values ([1, 2]),
+          not named keys.").
         - **Saves at the same moment** run one after the other (company voucher lock), so each gets
           its own `voucher_no` and ledger payment number. The same lock is used on update and delete.
 
@@ -22356,6 +22396,9 @@ paths:
         - `documents_url`: public URL of the opening's document (`null` when there is none or it was
           not uploaded through the API).
 
+        Each query value (`page`, `per_page`, `search`) must be **one value**, not a list: e.g. `search[]=a` is `422`
+        ("The search must be a string."). An unknown `sort_by` / `sort_dir` still means the default.
+
         Required permission: `module:opening.menu:inventory-opening.permission:view`
       operationId: listInventoryOpenings
 
@@ -22445,6 +22488,12 @@ paths:
           (at least one active product), and one `batch_no[]`, `quantity[]` and `unit_price[]` per
           product (`quantity` / `unit_price` greater than 0).
         - `pack_size[]` / `pack_no[]` are optional (`0` when not sent or blank).
+        - **Limits:** `quantity`, `unit_price`, `pack_size`, `pack_no` at most `99,999,999,999,999` each
+          (e.g. "The unit price must not be greater than 99,999,999,999,999."); `quantity × unit_price` and
+          the grand total too (`422` on `quantity.N`).
+        - **Packs:** when `pack_size[i]` and `pack_no[i]` are both above 0, `quantity[i]` must be
+          `pack_size × pack_no`, otherwise `422` on `quantity.i`, e.g. pack size 10, pack no 5, quantity 4:
+          "The quantity must be 50 (pack size 10 x pack no 5)." A blank or 0 pack is not checked.
         - `total_price[]` is **made by the API** (`unit_price × quantity`); a sent `total_price` is
           ignored. `grand_total` is the sum of these.
         - `voucher_no` is **generated** (`inventory_opening_prefix` + number); a sent
@@ -22455,6 +22504,9 @@ paths:
         - `documents` (optional): a `path` from `POST /inventory-openings/documents`; it is moved to
           `public/uploads/inventory-opening/{id}/` in the same transaction. When saving fails
           nothing is saved and the copied file is removed.
+        - `product_id[]`, `batch_no[]`, `quantity[]`, `unit_price[]`, `pack_size[]`, `pack_no[]` must be
+          **plain lists** (keys 0, 1, 2 ...); named keys are `422` (e.g. "The quantity must be a list of
+          values, not named keys.").
         - **Saves at the same moment** run one after the other (company voucher lock): each gets its
           own `voucher_no`, and the same new `batch_no` sent twice is made once (no `500`). The same
           lock is used on update and import.
@@ -22962,8 +23014,11 @@ paths:
           body has no branch per row, so the rows would lose their branch); send one request per branch.
         - `debit_id[]`: at least one; each a **posted** (ledger), active chart of account, not
           repeated in the request.
-        - `debit[]`, `credit[]`: one value per account; numbers, 0 or more (blank = `0`). In each
+        - `debit[]`, `credit[]`: one value per account; numbers, 0 or more (blank = `0`), at most
+          `99,999,999,999,999` ("The debit must not be greater than 99,999,999,999,999."). In each
           row **exactly one** of debit / credit must be greater than 0.
+        - `debit_id[]`, `debit[]`, `credit[]`, `memo[]` and a `date[]` must be **plain lists** (keys 0, 1,
+          2 ...); named keys are `422` (e.g. "The memo must be a list of values, not named keys.").
         - **Balanced:** total debit must equal total credit (the request is one branch's whole sheet),
           otherwise `422` on `balance`, e.g. "Total debit (300,000.00) and total credit (250,000.00)
           must be equal. The difference is 50,000.00." Nothing is saved.
@@ -26637,6 +26692,10 @@ paths:
         Paginated list of purchases requisitions (API version of the web list
         `admin/inventory-transaction-purchases-requisition-list`).
 
+        **Query shape (QA P7-21):** each filter, `search`, `sort_by` and `sort_dir` must be one value;
+        a list (`search[]=a`, `sort_dir[]=a`) is `422` "The search must be a string." (it was `500`).
+        `page` and `per_page` are not checked (a list there means page 1 / the default size).
+
         - Only the logged-in user's company, dated on or after the **opening date**
           (general setup `opening_date`) — same rows as the web list.
         - **Branch limit:** only requisitions of the branches the user's roles have a branch access
@@ -26810,6 +26869,16 @@ paths:
         - `total_qty` = sum of `quantity`; `requisition_status` and `purchases_order_status`
           start as `Pending`.
         - If saving fails nothing is saved (one database transaction) and the API returns `500`.
+
+        **Limits (QA P7-20):** `requisition_date` on or after the general setup opening date when it
+        is set, else `422` "The requisition date must be on or after the opening date (2025-01-01)."
+        (QA P7-20; a later date such as 2099 is still taken). `quantity[]`, `pack_size[]`,
+        `pack_no[]` at most `99,999,999,999,999` ("The quantity must not be greater than
+        99,999,999,999,999.").
+
+        **Shapes (QA P7-21):** `product_id[]`, `quantity[]`, `pack_size[]`, `pack_no[]` are lists
+        (keys 0, 1, 2 …) of the same size; named keys (`{"a": 12}`) are `422` "The product id field
+        must be a list.". `note` is one text ("The note field must be a string.").
 
         Required permission: `module:purchases-manage.menu:purchases-requisition.permission:create`
       operationId: createPurchasesRequisition
@@ -27027,6 +27096,16 @@ paths:
           current `note` to keep it (the web edit form always sends it).
         - A requisition of a branch outside the user's branch access returns `404`.
         - If saving fails nothing is changed (one database transaction) and the API returns `500`.
+
+        **Limits (QA P7-20):** `requisition_date` on or after the general setup opening date when it
+        is set, else `422` "The requisition date must be on or after the opening date (2025-01-01)."
+        (QA P7-20; a later date such as 2099 is still taken). `quantity[]`, `pack_size[]`,
+        `pack_no[]` at most `99,999,999,999,999` ("The quantity must not be greater than
+        99,999,999,999,999.").
+
+        **Shapes (QA P7-21):** `product_id[]`, `quantity[]`, `pack_size[]`, `pack_no[]` are lists
+        (keys 0, 1, 2 …) of the same size; named keys (`{"a": 12}`) are `422` "The product id field
+        must be a list.". `note` is one text ("The note field must be a string.").
 
         Required permission: `module:purchases-manage.menu:purchases-requisition.permission:edit`
       operationId: updatePurchasesRequisition
@@ -27316,6 +27395,10 @@ paths:
         Paginated list of purchases orders (API version of the web list
         `admin/inventory-transaction-purchases-orders-list`).
 
+        **Query shape (QA P7-21):** each filter, `search`, `sort_by` and `sort_dir` must be one value;
+        a list (`search[]=a`, `sort_dir[]=a`) is `422` "The search must be a string." (it was `500`).
+        `page` and `per_page` are not checked (a list there means page 1 / the default size).
+
         - Only the logged-in user's company, dated on or after the **opening date**
           (general setup `opening_date`) — same rows as the web list.
         - **Branch limit:** only orders of the branches the user's roles have a branch access
@@ -27511,6 +27594,18 @@ paths:
           if any step fails nothing is saved (`500`).
         - The response `data` is the same as `GET /purchases-orders/{id}`.
 
+        **Limits (QA P7-20):** `order_date` on or after the general setup opening date when it is
+        set, else `422` "The order date must be on or after the opening date (2025-01-01)." (QA
+        P7-20; a later date such as 2099 is still taken). `quantity[]`, `unit_price[]`,
+        `pack_size[]`, `pack_no[]` at most `99,999,999,999,999`; the line total (`quantity ×
+        unit_price`) and the sub total too, given on `quantity.{i}` ("The total price (quantity x
+        unit price) must not be greater than 99,999,999,999,999." / "The sub total must not be
+        greater than …").
+
+        **Shapes (QA P7-21):** `product_id[]`, `quantity[]`, `unit_price[]`, `pack_size[]`,
+        `pack_no[]` are lists (keys 0, 1, 2 …) of the same size; named keys (`{"a": 12}`) are `422`
+        "The product id field must be a list.".
+
         Required permission: `module:purchases-manage.menu:purchases-orders.permission:create`
       operationId: createPurchasesOrder
 
@@ -27644,7 +27739,7 @@ paths:
 
         - Allowed: `jpg`, `jpeg`, `png`, `webp`, `pdf`, `doc`, `docx`, `xls`, `xlsx`, `csv`; max 5 MB.
         - The file name's extension is checked. A `jpg` / `jpeg` / `png` / `webp` file must really be an
-          image; it is scaled to fit 500×500 (as the web upload). Any other file is saved as it is.
+          image; it is **saved as uploaded** (same pixels and bytes, not scaled down, so a scanned bill stays readable). Any other file is saved as it is.
 
         Step 2: send the `path` in `documents` to `POST /purchases-orders` or `PUT /purchases-orders/{id}`.
         The file is then moved to `public/uploads/purchasesOrder/{order_id}/` when the order is saved.
@@ -27820,6 +27915,18 @@ paths:
           a file in the order's own folders `purchasesOrder/{id}/` or `purchasesRequisition/{id}/`).
         - Everything is saved in **one transaction**: if any step fails nothing is changed (`500`).
         - The response `data` is the same as `GET /purchases-orders/{id}`.
+
+        **Limits (QA P7-20):** `order_date` on or after the general setup opening date when it is
+        set, else `422` "The order date must be on or after the opening date (2025-01-01)." (QA
+        P7-20; a later date such as 2099 is still taken). `quantity[]`, `unit_price[]`,
+        `pack_size[]`, `pack_no[]` at most `99,999,999,999,999`; the line total (`quantity ×
+        unit_price`) and the sub total too, given on `quantity.{i}` ("The total price (quantity x
+        unit price) must not be greater than 99,999,999,999,999." / "The sub total must not be
+        greater than …").
+
+        **Shapes (QA P7-21):** `product_id[]`, `quantity[]`, `unit_price[]`, `pack_size[]`,
+        `pack_no[]` are lists (keys 0, 1, 2 …) of the same size; named keys (`{"a": 12}`) are `422`
+        "The product id field must be a list.".
 
         Required permission: `module:purchases-manage.menu:purchases-orders.permission:edit`
       operationId: updatePurchasesOrder
@@ -28129,6 +28236,10 @@ paths:
         Paginated list of purchases (API version of the web list
         `admin/inventory-transaction-purchases-list`).
 
+        **Query shape (QA P7-21):** each filter, `search`, `sort_by` and `sort_dir` must be one value;
+        a list (`search[]=a`, `sort_dir[]=a`) is `422` "The search must be a string." (it was `500`).
+        `page` and `per_page` are not checked (a list there means page 1 / the default size).
+
         - Only the logged-in user's company, dated on or after the **opening date**
           (general setup `opening_date`) — same rows as the web list.
         - **Branch limit:** only purchases of the branches the user's roles have a branch access
@@ -28348,6 +28459,18 @@ paths:
           document path, as on the web.
         - If saving fails nothing is saved and the API returns `500`.
 
+        **Limits (QA P7-20):** every number (`quantity[]`, `unit_price[]`, `total_price[]`,
+        `pack_size[]`, `pack_no[]`, `sub_total`, `discount`, `grand_total`, `paid_amount`, and with
+        VAT & SD the SD / VAT row values and totals) is at most `99,999,999,999,999`, else `422`
+        "The unit price must not be greater than 99,999,999,999,999.". As the totals must match the
+        rows, a too big line or grand total is a `422` on `total_price.{i}` / `sub_total` /
+        `grand_total`.
+
+        **Shapes (QA P7-21):** `voucher_reference` is one text, at most 255 characters. The row
+        arrays (`product_id[]`, `quantity[]`, `unit_price[]`, `total_price[]`, `pack_size[]`,
+        `pack_no[]`) are lists (keys 0, 1, 2 …). `cheque_number` is at most 25 characters (the
+        payment row's column; 26-30 used to be a `500` under MySQL strict mode).
+
         Required permission: `module:purchases-manage.menu:purchases.permission:create`
       operationId: createPurchase
 
@@ -28498,7 +28621,7 @@ paths:
       summary: Upload purchase document
       description: |
         Step 1 of the two-step document upload (like the product images). The image is saved with the
-        web's own `helper::upload()` (scaled to fit 500×500, as the web upload) in the logged-in user's
+        API (`Helper::uploadDocument()`: **saved as uploaded** (same pixels and bytes, not scaled down, so a scanned bill stays readable)) in the logged-in user's
         temporary folder `public/uploads/purchases/tmp/{user_id}/`, and its `path` is returned.
         **Nothing is written to the database.**
 
@@ -28769,6 +28892,18 @@ paths:
         - When the update fails (for example "Insufficient stock" when the MRR quantity cannot be taken
           off the stock summary) everything is rolled back and the response is `500`
           "Purchases could not be updated.".
+
+        **Limits (QA P7-20):** every number (`quantity[]`, `unit_price[]`, `total_price[]`,
+        `pack_size[]`, `pack_no[]`, `sub_total`, `discount`, `grand_total`, `paid_amount`, and with
+        VAT & SD the SD / VAT row values and totals) is at most `99,999,999,999,999`, else `422`
+        "The unit price must not be greater than 99,999,999,999,999.". As the totals must match the
+        rows, a too big line or grand total is a `422` on `total_price.{i}` / `sub_total` /
+        `grand_total`.
+
+        **Shapes (QA P7-21):** `voucher_reference` is one text, at most 255 characters. The row
+        arrays (`product_id[]`, `quantity[]`, `unit_price[]`, `total_price[]`, `pack_size[]`,
+        `pack_no[]`) are lists (keys 0, 1, 2 …). `cheque_number` is at most 25 characters (the
+        payment row's column; 26-30 used to be a `500` under MySQL strict mode).
 
         Required permission: `module:purchases-manage.menu:purchases.permission:edit`
       operationId: updatePurchase
@@ -29120,6 +29255,10 @@ paths:
         Paginated list of purchases MRRs (materials receiving receipts; API version of the web list
         `admin/inventory-transaction-purchases-mrr-list`).
 
+        **Query shape (QA P7-21):** each filter, `search`, `sort_by` and `sort_dir` must be one value;
+        a list (`search[]=a`, `sort_dir[]=a`) is `422` "The search must be a string." (it was `500`).
+        `page` and `per_page` are not checked (a list there means page 1 / the default size).
+
         - Only the logged-in user's company, dated on or after the **opening date** — same rows as the
           web list.
         - **Branch limit:** only MRRs of the branches the user's roles have a branch access permission
@@ -29270,7 +29409,7 @@ paths:
         `admin/inventory-transaction-purchases-mrr-create`, saved by
         `admin/inventory-transaction-purchases-mrr-store`). Works like the web form:
 
-        - Required: `order_date`, `purchases_id` (only checked as present, as on the web).
+        - Required: `order_date` (`Y-m-d`, QA P7-20, see Limits), `purchases_id` (only checked as present, as on the web).
           `voucher_no` is **generated** (general setup `purchases_mrr_prefix` + next number), as for the
           MRR made on purchase approval; a `voucher_no` sent is ignored. `store_id` is **required** and must be an existing store
           (API only; the web form does not require it). `branch_id` is required
@@ -29300,6 +29439,19 @@ paths:
           `POST /purchases-mrrs/documents`. A file is first saved to the temporary folder, then both are
           copied to `public/uploads/purchasesMrr/{mrr_id}/` inside the save; if the save fails, the copy is
           removed.
+
+        **Limits (QA P7-20):** `order_date` must be `Y-m-d` and on or after the general setup
+        opening date when it is set, else `422` "The order date must be on or after the opening date
+        (2025-01-01)." (QA P7-20; a later date such as 2099 is still taken). Row numbers
+        `quantity[]`, `approved_quantity[]`, `remaining_quantity[]`, `pack_size[]`, `pack_no[]`:
+        numbers, 0 or more, at most `99,999,999,999,999`.
+
+        **Shapes (QA P7-21):** `purchases_id` is one integer and `note` one text. `product_id[]`
+        (at least one), `batch_no[]`, `pack_size[]`, `pack_no[]`, `quantity[]` and
+        `approved_quantity[]` are required lists (keys 0, 1, 2 …) with one value per product, e.g.
+        `product_id [12, 13]` with `approved_quantity [4]` is `422` "The approved quantity field must
+        contain 2 items."; `remaining_quantity[]` may be left out. `batch_no.*` is a text (the batch
+        name).
 
         Required permission: `module:purchases-manage.menu:purchases-mrr.permission:create`
       operationId: createPurchasesMrr
@@ -29431,7 +29583,7 @@ paths:
       summary: Upload MRR document
       description: |
         Step 1 of the two-step document upload (like the product images). The image is saved with the
-        web's own `helper::upload()` (scaled to fit 500×500, as the web MRR upload) in the logged-in
+        API (`Helper::uploadDocument()`: **saved as uploaded** (same pixels and bytes, not scaled down, so a scanned bill stays readable)) in the logged-in
         user's temporary folder `public/uploads/purchasesMrr/tmp/{user_id}/`, and its `path` is returned.
         **Nothing is written to the database.**
 
@@ -29631,6 +29783,19 @@ paths:
           approval may hold the purchase's document path, which is left alone). The web keeps it.
 
         An MRR of a branch outside the user's branch access returns `404`.
+
+        **Limits (QA P7-20):** `order_date` must be `Y-m-d` and on or after the general setup
+        opening date when it is set, else `422` "The order date must be on or after the opening date
+        (2025-01-01)." (QA P7-20; a later date such as 2099 is still taken). Row numbers
+        `quantity[]`, `approved_quantity[]`, `remaining_quantity[]`, `pack_size[]`, `pack_no[]`:
+        numbers, 0 or more, at most `99,999,999,999,999`.
+
+        **Shapes (QA P7-21):** `purchases_id` is one integer and `note` one text. `product_id[]`
+        (at least one), `batch_no[]`, `pack_size[]`, `pack_no[]`, `quantity[]` and
+        `approved_quantity[]` are required lists (keys 0, 1, 2 …) with one value per product, e.g.
+        `product_id [12, 13]` with `approved_quantity [4]` is `422` "The approved quantity field must
+        contain 2 items."; `remaining_quantity[]` may be left out. `batch_no.*` is a text (the batch
+        name).
 
         Required permission: `module:purchases-manage.menu:purchases-mrr.permission:edit`
       operationId: updatePurchasesMrr
@@ -29931,6 +30096,10 @@ paths:
         Paginated list of supplier payments (API version of the web list
         `admin/inventory-transaction-purchases-payment-list`). Same rows as the web list:
 
+        **Query shape (QA P7-21):** each filter, `search`, `sort_by` and `sort_dir` must be one value;
+        a list (`search[]=a`, `sort_dir[]=a`) is `422` "The search must be a string." (it was `500`).
+        `page` and `per_page` are not checked (a list there means page 1 / the default size).
+
         - Only the logged-in user's company, dated on or after the **opening date**, `credit` > 0, and no
           payment detail of form 2 (Payment Voucher), 3 (Receive Voucher), 7 (Purchases Return), 22 (Debit Note)
           or 26 (Purchases Return Without Reference).
@@ -30115,7 +30284,7 @@ paths:
           journal (debit the supplier side, credit the general setup cash in hand for `Cash`, `bank_id` for
           `Bank`, `account_id` for other types).
         - With no voucher rows: an advance payment of `credit_total` (`form_id` 9).
-        - As on the web, `supplier_id` is not checked to exist and `date` is only required.
+        - As on the web, `supplier_id` is not checked to exist; `date` must be `Y-m-d` (QA P7-20, see Limits).
         - **Available balance (API only, also on update and approval):** a `Cash` / `Bank` payment can't be more than
           the `branch_id`'s balance of the account (`GET /account-balance` with `branch_id`); otherwise `422`
           (`errors.credit_total`). On update the payment's own posted amount counts as available. Other payment
@@ -30129,6 +30298,19 @@ paths:
 
         Differences from the web: `branch_id` is checked against the user's branch access, and the response
         is JSON (`201` with the new payment instead of a redirect to the show page).
+
+        **Limits (QA P7-20):** `date` must be `Y-m-d` and on or after the general setup opening date
+        when it is set, else `422` "The date must be on or after the opening date (2025-01-01)." (QA
+        P7-20; a later date such as 2099 is still taken). `credit_total` and `credit[]`: numbers, 0
+        or more, at most `99,999,999,999,999` ("The payment must not be greater than
+        99,999,999,999,999.").
+
+        **Shapes (QA P7-21):** `supplier_id` and `bank_id` are one integer, `payment_type` one text,
+        `cheque_number` one text of at most 25 characters, `cheque_date` `Y-m-d`.
+        `purchases_voucher_id[]`, `purchases_form_id[]` and `credit[]` are lists (keys 0, 1, 2 …) of
+        the same size (`purchases_form_id` and `credit` are required with `purchases_voucher_id`),
+        e.g. two vouchers with one form id is `422` "The purchases form id must contain 2 items.";
+        `purchases_payment_detail_id[]` (update) is a list of integers.
 
         Required permission: `module:purchases-manage.menu:purchases-payment.permission:create`
       operationId: createPurchasesPayment
@@ -30532,6 +30714,19 @@ paths:
         Differences from the web: `branch_id` is checked against the user's branch access, and responses are
         JSON (`200` with the payment instead of a redirect).
 
+        **Limits (QA P7-20):** `date` must be `Y-m-d` and on or after the general setup opening date
+        when it is set, else `422` "The date must be on or after the opening date (2025-01-01)." (QA
+        P7-20; a later date such as 2099 is still taken). `credit_total` and `credit[]`: numbers, 0
+        or more, at most `99,999,999,999,999` ("The payment must not be greater than
+        99,999,999,999,999.").
+
+        **Shapes (QA P7-21):** `supplier_id` and `bank_id` are one integer, `payment_type` one text,
+        `cheque_number` one text of at most 25 characters, `cheque_date` `Y-m-d`.
+        `purchases_voucher_id[]`, `purchases_form_id[]` and `credit[]` are lists (keys 0, 1, 2 …) of
+        the same size (`purchases_form_id` and `credit` are required with `purchases_voucher_id`),
+        e.g. two vouchers with one form id is `422` "The purchases form id must contain 2 items.";
+        `purchases_payment_detail_id[]` (update) is a list of integers.
+
         Required permission: `module:purchases-manage.menu:purchases-payment.permission:edit`
       operationId: updatePurchasesPayment
 
@@ -30842,6 +31037,10 @@ paths:
         Paginated list of inventory adjustments (API version of the web list
         `admin/inventory-transaction-adjustment-list`).
 
+        **Query shape (QA P7-21):** each filter, `search`, `sort_by` and `sort_dir` must be one value;
+        a list (`search[]=a`, `sort_dir[]=a`) is `422` "The search must be a string." (it was `500`).
+        `page` and `per_page` are not checked (a list there means page 1 / the default size).
+
         - Dated on or after the **opening date** (general setup `opening_date`) — same rows as the web list.
         - **Branch limit:** only adjustments of the branches the user's roles have a branch access
           permission for (`module:branch-access.menu:{branch}.permission:view`). Superadmin sees every
@@ -31047,6 +31246,18 @@ paths:
         is checked against the user's branch access, and the response is JSON (`201` with the new
         adjustment instead of a redirect to the list).
 
+        **Limits (QA P7-20):** `date` on or after the general setup opening date when it is set,
+        else `422` "The date must be on or after the opening date (2025-01-01)." (QA P7-20; a later
+        date such as 2099 is still taken). `quantity[]`, `unit_price[]`, `pack_size[]`, `pack_no[]`
+        at most `99,999,999,999,999`; the line total (`quantity × unit_price`) and the sub total
+        too, given on `quantity.{i}`. Checked on update as well (a sent row number must be a number
+        within the limit).
+
+        **Shapes (QA P7-21):** `note` is one text. `product_id[]`, `quantity[]` and `unit_price[]`
+        are required lists (keys 0, 1, 2 …) of the same size, on create and on update (update without
+        rows used to be a `500`); `batch_no[]` (batch ids), `pack_size[]`, `pack_no[]` are lists
+        that may be left out.
+
         Required permission: `module:purchases-manage.menu:inventory-adjustment.permission:create`
       operationId: createInventoryAdjustment
 
@@ -31188,7 +31399,7 @@ paths:
       summary: Upload inventory adjustment document
       description: |
         Step 1 of the two-step document upload (like the purchases order documents). The file is saved
-        with the web's own `helper::upload()` (scaled to fit 500×500, as the web upload) in the
+        with `Helper::uploadDocument()` (**saved as uploaded** (same pixels and bytes, not scaled down, so a scanned bill stays readable); up to **5 MB**) in the
         logged-in user's temporary folder `public/uploads/inventoryAdjustment/tmp/{user_id}/`, and its
         `path` is returned. **Nothing is written to the database.**
 
@@ -31424,6 +31635,18 @@ paths:
 
         Other differences from the web: `date` must be `Y-m-d`, `store_id` / `reason` must exist,
         `branch_id` is checked against the user's branch access, and responses are JSON.
+
+        **Limits (QA P7-20):** `date` on or after the general setup opening date when it is set,
+        else `422` "The date must be on or after the opening date (2025-01-01)." (QA P7-20; a later
+        date such as 2099 is still taken). `quantity[]`, `unit_price[]`, `pack_size[]`, `pack_no[]`
+        at most `99,999,999,999,999`; the line total (`quantity × unit_price`) and the sub total
+        too, given on `quantity.{i}`. Checked on update as well (a sent row number must be a number
+        within the limit).
+
+        **Shapes (QA P7-21):** `note` is one text. `product_id[]`, `quantity[]` and `unit_price[]`
+        are required lists (keys 0, 1, 2 …) of the same size, on create and on update (update without
+        rows used to be a `500`); `batch_no[]` (batch ids), `pack_size[]`, `pack_no[]` are lists
+        that may be left out.
 
         Required permission: `module:purchases-manage.menu:inventory-adjustment.permission:edit`
       operationId: updateInventoryAdjustment
@@ -32227,8 +32450,8 @@ paths:
         - Transfers
       summary: Upload transfer document
       description: |
-        Step 1 of the two-step document upload. The image is saved with the existing `helper::upload()`
-        (500×500, as the web upload) in the logged-in user's temporary folder
+        Step 1 of the two-step document upload. The image is saved with `Helper::uploadDocument()`
+        (**saved as uploaded** (same pixels and bytes, not scaled down, so a scanned bill stays readable); up to **5 MB**) in the logged-in user's temporary folder
         `public/uploads/inventoryTransfer/tmp/{user_id}/`, and its `path` is returned.
         **Nothing is written to the database.**
 
@@ -33273,7 +33496,7 @@ paths:
 
         - Allowed: `jpg`, `jpeg`, `png`, `webp`, `pdf`, `doc`, `docx`, `xls`, `xlsx`, `csv`; max 5 MB.
         - The file name's extension is checked. A `jpg` / `jpeg` / `png` / `webp` file must really be an
-          image; it is scaled to fit 500×500 (as the web upload). Any other file is saved as it is.
+          image; it is **saved as uploaded** (same pixels and bytes, not scaled down, so a scanned bill stays readable). Any other file is saved as it is.
 
         Step 2: send the `path` in `documents` to `POST /sales-quatations` or `PUT /sales-quatations/{id}`.
         The file is then copied to `public/uploads/salesQuatation/{id}/` when the quotation is saved.
@@ -33906,7 +34129,8 @@ paths:
           - `Credit`: `paid_amount` not needed.
           - Any other type: `paid_amount` > 0 and not more than `grand_total`.
           - `Bank`: also `bank_id` (a posted account under the Bank payment type's ledger),
-            `cheque_number` and `cheque_date` (`Y-m-d`).
+            `cheque_number` (at most 25 characters, the payment row's column; QA P7-21) and
+            `cheque_date` (`Y-m-d`).
           - Not `Cash` / `Credit` / `Bank`: `account_id[0]` is required, a posted child account of that
             payment type's ledger (or the ledger itself when it has none).
         - **Amounts must match the rows** (worked out as the web form does). Each value may differ by
@@ -33925,9 +34149,21 @@ paths:
         - **Stock:** the stock is checked **in the sale's own branch and store** (`store_id`): the
           stock summary of company + branch + store + product +
           batch, the same row the save takes the stock from. Rows of the same product and batch are
-          added together. Not enough stock: `422`, e.g. `Not enough stock for product 1, batch 12 in
-          store 1 (stock 4).` Stock of the same batch in another store does not count. The web checks
+          added together. Not enough stock: `422` with the reason in `message` and in `errors.stock`
+          (QA P8-15), e.g. `Not enough stock for Rice 5kg, batch B-1 in Karamtola (in stock 4, needed
+          6).` (the product, batch and store by name; the id only when its row is not found). Stock of the same batch in another store does not count. The web checks
           stock only in the page.
+
+        **Commission (QA P8-26):** worked out by the API from the general setup commission type; the sent
+        `total_commission[]` / `grand_total_commission` amounts are not used.
+        - `Commission %`: `commission[i]` is the line's rate (0-100); commission = quantity × unit price ×
+          rate / 100.
+        - `Comm./PCS`: `commission[i]` is the commission of one piece, at most the unit price; commission =
+          quantity × rate.
+        - `Fixed Comm`: `total_commission[i]` is the line's commission, at most quantity × unit price.
+        - Commission off (`sales_commission` not `Yes`): 0.
+        - E.g. 1 × 1000 at 5 % saves 50 on the line and the sale; a line commission over the line value is
+          `422` ("The commission of line 1 must not be more than the line value (1000).").
 
         **What the save does:**
 
@@ -34128,12 +34364,14 @@ paths:
                   - $ref: "#/components/schemas/ErrorEnvelope"
               examples:
                 stockShortage:
-                  summary: Not enough stock in the sale's store (`errors` is `null`)
+                  summary: Not enough stock in the sale's store (QA P8-15, the reason is in `errors.stock` too)
                   value:
                     code: 422
                     success: false
-                    message: "Not enough stock for product 1, batch 12 in store 1 (stock 0)."
-                    errors: null
+                    message: "Not enough stock for Rice 5kg, batch B-1 in Karamtola (in stock 0, needed 6)."
+                    errors:
+                      stock:
+                        - "Not enough stock for Rice 5kg, batch B-1 in Karamtola (in stock 0, needed 6)."
                 validation:
                   summary: Field / amount check failed
                   value:
@@ -34166,12 +34404,14 @@ paths:
                       batch_no:
                         - The batch no field is required.
                 stock:
-                  summary: Not enough stock in the sale's store
+                  summary: Not enough stock in the sale's store (QA P8-15, the reason is in `errors.stock` too)
                   value:
                     code: 422
                     success: false
-                    message: Not enough stock for product 1, batch 12 in store 1 (stock 4).
-                    errors: null
+                    message: "Not enough stock for Rice 5kg, batch B-1 in Karamtola (in stock 4, needed 6)."
+                    errors:
+                      stock:
+                        - "Not enough stock for Rice 5kg, batch B-1 in Karamtola (in stock 4, needed 6)."
 
         "500":
           description: Saving failed; nothing is saved. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
@@ -34267,6 +34507,17 @@ paths:
           sale keeps its quotations. `customer_id` may also be the sale's own customer even if it was
           made `Inactive` after the sale was saved. A `Pending` sale has taken no stock yet, so the whole quantity is
           checked.
+
+        **Commission (QA P8-26):** worked out by the API from the general setup commission type; the sent
+        `total_commission[]` / `grand_total_commission` amounts are not used.
+        - `Commission %`: `commission[i]` is the line's rate (0-100); commission = quantity × unit price ×
+          rate / 100.
+        - `Comm./PCS`: `commission[i]` is the commission of one piece, at most the unit price; commission =
+          quantity × rate.
+        - `Fixed Comm`: `total_commission[i]` is the line's commission, at most quantity × unit price.
+        - Commission off (`sales_commission` not `Yes`): 0.
+        - E.g. 1 × 1000 at 5 % saves 50 on the line and the sale; a line commission over the line value is
+          `422` ("The commission of line 1 must not be more than the line value (1000).").
 
         **What the save does:**
 
@@ -34377,12 +34628,14 @@ paths:
                   - $ref: "#/components/schemas/ErrorEnvelope"
               examples:
                 stockShortage:
-                  summary: Not enough stock in the sale's store (`errors` is `null`)
+                  summary: Not enough stock in the sale's store (QA P8-15, the reason is in `errors.stock` too)
                   value:
                     code: 422
                     success: false
-                    message: "Not enough stock for product 1, batch 12 in store 1 (stock 0)."
-                    errors: null
+                    message: "Not enough stock for Rice 5kg, batch B-1 in Karamtola (in stock 0, needed 6)."
+                    errors:
+                      stock:
+                        - "Not enough stock for Rice 5kg, batch B-1 in Karamtola (in stock 0, needed 6)."
                 quotation:
                   summary: Quotation sent
                   value:
@@ -34393,12 +34646,14 @@ paths:
                       sales_quatation_id:
                         - The sales quatation id field is prohibited.
                 stock:
-                  summary: Not enough stock in the sale's store
+                  summary: Not enough stock in the sale's store (QA P8-15, the reason is in `errors.stock` too)
                   value:
                     code: 422
                     success: false
-                    message: Not enough stock for product 1, batch 12 in store 1 (stock 4).
-                    errors: null
+                    message: "Not enough stock for Rice 5kg, batch B-1 in Karamtola (in stock 4, needed 6)."
+                    errors:
+                      stock:
+                        - "Not enough stock for Rice 5kg, batch B-1 in Karamtola (in stock 4, needed 6)."
 
         "500":
           description: Saving failed; nothing is saved. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
@@ -34853,6 +35108,10 @@ paths:
           here (`500`), as on the web.
         - The response `data` is the same as `GET /delivery-challans/{id}`.
 
+        **Challan date (QA P8-22):** `challan_date` can't be before the sale's `sales_date` (goods go out
+        after the sale), else `422` on `challan_date`: "The challan date can't be before the sale date
+        (2026-12-20)." A later date is fine; the opening date rule still applies.
+
         Required permission: `module:sales-transaction.menu:delivery-challan.permission:create`
       operationId: createDeliveryChallan
 
@@ -35102,6 +35361,10 @@ paths:
         - Everything is saved in **one transaction** (`500` when it fails, also on a PHP error; the
           transaction is rolled back and nothing is saved).
         - The response `data` is the same as `GET /delivery-challans/{id}`.
+
+        **Challan date (QA P8-22):** `challan_date` can't be before the sale's `sales_date` (goods go out
+        after the sale), else `422` on `challan_date`: "The challan date can't be before the sale date
+        (2026-12-20)." A later date is fine; the opening date rule still applies.
 
         Required permission: `module:sales-transaction.menu:delivery-challan.permission:edit`
       operationId: updateDeliveryChallan
@@ -35982,6 +36245,13 @@ paths:
         - Each row's `credit` can't be more than that voucher's due after returns (the customer's advance
           balance already taken off the oldest dues, as the web form shows them).
 
+        **Limits (QA P8-19):** `credit_total` and `credit[]` are at most `99,999,999,999,999`
+        ("The payment must not be greater than 99,999,999,999,999.") and, when above 0, at least
+        `0.000001` (the columns keep 6 decimal places; "The payment is too small: the smallest amount
+        is 0.000001."). A voucher (the same `sale_form_id` and `sale_voucher_id`) can be in one row
+        only: `[6, 6]` is `422` "Voucher 6 is in more than one row. Send it once, with the whole
+        amount." (two rows used to pass, each within the due, and the sale's due went below 0).
+
         Required permission: `module:sales-transaction.menu:receive-sales-payment.permission:create`
       operationId: createSalesPayment
 
@@ -36317,6 +36587,13 @@ paths:
         - When it fails (also on a PHP error) nothing is changed and the API returns `500`.
 
         Only payments the list shows can be updated (see `SalesPaymentId`); any other returns `404`.
+
+        **Limits (QA P8-19):** `credit_total` and `credit[]` are at most `99,999,999,999,999`
+        ("The payment must not be greater than 99,999,999,999,999.") and, when above 0, at least
+        `0.000001` (the columns keep 6 decimal places; "The payment is too small: the smallest amount
+        is 0.000001."). A voucher (the same `sale_form_id` and `sale_voucher_id`) can be in one row
+        only: `[6, 6]` is `422` "Voucher 6 is in more than one row. Send it once, with the whole
+        amount." (two rows used to pass, each within the due, and the sale's due went below 0).
 
         Required permission: `module:sales-transaction.menu:receive-sales-payment.permission:edit`
       operationId: updateSalesPayment
@@ -41871,6 +42148,9 @@ paths:
       description: |
         Posted at once: Dr Loan Stock / Cr Inventory Stock and the goods out of the store.
 
+        **Customer (QA P10-06):** `customer_id` must be an `Approved` customer; an Inactive or Pending one is
+        `422` on `customer_id`: "The customer is Inactive. Pick an Approved customer."
+
         Required permission: `module:loan-transaction.menu:loan.permission:create`
 
         **Frontend: the form**
@@ -42800,6 +43080,9 @@ paths:
       description: |
         Same body as create. Reverses the postings, saves and posts again; the loan's own
         quantities count as in stock. Refused when goods of the loan have been returned.
+
+        **Customer (QA P10-06):** the loan's own customer is accepted even if it was made Inactive later;
+        changing to another customer needs an `Approved` one (`422` on `customer_id` otherwise).
 
         Required permission: `module:loan-transaction.menu:loan.permission:edit`
 
@@ -45716,14 +45999,30 @@ paths:
         - the same input as the web form: `branch_id`, `account_id` (an id or `All`) and `date_range`;
         - the period: `date_range` split on `-`; a period that starts before the company opening date starts at it;
         - `opening` = `helper::getOpeningBalance()` (opening balances + general ledger before the period);
-        - `rows` = `AccountReportService::getAccountLedgerNew()`, each row as the web table shows it: `sl`, the
-          voucher type / number / "voucher for" and its show page (`route`, `show_url`), the running `balance`;
-          ordered by date (as the web table sorts it);
-        - the grand totals; dates formatted by `helper::get_php_date()`, amounts by `helper::pricePrint()`
+        - `rows` = the rows of `AccountReportService::getAccountLedgerNew()` (the same queries), one page of them,
+          each row as the web table shows it: `sl`, the voucher type / number / "voucher for" and its show page
+          (`route`, `show_url`), the running `balance`; ordered by date, then ledger id (as the web table sorts it);
+        - the grand totals (of the whole period, on every page); dates formatted by `helper::get_php_date()`, amounts by `helper::pricePrint()`
           (the `*_formatted` fields, as on the web page).
 
-        All rows come at once (no pages), as on the web page. With no opening and no row, `message` is
-        `No results found for the selected criteria.`
+        **Purchase returns (QA P13-06):** purchase returns (`voucher_type` "Purchase Return", `PRID…`) and purchase
+        returns without reference ("Purchase Return (No Ref)", `PRWR…`, `show_url` null: no web page) are in
+        `rows` with their supplier, Accounts Payable, Inventory Stock, deduction and cash refund lines. Before,
+        neither came out, so Accounts Payable and Inventory Stock did not match the Trial Balance.
+
+        **Pages (QA P17-01 / P17-09):** `page` and `per_page` (default 100, at most 500); `meta` gives the page,
+        the page count and `total` (rows of the period). MySQL sorts the rows, cuts out the page and works out the
+        running balance and the totals, so only one page is read into memory. `sl` and `balance` go on over the
+        pages: page 3 of 100 starts at `sl` 201, its first `balance` = `opening` + debit - credit of rows 1 to 201.
+        `total_debit`, `total_credit` and `closing_balance` are the whole period's on every page. A page after the
+        last one has no rows (`meta.from` / `meta.to` null) but the same totals. Before, every row came at once: a
+        year of a busy company went over the server's memory (500) and a month's 15,000+ rows froze the browser.
+
+        Index (migration `2026_12_22_000001_add_form_date_index_to_general_ledgers_table`, run `php artisan migrate`):
+        `general_ledgers (company_id, form_id, date, branch_id, account_id, deleted_at)`, so `account_id` `All`
+        reads only the period's lines of each voucher kind, not the whole table.
+
+        With no opening and no row in the period, `message` is `No results found for the selected criteria.`
 
         **Branches:** the user's Spatie branch permissions (superadmin: every branch). `All` = the user's branches,
         for the rows and the opening balance; another `branch_id` gives `422`. The web page uses the same branches.
@@ -45753,6 +46052,23 @@ paths:
           schema:
             type: string
           example: 01/01/2026 - 12/31/2026
+        - name: page
+          in: query
+          required: false
+          description: The page, from 1 (QA P17-01).
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: per_page
+          in: query
+          required: false
+          description: Rows per page (QA P17-01).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
       responses:
         '200':
           description: The report
@@ -45775,7 +46091,7 @@ paths:
                             items:
                               type: object
                               properties:
-                                sl: {type: integer}
+                                sl: {type: integer, description: 'Row number in the whole period (page 3 of 100 starts at 201).'}
                                 date: {type: string, format: date}
                                 date_formatted: {type: string}
                                 voucher_no: {type: string}
@@ -45797,17 +46113,19 @@ paths:
                                 memo: {type: string}
                                 debit: {type: number}
                                 credit: {type: number}
-                                balance: {type: number, description: 'Running balance from the opening.'}
+                                balance: {type: number, description: 'Running balance from the opening, over the whole period (not only this page).'}
                                 debit_formatted: {type: string}
                                 credit_formatted: {type: string}
                                 balance_formatted: {type: string}
-                          total_debit: {type: number}
-                          total_credit: {type: number}
-                          closing_balance: {type: number, description: 'opening + total_debit - total_credit'}
+                          total_debit: {type: number, description: 'The whole period (every page).'}
+                          total_credit: {type: number, description: 'The whole period (every page).'}
+                          closing_balance: {type: number, description: 'opening + total_debit - total_credit (the whole period).'}
                           total_debit_formatted: {type: string}
                           total_credit_formatted: {type: string}
                           closing_balance_formatted: {type: string}
                           message: {type: [string, 'null']}
+                          meta:
+                            $ref: '#/components/schemas/PaginationMeta'
               example:
                 code: 200
                 success: true
@@ -45827,6 +46145,7 @@ paths:
                   total_credit_formatted: '300.00'
                   closing_balance_formatted: '1,400.00'
                   message: null
+                  meta: {current_page: 1, last_page: 1, per_page: 100, total: 2, from: 1, to: 2}
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -45843,6 +46162,7 @@ paths:
                 message: Validation Failed.
                 errors:
                   branch_id: [The branch was not found or is not one of your branches.]
+                  per_page: [The per page must not be greater than 500.]
                   date_range: ['The date range must be two dates, e.g. 01/01/2026 - 12/31/2026.']
 
   /reports/accounts/trial-balance:
@@ -45963,11 +46283,17 @@ paths:
         and its view `accountReport/incomeStatement`), from `Journal::getChildList()` of income and expense:
 
         - **Sales Revenue**: the sales revenue group's accounts, the cost of goods under `Less Cost of goods sold`
-          (without sign), its `Sub-Total`, then `Gross Profit / Loss` (when not 0);
+          (debit - credit, with its sign), its `Sub-Total`, then `Gross Profit / Loss` (when not 0);
         - **Expenses**: each expense group (when it has a debit) with its accounts and the groups under it, `Sub-Total`;
         - **Income**: the other income groups the same way, `Sub-Total`;
         - `Net Expenses` (expense - other income) and `Operating Profit / Loss` (when not 0; with its sign as
           `net_profit`, a loss negative and in brackets in `balance_formatted`; the web page shows it without its sign).
+
+        **Signs (QA P13-01):** income accounts are credit - debit and the cost of goods is debit - credit, each with
+        its sign. A Sales Return (a debit) is negative and lowers `sub_total_sales` (e.g. `Sales Return -13,500.00`);
+        a credit on Cost of Goods (a stock-up adjustment) makes `sub_total_cost_of_goods` smaller, even negative;
+        a debit on an other income account lowers `sub_total_other_income`. Before, the cost of goods and the other
+        income were taken without sign and Sales Return was flipped, so a return raised the profit.
 
         Only accounts with an amount are rows (as the web page).
 
@@ -46450,6 +46776,12 @@ paths:
         debit) and the note. Only a voucher of the user's company and branches (else `404`). The web page shows no memo (it does
         not load it); here each line has its memo. Its Prepared By / Approved By are always empty on the web page
         (the voucher has no such relations), so they are not here.
+
+        **Voucher names (QA P13-07):** `voucher_type` / `voucher_no` / `voucher_url` name the voucher itself: a sale is
+        `Sales` `SAID…` (before, `Customer Payment` with the payment's `SAIP…`); opening inventory `Opening Inventory`
+        `IOID…`, transfers `Transfer In` / `Transfer Out` `TRID…`, `Sales Return Without Reference` `SRWR…` and
+        `Purchases Return Without Reference` `PRWR…` (no web page: `voucher_url` null) — before all `N/A`. A deleted
+        voucher is still `N/A`. The same names are in the list (`GET /reports/accounts/journal-check`).
 
         Required permission: `module:accounts-report.menu:journal-check.permission:view`
       security:
@@ -47941,10 +48273,11 @@ paths:
 
         - The sale lines and, as the web controller adds them, the sale return lines (filtered by the supervisor / SR / the user's SRs).
         - Each line has its own `commission_rate`; a return line (no commission) has `0` (the web view shows the rate of the line before it).
-        - The return lines are filtered by the supervisor's SRs, the SR or (without the all-employees access) the user's SRs; when that list is empty (a supervisor with no SR, a user with no SR) they are not filtered, as the web controller.
+        - The return lines are filtered by the supervisor's SRs, the SR or (without the all-employees access) the user's SRs. A `supervisor_id` whose supervisor has no SR gives no return line (QA P15-05); for a user with no SR they are not filtered, as the web controller.
         - Only the user's company (the report's SQL filters its company; the web page's did not).
         - A user without the all-employees access sees only the sales of their SRs (`sr_ids`); a user with no SR gets no row (on the web page too).
-        - A `supervisor_id` whose supervisor has no SR gives no sale line (on the web page too); the return lines are then not filtered (see above).
+        - A `supervisor_id` whose supervisor has no SR gives an empty report (QA P15-05): before, the sales without an SR (saved with `sr_id` 0) came in.
+        - A line sold at price 0 (or with quantity 0) has `commission_rate` 0 and `net_unit_price` 0 (QA P15-05): before, one such line with a commission gave `500` "Division by zero".
         - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch), for the web page too.
 
         Export: `GET /export?module=sales-report&menu=sales-commission-report&type=all` (see `/export`).
@@ -50029,6 +50362,7 @@ paths:
         **Same code as the web page:** the input, the dates (a period that starts before the company opening date starts at it), and the rows, sums and if-rules of the web view; the web page's bugs are kept (listed below). Report title, company info and date format are left to the frontend (the company comes from `GET /me`). Each amount is a number and `<key>_formatted` (as the view prints it).
 
         - A row per voucher with a due (grand total, total payment, present due); with `customer_id=All` with its customer.
+        - A sales return is taken off its sale (QA P16-01): its credit is in the sale's `total_payment` and lowers its `present_due`, its cash refund is in the sale's `grand_total`, so the due is the Customer Ledger's. Before, the return was a voucher of its own (below 0) and was left out. The vouchers are told apart by their form too (a receive voucher, an opening or a return without reference with the same id is not the sale).
         - The opening is the vouchers due before the period (the report's `Opening` query). `customer_id=All`: a customer's `opening` is on its first row and in `total_opening`; a customer due before the period only has a row of its own (no period amounts).
         - One customer: `type: opening` first (dated `from_date`, the opening vouchers summed, no voucher), then `type: voucher` rows: `date` is the voucher's first sale entry, `id` / `voucher_no` / `show_url` the sale (`null` for voucher `0`, an opening balance entry). The totals include the opening line.
         - (The web page shows `0` openings, no opening line, today's date and a link by the payment detail id.)
@@ -51874,6 +52208,7 @@ paths:
         **Same code as the web page:** the input, the dates (a period that starts before the company opening date starts at it), and the rows, sums and if-rules of the web view; the web page's bugs are kept (listed below). Report title, company info and date format are left to the frontend (the company comes from `GET /me`). Each amount is a number and `<key>_formatted` (as the view prints it).
 
         - A row per purchase voucher with a due (grand total, total payment, present due); with `supplier_id=All` with its supplier.
+        - A purchase return is taken off its purchase (QA P16-01): its credit is in the purchase's `total_payment` and lowers its `present_due`, its cash refund is in the purchase's `grand_total`, so the due is the Supplier Ledger's. Before, the return was a voucher of its own (below 0) and was left out. The vouchers are told apart by their form too (a payment voucher, an opening or a return without reference with the same id is not the purchase).
         - The opening is the vouchers due before the period (the report's `Opening` query). `supplier_id=All`: a supplier's `opening` is on its first row and in `total_opening`; a supplier due before the period only has a row of its own (no period amounts).
         - One supplier: `type: opening` first (dated `from_date`, the opening vouchers summed, no voucher), then `type: voucher` rows: `date` is the voucher's first purchase entry, `purchase_id` / `voucher_no` / `show_url` the purchase (`null` for voucher `0`, an opening balance entry). The totals include the opening line.
         - (The web page shows `0` openings, no opening line and today's date.)
@@ -52364,8 +52699,8 @@ paths:
         - BOMs
       summary: Upload a BOM document (step 1 of 2)
       description: |
-        Uploads an image to the user's temporary folder (`public/uploads/bom/tmp/{user}/{uuid}.{ext}`), scaled to
-        fit 500×500 like the web upload. Send the returned `path` as `documents` to `POST /boms` or
+        Uploads an image to the user's temporary folder (`public/uploads/bom/tmp/{user}/{uuid}.{ext}`),
+        **saved as uploaded** (same pixels and bytes, not scaled down, so a scanned bill stays readable). Send the returned `path` as `documents` to `POST /boms` or
         `PUT /boms/{id}`; the file is then moved to `public/uploads/bom/{id}/`. Temporary files that are never
         used are deleted after 24 hours by the `uploads:clean-tmp` command.
 
@@ -53046,8 +53381,8 @@ paths:
         - WIPs
       summary: Upload a WIP document (step 1 of 2)
       description: |
-        Uploads an image to the user's temporary folder (`public/uploads/wip/tmp/{user}/{uuid}.{ext}`), scaled to
-        fit 500×500 like the web upload. Send the returned `path` as `documents` to `POST /wips` or
+        Uploads an image to the user's temporary folder (`public/uploads/wip/tmp/{user}/{uuid}.{ext}`),
+        **saved as uploaded** (same pixels and bytes, not scaled down, so a scanned bill stays readable). Send the returned `path` as `documents` to `POST /wips` or
         `PUT /wips/{id}`; the file is then moved to `public/uploads/wip/{id}/`. Temporary files that are never
         used are deleted after 24 hours by the `uploads:clean-tmp` command.
 
