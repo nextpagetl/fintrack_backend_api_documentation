@@ -2771,14 +2771,32 @@ paths:
         Only `Approved` sales and purchases count, as in the accounts (a `Pending` sale is posted
         only when approved); collection and receivables / payables come from posted records.
 
+        **Branches:** only the data of the user's branches is counted (their branch access permissions, as in
+        `GET /sales` and `GET /purchases`); a super admin gets every branch. A user with no branch gets zeros
+        and empty lists.
+
+        **Permission of each part:** a part the user may not see is an empty array (`[]`); its key is always there.
+
+        | Part | Needs |
+        |---|---|
+        | `business_summary`: `totalSales`, `totalCollection`, `totalAccountsReceivables` | sales `view` |
+        | `business_summary`: `totalPurchases`, `totalAccountsPayables` | purchases `view` |
+        | `sales_and_collection`: `sales`, `collections` | sales `view` |
+        | `top_products` | sales `view` and product `view` (both) |
+        | `top_customers` | sales `view` and customer `view` (both): `module:customer-manage.menu:customer.permission:view` |
+        | `recent_transactions` | sales `view` for the `sale` rows, purchases `view` for the `purchase` rows |
+        | `inventory_alert` | product `view` |
+        | both `dates` lists | any of the three |
+
         Amounts and quantities are returned as decimal strings (for example `"21754.0000"`).
         The first entry of each `business_summary` sales/purchases/collection array is the
-        number `0`. Lists are not paginated.
+        number `0` (when the array is not empty). Lists are not paginated.
 
         A super admin (`role_id = 1`) gets the same dashboard, of the one company the app runs.
 
-        Required permission (either one): `module:sales-transaction.menu:sales.permission:view` or
-        `module:purchases-manage.menu:purchases.permission:view`. Without both: `403`.
+        Required permission (any one): `module:sales-transaction.menu:sales.permission:view`,
+        `module:purchases-manage.menu:purchases.permission:view` or
+        `module:product-manage.menu:product.permission:view`. Without all three: `403`.
       operationId: getDashboard
 
       security:
