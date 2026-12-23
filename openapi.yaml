@@ -743,6 +743,10 @@ paths:
         user has no Spatie role assigned (for example users that only have an old
         `user_roles` role); such users get `403` on every permission-protected endpoint.
 
+        `role.status` is `Active` or `Inactive`. The permissions of an `Inactive` role are still listed, but they
+        give no access (`403`) until the role is `Active` again. The `superadmin` role has every permission,
+        also when its `permissions` is empty.
+
         `company` holds the name, address, phone and email of the user's company
         (company settings), or `null` when no company is found.
 
@@ -792,6 +796,7 @@ paths:
                         role_id: 3
                         role:
                           name: Test Manager
+                          status: Active
                           permissions:
                             module:
                               system-configuration:
@@ -840,7 +845,7 @@ paths:
                               name: test
                             - id: 8
                               name: test
-                        status: Approved
+                        status: Active
                         email_verified_at: null
                 withoutRole:
                   summary: User without a Spatie role
@@ -879,7 +884,7 @@ paths:
                           receive_voucher_approval: Auto Approval
                           accounts_receivable: 10
                           accounts_payable: 11
-                        status: Approved
+                        status: Active
                         email_verified_at: null
 
         "401":
@@ -60547,6 +60552,11 @@ components:
             name:
               type: string
               example: Test Manager
+            status:
+              type: string
+              enum: [Active, Inactive]
+              description: An `Inactive` role gives no access, though its permissions are listed.
+              example: Active
             permissions:
               $ref: "#/components/schemas/PermissionTree"
         column_view_config:
@@ -60675,7 +60685,8 @@ components:
               example: [{id: 7, name: test}, {id: 8, name: test}]
         status:
           type: string
-          example: Approved
+          enum: [Active, Inactive]
+          example: Active
         email_verified_at:
           type: [string, "null"]
           format: date-time
