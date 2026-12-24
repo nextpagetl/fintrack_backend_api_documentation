@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: FinTrack360 Backend API
-  version: 1.43.0
+  version: 1.44.0
   description: |
     FinTrack360 Backend REST API Documentation.
 
@@ -1029,7 +1029,9 @@ paths:
         |---|---|---|---|
         | `customer-manage` | `customer-group` | `GET /customer-groups` | `id` (SL), `name` (Name), `status` (Status) |
         | `customer-manage` | `customer` | `GET /customers` | `id` (SL), `customer_group` (Customer Group), `code` (Code), `name` (Name), `branch` (Branch), `email` (E-mail), `address` (Address), `phone` (Phone), `tax_identification_number` (Tax Identification Number), `status` (Status) |
+        | `customer-manage` | `customer-media` | `GET /customer-media` | `id` (Serial), `name` (Customer Media Name), `status` (Status) |
         | `system-configuration` | `user-role` | `GET /roles` | `id` (SL), `name` (Name), `status` (Status) |
+        | `system-configuration` | `user` | `GET /users` | `id` (Serial), `role` (Admin role), `company` (Company category), `name` (Full Name), `email` (E-mail), `phone` (Phone), `status` (Status) |
         | `supplier-manage` | `supplier-group` | `GET /supplier-groups` | `id` (SL), `name` (Name), `status` (Status) |
         | `supplier-manage` | `supplier` | `GET /suppliers` | `id` (SL), `supplier_group` (Supplier Group), `code` (Code), `name` (Name), `branch` (Branch), `email` (E-mail), `address` (Address), `phone` (Phone), `tax_identification_number` (Tax Identification Number), `contact_person` (Contact Person), `status` (Status) |
         | `product-manage` | `product-category` | `GET /product-categories` | `id` (SL), `name` (Name), `parent_name` (Parent Category), `priority` (Priority), `status` (Status) |
@@ -1065,10 +1067,12 @@ paths:
         | `opening` | `supplier-opening` | `GET /supplier-openings` | `id` (SL), `date` (Date), `voucher_no` (Voucher No), `name` (Name), `opening_balance` (Supplier Opening Balance), `total_balance` (Opening Balance) |
         | `opening` | `inventory-opening` | `GET /inventory-openings` | `id` (SL), `date` (Order Date), `voucher_no` (Voucher No), `name` (Name), `batch_no` (Batch No), `branch` (Branch), `store` (Store), `grand_total` (Quantity) |
         | `purchases-manage` | `purchases-requisition` | `GET /purchases-requisitions` | `id` (SL), `purchases_order_status` (Status), `requisition_status` (Requisition Status), `requisition_date` (Requisition Date), `voucher_no` (Voucher No.), `department` (Department), `branch` (Branch), `total_qty` (Total Quantity), `note` (Note) |
+        | `purchases-manage` | `purchases-orders` | `GET /purchases-orders` | `id` (Serial), `purchases_status` (Status), `order_status` (Order Status), `order_date` (Order Date), `voucher_no` (Voucher No.), `supplier` (Supplier), `branch` (Branch), `grand_total` (Total), `total_qty` (Total Quantity), `note` (Note) |
         | `purchases-manage` | `purchases` | `GET /purchases` | `id` (SL), `purchases_status` (Payment Status), `mrr_status` (MRR Status), `purchase_date` (Purchases Date), `voucher_no` (Voucher No.), `supplier` (Supplier), `voucher_reference` (Voucher Reference.), `payment_type` (Payment Type), `branch` (Branch), `store` (Store), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `subtotal` (Subtotal), `discount` (Discount), `grand_total` (Grand Total), `total_qty` (Total Quantity), `paid_amount` (Paid Amount), `due_amount` (Due Amount) |
         | `purchases-manage` | `purchases-mrr` | `GET /purchases-mrrs` | `id` (SL), `status` (Status), `order_date` (Order Date), `voucher_no` (Voucher No.), `branch` (Branch), `store` (Store), `purchases_voucher` (Purchases Voucher), `total_qty` (Total Quantity), `note` (Note) |
         | `purchases-manage` | `purchases-payment` | `GET /purchases-payments` | `id` (SL), `status` (Payment Status), `date` (Payment Date), `voucher_no` (Voucher No.), `supplier` (Supplier), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `branch` (Branch), `credit` (Total Payment) |
         | `purchases-manage` | `inventory-adjustment` | `GET /inventory-adjustments` | `id` (SL), `status` (Adjustment Status), `date` (Adjustment Date), `voucher_no` (Voucher No.), `branch` (Branch), `store` (Store), `adjustment_type` (Adjustment Type), `reason` (Reason), `subtotal` (Subtotal), `total_qty` (Total Quantity), `grand_total` (Total), `note` (Note) |
+        | `sales-transaction` | `sales-quotation` | `GET /sales-quatations` | `id` (Serial), `quatation_status` (Quotation Status), `sales_status` (Sales Status), `quatation_date` (Quotation Date), `voucher_no` (Voucher No.), `customer` (Customer), `branch` (Branch), `bank` (Bank), `grand_total` (Total), `note` (Note) |
         | `sales-transaction` | `sales` | `GET /sales` | `id` (Serial), `sales_status` (Sales Status), `challan_status` (Challan Status), `sales_date` (Sales Date), `voucher_no` (Voucher No.), `customer` (Customer), `branch` (Branch), `store` (Store), `payment_type` (Payment Type), `bank` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `subtotal` (Subtotal), `total_qty` (Total Quantity), `grand_total` (Total), `note` (Note) |
         | `sales-transaction` | `delivery-challan` | `GET /delivery-challans` | `id` (Serial), `receive_status` (Status), `challan_date` (Challan Date), `voucher_no` (Voucher No.), `customer` (Customer), `branch` (Branch), `store` (Store), `delivery_location` (Delivery Location), `total_qty` (Challan Qty), `note` (Note) |
         | `sales-transaction` | `pending-cheque` | `GET /sales-pending-cheques` | `id` (Serial), `status` (Payment Status), `receive_date` (Receive Date), `cheque_date` (Cheque Date), `voucher_no` (Voucher No.), `customer` (Customer), `bank` (Bank), `cheque_number` (Cheque Number), `payment` (Payment), `note` (Note) |
@@ -1096,6 +1100,7 @@ paths:
         | `sales-report` | `sales-ledger-by-customer` | `GET /reports/sales/sales-ledger-by-customer` | `customer_name` (Customer), `sr_name` (Sales Representative), `total_quantity` (Quantity), `average_unit_price` (Unit Price), `total_price` (Total Price) |
         | `sales-report` | `sales-transaction-details` | `GET /reports/sales/sales-transaction-details` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `customer_name` (Customer), `sr_name` (Sales Representative), `product_name` (Product), `brand_name` (Brand), `category_name` (Category), `batch_name` (Batch), `branch_name` (Branch), `store_name` (Store), `quantity` (Quantity), `unit_price` (Unit Price), `amount` (Amount), `balance` (Balance) |
         | `sales-report` | `sales-only-transaction` | `GET /reports/sales/sales-only-transaction` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `customer_name` (Customer), `sr_name` (Sales Representative), `product_name` (Product), `brand_name` (Brand), `category_name` (Category), `batch_name` (Batch), `branch_name` (Branch), `store_name` (Store), `quantity` (Quantity), `unit_price` (Unit Price), `amount` (Amount), `balance` (Balance) |
+        | `sales-report` | `sales-return-only-transaction` | `GET /reports/sales/sales-return-only-transaction` | `id` (SL), `date` (Date), `voucher_no` (Voucher No), `branch_name` (Branch), `store_name` (Store), `customer_name` (Customer), `product_name` (Product), `brand_name` (Brand), `category_name` (Category), `batch_no` (Batch), `quantity` (Return Qty), `unit_price` (Unit Price), `total_price` (Total Price), `balance` (Balance) |
         | `sales-report` | `sales-commission-report` | `GET /reports/sales/sales-commission-report` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `sr_name` (Sales Representative), `customer_name` (Customer), `product_name` (Product), `batch_name` (Batch), `category_name` (Category), `brand_name` (Brand), `branch_name` (Branch), `store_name` (Store), `pack_size` (Pack Size), `pack_no` (Pack No), `quantity` (Quantity), `unit_price` (Unit Price), `total_price` (Total Price), `commission_rate` (Commission Rate), `net_unit_price` (Net Unit Price), `net_total_price` (Net Total Price), `commission` (Commission) |
         | `sales-report` | `sales-commission-report-by-customer` | `GET /reports/sales/sales-commission-report-by-customer` | `customer_name` (Customer), `total_quantity` (Quantity), `commission` (Commission), `total_price` (Total Price) |
         | `sales-report` | `sales-ledger-by-sr` | `GET /reports/sales/sales-ledger-by-sr` | `sr_name` (Sales Representative), `total_quantity` (Quantity), `total_price` (Total Price) |
@@ -1112,6 +1117,12 @@ paths:
         | `inventory-report` | `transfer-send-ledger` | `GET /reports/inventory/transfer-send-ledger` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `from_branch` (From Branch), `from_store` (From Store), `to_branch` (To Branch), `to_store` (To Store), `product_name` (Product), `batch_name` (Batch), `quantity` (Transfer Qty), `balance` (Balance) |
         | `inventory-report` | `transfer-received-ledger` | `GET /reports/inventory/transfer-received-ledger` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `to_branch` (To Branch), `to_store` (To Store), `from_branch` (From Branch), `from_store` (From Store), `product_name` (Product), `batch_name` (Batch), `quantity` (Transfer Qty), `balance` (Balance) |
         | `inventory-report` | `purchase-report-details` | `GET /reports/inventory/purchase-report-details` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `supplier_name` (Supplier), `product_name` (Product), `batch_name` (Batch), `store_name` (Store), `unit_price` (Unit Price), `total_price` (Total Price), `quantity` (Purchases Qty), `balance` (Balance) |
+        | `inventory-report` | `purchase-return-only-report` | `GET /reports/inventory/purchase-return-only-report` | `id` (SL), `date` (Date), `voucher_no` (Voucher No), `branch_name` (Branch), `store_name` (Store), `supplier_name` (Supplier), `product_name` (Product), `batch_no` (Batch), `quantity` (Return Qty), `balance` (Balance) |
+        | `inventory-report` | `loan-return-only-ledger` | `GET /reports/inventory/loan-return-only-ledger` | `id` (SL), `date` (Date), `voucher_no` (Voucher No), `party_name` (Customer / Supplier), `sr_name` (Sales Representative), `product_name` (Product), `batch_no` (Batch), `store_name` (Store), `quantity` (Return Qty), `unit_price` (Unit Price), `amount` (Amount) |
+        | `inventory-report` | `loan-only-ledger` | `GET /reports/inventory/loan-only-ledger` | `id` (SL), `date` (Date), `voucher_no` (Voucher No), `party_name` (Customer / Supplier), `sr_name` (Sales Representative), `product_name` (Product), `batch_no` (Batch), `store_name` (Store), `quantity` (Loan Qty), `unit_price` (Unit Price), `amount` (Amount) |
+        | `inventory-report` | `loan-ledger-details` | `GET /reports/inventory/loan-ledger-details` | `id` (SL), `date` (Date), `voucher_no` (Voucher No), `party_name` (Customer / Supplier), `sr_name` (Sales Representative), `product_name` (Product), `batch_no` (Batch), `store_name` (Store), `quantity` (Loan Qty), `unit_price` (Unit Price), `amount` (Amount), `balance` (Balance) |
+        | `inventory-report` | `loan-report-by-customer` | `GET /reports/inventory/loan-report-by-customer` | `customer_name` (Customer), `sr_name` (Sales Representative), `total_quantity` (Total Quantity), `average_unit_price` (Average Unit Price), `total_price` (Total Price) |
+        | `inventory-report` | `loan-report-by-product` | `GET /reports/inventory/loan-report-by-product` | `product_name` (Product), `total_quantity` (Total Quantity), `average_unit_price` (Average Unit Price), `total_price` (Total Price) |
         | `inventory-report` | `supplier-ledger-details` | `GET /reports/inventory/supplier-ledger-details` | `sl` (SL), `date` (Date), `voucher_no` (Payment Voucher), `purchase_voucher_no` (Purchases Voucher), `payment_type` (Payment Type), `memo` (Memo), `name` (Name), `address` (Address), `phone` (Contact Number), `opening` (Opening Balance), `payable` (Payable), `paid` (Paid), `balance` (Balance) |
         | `inventory-report` | `supplier-ledger-with-pending-payment` | `GET /reports/inventory/supplier-ledger-with-pending-payment` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `purchase_voucher_no` (Invoice No), `payment_type` (Payment Type), `memo` (Memo), `name` (Name), `address` (Address), `phone` (Contact Number), `opening` (Opening Balance), `cheque_payment` (Cheque Payment), `balance` (Balance) |
         | `inventory-report` | `supplier-payment-only-ledger` | `GET /reports/inventory/supplier-payment-only-ledger` | `sl` (SL), `date` (Date), `voucher_no` (Payment Voucher), `purchase_voucher_no` (Purchases Voucher), `payment_type` (Payment Type), `memo` (Memo), `name` (Name), `address` (Address), `phone` (Contact Number), `opening` (Opening Balance), `payable` (Payable), `paid` (Paid), `balance` (Balance) |
@@ -1126,7 +1137,8 @@ paths:
         = `total_debit` / `total_credit` / `closing_balance`); these two rows have no SL and are in the file even
         when the period has no ledger row. Debit, Credit and Balance are numbers. Only `type=all`: the ledger rows
         have no id, so `type=range` returns `422` (`This menu can only be exported with type all.`). The PDF's
-        "Total" counts the ledger rows only.
+        "Total" counts the ledger rows only. The file has the rows of every page of the report (`page` / `per_page`
+        are not used here).
 
         **Accounts reports** (`trial-balance`, `income-statement`, `balance-sheet-period`, `balance-sheet`,
         `journal-check`, `money-receipt-by-customer`, `money-receipt-pending-cheque`): the rows of the report
@@ -1147,7 +1159,7 @@ paths:
         Opening Balance and Grand-Total rows, only `type=all`); file name `customer-pending-cheque`, permission
         `module:sales-report.menu:customer-pending-cheque.permission:view`.
 
-        **Sales and Inventory reports** (the 24 menus of `GET /reports/sales/...` and `GET /reports/inventory/...` above):
+        **Sales and Inventory reports** (the 31 menus of `GET /reports/sales/...` and `GET /reports/inventory/...` above):
         the rows of the report, so the report's query must be sent too (same rules, `422` and `500` as the report;
         the dynamic layer fields of the inventory reports too). Only `type=all` (`type=range` returns `422`).
         - The tree reports (`sales-ledger-by-product`, `sales-ledger-by-customer`, `sales-commission-report-by-customer`,
@@ -1155,10 +1167,19 @@ paths:
         - The ledgers with an opening (`customer-ledger-details`, `customer-ledger-with-pending-cheque`, the supplier ledgers)
           start with an **Opening Balance** row with one customer / supplier; `customer-ledger-with-pending-cheque` with one
           customer ends with its **Net-Total:** row (its pending cheques are in the API only).
+        - The return and loan reports (`sales-return-only-transaction`, `purchase-return-only-report`,
+          `loan-return-only-ledger`, `loan-only-ledger`, `loan-ledger-details`, `loan-report-by-customer`,
+          `loan-report-by-product`) take the report's `from_date` + `to_date` (or `fiscal_year_id`) and filters. The file
+          has the rows of every page of the report. `loan-report-by-customer` / `loan-report-by-product` write one row
+          per customer / product; the `products` / `customers` under it are in the API only.
         - Every file ends with the report's Grand-Total row. Amounts and quantities are numbers.
 
         A before / after row whose report data is missing (e.g. the opening of `money-receipt-pending-cheque` with
         `customer_id=All`) is left out of the file.
+
+        **Label of these rows** (`Opening Balance`, `Grand-Total:` ...): when the user's columns do not have the label's
+        own column (e.g. `description`), the label is written in the first exported column the row leaves empty (never
+        in the serial number column).
 
         **Zero values:** a `0` is written as `0` in Excel and CSV (before 1.38.0 it was left empty).
 
@@ -1175,6 +1196,11 @@ paths:
         **Menu `customer`:** the list's filters `customer_group_id`, `branch_id`, `sr_id`,
         `customer_media_id` and `status` can be sent too. `customer_group` and `branch` are exported
         as the customer group / branch name.
+
+        **Menu `customer-media`:** the list's filter `status` can be sent too.
+
+        **Menu `user`:** the list's filters `status` and `role` can be sent too. `role` and `company` are exported as
+        the names. Passwords are never exported.
 
         **Menu `supplier`:** the list's filters `supplier_group_id`, `branch_id`, `division_id`,
         `district_id`, `upazila_id`, `union_id` and `status` can be sent too. `supplier_group` and
@@ -1216,6 +1242,10 @@ paths:
         `branch` are exported as the names; `total_qty` is formatted like the list (e.g.
         `1,221.0000`); `note` is exported as saved (HTML from the web form's note box, e.g.
         `<p>test</p>`).
+
+        **Menu `purchases-orders`:** one row per order, the same rows as the list. The list's filters (`branch_id`,
+        `supplier_id`, `order_status`, `purchases_status`, `from_date`, `to_date` ...) can be sent too. `supplier` and
+        `branch` are exported as the names; `grand_total` and `total_qty` are formatted like the list.
 
         **Menu `purchases`:** one row per purchase, the same rows as the list. Each row also has the
         purchase's `store` (not in the `GET /purchases` response). The list's filters `branch_id`,
@@ -1283,6 +1313,11 @@ paths:
         can be sent too. `customer`, `branch`, `store` and `bank` are exported as the names;
         `subtotal`, `total_qty` and `grand_total` are formatted like the list. The `id` column's
         heading is `Serial` (not `SL`).
+
+        **Menu `sales-quotation`:** one row per quotation, the same rows as the list. The list's filters `branch_id`,
+        `customer_id`, `quatation_status`, `sales_status`, `from_date` and `to_date` can be sent too. `customer` and
+        `branch` are exported as the names; `grand_total` is formatted like the list. `bank` is always empty (a
+        quotation has no bank saved).
 
         **Menu `transfer`:** one row per transfer, the same rows as the list. The list's filters
         `from_branch_id`, `to_branch_id`, `from_store_id`, `to_store_id`, `status`, `from_date` and
@@ -3624,7 +3659,7 @@ paths:
           lists the role names). Remove the branch from those roles first.
 
         Tables checked:
-        - Setup: `stores`, `customers`, `suppliers`, `employees`, `user_manages`, `vehicles`,
+        - Setup: `stores`, `customers`, `suppliers`, `employees`, `vehicles`,
           `fiscal_years`, `chart_of_accounts`
         - Stock: `stocks`, `stock_summaries`, `product_summaries`, `inventory_openings`,
           `inventory_adjustments`, `wips`
@@ -3634,7 +3669,7 @@ paths:
           `sale_returns`, `sale_return_wihout_refs`, `sales_loans`, `sales_loan_returns`,
           `sale_commission_payments`, `credit_notes`, `debit_notes`
         - Service: `service_invoices`, `service_quatations`, `service_payments`
-        - Account: `general_ledgers`, `generals`, `all_vouchers`, `journal_vouchers`,
+        - Account: `general_ledgers`, `generals`, `journal_vouchers`,
           `payment_vouchers`, `receive_vouchers`, `contra_vouchers`, `opening_balances`,
           `temporary_pending_checks`
         - Transfer: `transfer_details`, and `transpfers` (as `from_branch_id` or `to_branch_id`)
@@ -4260,7 +4295,7 @@ paths:
           `sale_return_details`, `sale_return_wihout_refs`, `sale_return_wihout_ref_details`,
           `sales_loans`, `sales_loan_details`, `sales_loan_returns`, `sales_loan_return_details`,
           `delivery_challans`, `delivery_challan_details`, `inovices`, `invoice_details`,
-          `service_invoices`, `pos`, `pos_details`, `generals`, `all_vouchers`, `wips`,
+          `service_invoices`, `pos`, `pos_details`, `generals`, `wips`,
           `transfer_details` and `transpfers` (`from_store_id` / `to_store_id`).
 
         `deleted_by` is set to the logged-in user in the same transaction as the soft delete.
@@ -17896,7 +17931,7 @@ paths:
           example: 1
         - name: voucher_type
           in: query
-          description: Payment Type (`Expense`, `Customer`, `Supplier` - setup data 26).
+          description: Payment Type (`Revenue`, `Customer`, `Supplier` - setup data 27).
           schema:
             type: string
           example: Supplier
@@ -28044,6 +28079,9 @@ paths:
                       role:
                         id: 2
                         name: admin
+                      company:
+                        id: 1
+                        name: test
                       all_employees: 0
                       sv_id: 5
                       sr_ids: [7, 8]
@@ -28054,6 +28092,9 @@ paths:
                       email: test.inactive@example.com
                       phone: null
                       role: null
+                      company:
+                        id: 1
+                        name: test
                       all_employees: 1
                       sv_id: null
                       sr_ids: []
@@ -28188,6 +28229,9 @@ paths:
                   role:
                     id: 2
                     name: admin
+                  company:
+                    id: 1
+                    name: test
                   all_employees: 0
                   sv_id: 4
                   sr_ids: [16, 17]
@@ -28363,6 +28407,9 @@ paths:
                   role:
                     id: 2
                     name: admin
+                  company:
+                    id: 1
+                    name: test
                   all_employees: 0
                   sv_id: 4
                   sr_ids: [16, 17]
@@ -28511,6 +28558,9 @@ paths:
                   role:
                     id: 2
                     name: admin
+                  company:
+                    id: 1
+                    name: test
                   all_employees: 0
                   sv_id: 5
                   sr_ids: [7, 8]
@@ -28578,6 +28628,9 @@ paths:
                   role:
                     id: 2
                     name: admin
+                  company:
+                    id: 1
+                    name: test
                   all_employees: 0
                   sv_id: 5
                   sr_ids: [7, 8]
@@ -49370,6 +49423,8 @@ paths:
         Sale returns and sales returns without reference: one row per stock line a posted return brought back. Only the user's company and branches; a user without *all employees* sees only the
         customers of their own sales reps.
 
+        Export: `GET /export?module=sales-report&menu=sales-return-only-transaction&type=all` (see `/export`).
+
         Required permission: `module:sales-report.menu:sales-return-only-transaction.permission:view`
 
         **Page by page, no limit on the data:** `page` (default 1) and `per_page` (1–2000, default 500). Every row of the
@@ -49511,6 +49566,9 @@ paths:
                                   type: number
                                 total_price:
                                   type: number
+                                balance:
+                                  type: number
+                                  description: 'Running total of `total_price`, going on from the earlier pages (`before`).'
                                 voucher_form:
                                   type: string
                                 voucher_id:
@@ -49571,6 +49629,7 @@ paths:
                       quantity: 1
                       unit_price: 550
                       total_price: 550
+                      balance: 1650
                       voucher_form: sales_return
                       voucher_id: 8
                   meta:
@@ -49615,6 +49674,8 @@ paths:
       description: |
         Posted purchase returns and purchase returns without reference: one row per stock line sent back. Only the user's company and branches; a user without *all employees* sees only the
         customers of their own sales reps.
+
+        Export: `GET /export?module=inventory-report&menu=purchase-return-only-report&type=all` (see `/export`).
 
         Required permission: `module:inventory-report.menu:purchase-return-only-report.permission:view`
 
@@ -49744,6 +49805,9 @@ paths:
                                   type: number
                                 total_price:
                                   type: number
+                                balance:
+                                  type: number
+                                  description: 'Running total of `quantity`, going on from the earlier pages (`before`).'
                                 voucher_form:
                                   type: string
                                   enum: [purchase_return, purchase_return_without_reference]
@@ -49803,6 +49867,7 @@ paths:
                       quantity: 5
                       unit_price: 450
                       total_price: 2250
+                      balance: 5
                       voucher_form: purchase_return
                       voucher_id: 108
                   meta:
@@ -49846,6 +49911,8 @@ paths:
       description: |
         Loan returns: one row per stock line that came back. Only the user's company and branches; a user without *all employees* sees only the
         customers of their own sales reps.
+
+        Export: `GET /export?module=inventory-report&menu=loan-return-only-ledger&type=all` (see `/export`).
 
         Required permission: `module:inventory-report.menu:loan-return-only-ledger.permission:view`
 
@@ -50098,6 +50165,8 @@ paths:
         **Speed** (5 lakh loan lines in the database): a month about 0.1 s a page; a year 0.4–1.2 s; seven years at
         once 3–4.5 s; one customer over seven years under 0.15 s. Open the page with a short period.
 
+        Export: `GET /export?module=inventory-report&menu=loan-only-ledger&type=all` (see `/export`).
+
         Required permission: `module:inventory-report.menu:loan-only-ledger.permission:view`
       security:
         - sessionCookie: []
@@ -50288,6 +50357,8 @@ paths:
         **Speed** (5 lakh loan lines in the database): a month about 0.1 s a page; a year 0.4–1.2 s; seven years at
         once 3–4.5 s; one customer over seven years under 0.15 s. Open the page with a short period.
 
+        Export: `GET /export?module=inventory-report&menu=loan-ledger-details&type=all` (see `/export`).
+
         Required permission: `module:inventory-report.menu:loan-ledger-details.permission:view`
       security:
         - sessionCookie: []
@@ -50406,6 +50477,9 @@ paths:
                                   type: number
                                 amount:
                                   type: number
+                                balance:
+                                  type: number
+                                  description: 'Running total of `amount` (returns are negative), going on from the earlier pages (`before`).'
                           meta:
                             type: object
                             properties:
@@ -50436,8 +50510,8 @@ paths:
                 message: Report
                 data:
                   rows:
-                    - {date: '2026-12-14', voucher_no: SLID00000012, voucher_form: loan, voucher_id: 12, party_name: Rahim Traders, sr_name: Karim, product_name: Rice 25kg, batch_no: B-01, branch_name: Head office, store_name: Main store, quantity: 3, unit_price: 50, amount: 150}
-                    - {date: '2026-12-14', voucher_no: SLRID00000004, voucher_form: loan_return, voucher_id: 4, party_name: Rahim Traders, sr_name: Karim, product_name: Rice 25kg, batch_no: B-01, branch_name: Head office, store_name: Main store, quantity: -2, unit_price: 50, amount: -100}
+                    - {date: '2026-12-14', voucher_no: SLID00000012, voucher_form: loan, voucher_id: 12, party_name: Rahim Traders, sr_name: Karim, product_name: Rice 25kg, batch_no: B-01, branch_name: Head office, store_name: Main store, quantity: 3, unit_price: 50, amount: 150, balance: 150}
+                    - {date: '2026-12-14', voucher_no: SLRID00000004, voucher_form: loan_return, voucher_id: 4, party_name: Rahim Traders, sr_name: Karim, product_name: Rice 25kg, batch_no: B-01, branch_name: Head office, store_name: Main store, quantity: -2, unit_price: 50, amount: -100, balance: 50}
                   meta: {current_page: 1, last_page: 1, per_page: 500, total: 2, from: 1, to: 2}
                   totals: {quantity: 1, amount: 50}
                   before: {quantity: 0, amount: 0}
@@ -50465,8 +50539,8 @@ paths:
       operationId: loanReportByCustomer
       description: |
         Lent goods summed per customer (ordered by name), each with its products under `products` (ordered by
-        name). The pages count customers (`meta.total` = number of customers). Average unit price =
-        `total_price / total_quantity` (worked out by the frontend). Loan returns are not subtracted (as the legacy
+        name). The pages count customers (`meta.total` = number of customers). `average_unit_price` of a row =
+        `total_price / total_quantity`. Loan returns are not subtracted (as the legacy
         report).
         Only the user's company and branches; a user without *all employees* sees only the customers of their own
         sales reps.
@@ -50479,6 +50553,8 @@ paths:
 
         **Speed** (5 lakh loan lines in the database): a month about 0.1 s a page; a year 0.4–1.2 s; seven years at
         once 3–4.5 s; one customer over seven years under 0.15 s. Open the page with a short period.
+
+        Export: `GET /export?module=inventory-report&menu=loan-report-by-customer&type=all` (see `/export`).
 
         Required permission: `module:inventory-report.menu:loan-report-by-customer.permission:view`
       security:
@@ -50573,6 +50649,7 @@ paths:
                                 customer_name: {type: string}
                                 sr_name: {type: [string, 'null']}
                                 total_quantity: {type: number}
+                                average_unit_price: {type: number, description: '`total_price / total_quantity`, 6 decimals (0 when there is no quantity).'}
                                 total_price: {type: number}
                                 products:
                                   type: array
@@ -50617,6 +50694,7 @@ paths:
                       customer_name: Rahim Traders
                       sr_name: Karim
                       total_quantity: 5
+                      average_unit_price: 50
                       total_price: 250
                       products:
                         - {product_id: 7, product_name: Rice 25kg, total_quantity: 5, total_price: 250}
@@ -50659,6 +50737,8 @@ paths:
 
         **Speed** (5 lakh loan lines in the database): a month about 0.1 s a page; a year 0.4–1.2 s; seven years at
         once 3–4.5 s; one customer over seven years under 0.15 s. Open the page with a short period.
+
+        Export: `GET /export?module=inventory-report&menu=loan-report-by-product&type=all` (see `/export`).
 
         Required permission: `module:inventory-report.menu:loan-report-by-product.permission:view`
       security:
@@ -50752,6 +50832,7 @@ paths:
                                 product_id: {type: integer}
                                 product_name: {type: string}
                                 total_quantity: {type: number}
+                                average_unit_price: {type: number, description: '`total_price / total_quantity`, 6 decimals (0 when there is no quantity).'}
                                 total_price: {type: number}
                                 customers:
                                   type: array
@@ -50796,6 +50877,7 @@ paths:
                     - product_id: 7
                       product_name: Rice 25kg
                       total_quantity: 5
+                      average_unit_price: 50
                       total_price: 250
                       customers:
                         - {customer_id: 3, customer_name: Rahim Traders, sr_name: Karim, total_quantity: 5, total_price: 250}
@@ -55878,6 +55960,9 @@ paths:
         - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch), for the web page too.
 
         **Dynamic layers (as the web page):** the report runs under its web page's route name, so the dynamic layers of that page apply: a query field named after a layer's label (e.g. label "Pack Size" → `pack_size`) filters the products or stock lines with that column. Its value is not checked, as on the web page (it goes into the report's SQL as the web page sends it). The layers of a report are found by its report navigation id: from the `report_navigations` table, or, on a database without that table, the same ids built in (Inventory Summary 37, Inventory Batch 38, Product Ledger 39, Transfer Send 40, Purchase Report Details 50, Transfer Received 62), so the reports answer on every database.
+
+        - A purchase return without reference has `voucher_type: purchases-return-without-ref`, its own `voucher_no` and
+          `voucher_id`, and `voucher_url: null` (the web has no page for it). Before, such a return made the report a `500`.
 
         Export: `GET /export?module=inventory-report&menu=product-ledger&type=all` (see `/export`).
 
@@ -63895,6 +63980,11 @@ components:
           oneOf:
             - $ref: "#/components/schemas/NamedRef"
             - type: "null"
+        company:
+          description: The company the user works in (one company for every user).
+          oneOf:
+            - $ref: "#/components/schemas/NamedRef"
+            - type: "null"
         all_employees:
           type: integer
           enum: [0, 1]
@@ -65822,7 +65912,7 @@ components:
           example: "2026-12-13"
         voucher_type:
           type: string
-          description: Payment Type (setup data 26, e.g. `Expense`, `Customer`, `Supplier`).
+          description: Payment Type (`Revenue`, `Customer`, `Supplier` - setup data 27).
           example: Customer
         account_type_id:
           type: integer
