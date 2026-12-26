@@ -224,7 +224,7 @@ tags:
   - name: Vehicles
     description: Vehicle management (System Configuration → Vehicle)
   - name: SMTP
-    description: The company's SMTP mail server settings (System Configuration → SMTP)
+    description: The company's SMTP mail server settings (System Configuration → SMTP). The Active `Reset Password` one sends the `POST /forgot-password` emails
   - name: Users
     description: User management (System Configuration → User)
   - name: General Setup
@@ -446,6 +446,10 @@ paths:
 
         A new request replaces any previous code for this user, so only the latest emailed
         code works. No login needed. Rate limited (see "Rate limits").
+
+        The email is sent through the newest SMTP setting with `service` = `Reset Password` and
+        `status` = `Active` (see `POST /smtps`), from its `sender_mail`. The server's `.env` mail
+        settings are not used, so without such an SMTP setting no code is made and the answer is `500`.
       operationId: forgotPassword
 
       security: []
@@ -511,6 +515,28 @@ paths:
 
         "429":
           $ref: "#/components/responses/TooManyRequests"
+
+        "500":
+          description: The code was not emailed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              examples:
+                noSmtp:
+                  summary: No Active SMTP setting for Reset Password
+                  value:
+                    code: 500
+                    success: false
+                    message: No active SMTP is set for Reset Password.
+                    errors: null
+                sendFailed:
+                  summary: The mail server refused or could not be reached (wrong host, port or password)
+                  value:
+                    code: 500
+                    success: false
+                    message: The verification code could not be sent. Please try again later.
+                    errors: null
 
   /verify-reset-code:
     post:
@@ -1942,7 +1968,7 @@ paths:
 
         | account head | branch | debit | credit | memo | date |
         |---|---|---|---|---|---|
-        | test | test | 50000 | | test | 2024-12-31 |
+        | test | test | 100000 | | test | 2024-12-31 |
         | test 2 | test | | 100000 | | 2024-12-31 |
 
         - **First row is the header** and must be these 6 columns in this order (upper / lower case
@@ -1961,6 +1987,10 @@ paths:
         - `date`: required; a text date (e.g. `2024-12-31`) or an Excel date cell, on or after the
           opening date (general setup `opening_date`; not checked when it is not set). Each row is
           saved with its own date.
+        - **Each branch must be balanced:** the total debit and total credit of a branch's rows in the
+          file must be equal, otherwise `422` on `balance` (one message per branch) and nothing is
+          saved. Checked when every row is valid. Only the file's rows are counted, not the rows
+          already saved.
         - **Each row is added** as a new opening balance row; the rows already saved are **kept**
           (as on the web), so importing the same file twice saves its rows twice. To replace a
           branch's rows use `PUT /opening-balances`.
@@ -2727,6 +2757,15 @@ paths:
                       row_5:
                         - The debit or credit must be greater than 0.
                         - The date field is required.
+                balanceOpeningBalance:
+                  summary: "opening-balance: a branch's total debit and total credit are not equal"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Branch \"test\": total debit (100,000.00) and total credit (50,000.00) must be equal. The difference is 50,000.00. "
+                    errors:
+                      balance:
+                        - "Branch \"test\": total debit (100,000.00) and total credit (50,000.00) must be equal. The difference is 50,000.00."
                 headerSales:
                   summary: "sales: a sheet's first row is not the demo columns (`errors` is null)"
                   value:
@@ -27479,7 +27518,7 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on protocol, host, port or sender mail.
+          description: Partial match on service, protocol, host, port or sender mail.
           schema:
             type: string
           example: gmail
@@ -27545,6 +27584,7 @@ paths:
                   items:
                     - id: 1
                       company_id: 1
+                      service: Reset Password
                       protocol: smtp
                       smtp_host: smtp.gmail.com
                       smtp_port: "587"
@@ -27573,6 +27613,8 @@ paths:
         `admin/settings-smpt-create`). The validation rules are written in the API (not read from
         the SMTP form settings).
 
+        - `service` is **required**: what the SMTP is used for, only `Reset Password` for now (exact
+          text, case-sensitive). The newest `Active` one sends the `POST /forgot-password` emails.
         - `password` is required. It is never returned; the response has `has_password: true`.
         - `status` is **required**: `Active` or `Inactive` (no default). It needs
           `module:system-configuration.menu:smtp.permission:status.active` / `status.inactive` for the
@@ -27629,6 +27671,7 @@ paths:
                 data:
                   id: 2
                   company_id: 1
+                  service: Reset Password
                   protocol: smtp
                   smtp_host: smtp.gmail.com
                   smtp_port: "587"
@@ -27686,6 +27729,7 @@ paths:
                 data:
                   id: 1
                   company_id: 1
+                  service: Reset Password
                   protocol: smtp
                   smtp_host: smtp.gmail.com
                   smtp_port: "587"
@@ -27712,6 +27756,7 @@ paths:
         Send the full SMTP data: every field is saved from the body. The validation rules are
         the same as the create endpoint, plus a required status.
 
+        - `service` is **required**: `Reset Password` (exact text), as on create.
         - `password` is optional: leave it out (or send it empty) to keep the saved password.
         - `updated_by` is set to the logged-in user.
         - `company_id` is set to the logged-in user's company.
@@ -27772,6 +27817,7 @@ paths:
                 data:
                   id: 1
                   company_id: 1
+                  service: Reset Password
                   protocol: smtp
                   smtp_host: smtp.gmail.com
                   smtp_port: "465"
@@ -27900,6 +27946,7 @@ paths:
                 data:
                   id: 1
                   company_id: 1
+                  service: Reset Password
                   protocol: smtp
                   smtp_host: smtp.gmail.com
                   smtp_port: "587"
@@ -27958,6 +28005,7 @@ paths:
                 data:
                   id: 1
                   company_id: 1
+                  service: Reset Password
                   protocol: smtp
                   smtp_host: smtp.gmail.com
                   smtp_port: "587"
@@ -63892,6 +63940,11 @@ components:
         company_id:
           type: integer
           example: 1
+        service:
+          type: string
+          enum: [Reset Password]
+          description: What the SMTP is used for.
+          example: Reset Password
         protocol:
           type: [string, "null"]
           example: smtp
@@ -63927,12 +63980,21 @@ components:
         form settings). `password` is required on create and optional on update; `status` is
         required on both (see each endpoint).
       required:
+        - service
         - protocol
         - smtp_host
         - smtp_port
         - sender_mail
         - status
       properties:
+        service:
+          type: string
+          enum: [Reset Password]
+          description: |
+            What the SMTP is used for (exact text, case-sensitive). `Reset Password`: the newest Active
+            one sends the `POST /forgot-password` emails, with `sender_mail` as the login user name and
+            the From address.
+          example: Reset Password
         protocol:
           type: string
           minLength: 2
@@ -72957,6 +73019,24 @@ components:
           schema:
             $ref: "#/components/schemas/ValidationErrorEnvelope"
           examples:
+            missingService:
+              summary: Service missing
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The service field is required. "
+                errors:
+                  service:
+                    - The service field is required.
+            invalidService:
+              summary: Service not `Reset Password`
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected service is invalid. "
+                errors:
+                  service:
+                    - The selected service is invalid.
             missingHost:
               summary: Host missing
               value:
