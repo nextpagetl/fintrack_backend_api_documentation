@@ -1069,7 +1069,7 @@ paths:
         | `system-configuration` | `fiscal-year` | `GET /fiscal-years` | `id` (SL), `date` (Date), `fiscal_year` (Fiscal Year), `branch` (Branch), `status` (Status) |
         | `system-configuration` | `store` | `GET /stores` | `id` (SL), `name` (Name), `branch` (Branch), `email` (Email), `phone` (Phone), `address` (Address), `is_default` (Default), `status` (Status) |
         | `system-configuration` | `department` | `GET /departments` | `id` (SL), `name` (Name), `status` (Status) |
-        | `system-configuration` | `employee` | `GET /employees` | `id` (SL), `name` (Name), `designation` (Designation), `branch` (Branch), `supervisor` (Supervisor), `email` (Email), `phone` (Phone), `address` (Address), `status` (Status) |
+        | `system-configuration` | `employee` | `GET /employees` | `id` (SL), `name` (Name), `designation` (Designation), `branch` (Branch), `department` (Department), `supervisor` (Supervisor), `email` (Email), `phone` (Phone), `address` (Address), `status` (Status) |
         | `system-configuration` | `currency` | `GET /currencies` | `id` (SL), `name` (Name), `currency_symbol` (Symbol), `exchange_rate` (Exchange Rate), `status` (Status) |
         | `accounts-setup` | `bank` | `GET /bank-accounts` | `id` (SL), `bank_name` (Bank Name), `account_name` (Account Name), `account_number` (Account Number), `branch` (Branch), `status` (Status) |
         | `accounts-setup` | `account-type` | `GET /account-types` | `id` (SL), `name` (Name), `status` (Status) |
@@ -1232,8 +1232,9 @@ paths:
         `district_id`, `upazila_id`, `union_id` and `status` can be sent too. `supplier_group` and
         `branch` are exported as the supplier group / branch name.
 
-        **Menu `employee`:** the list's filters `branch_id`, `parent_id` and `status` can be sent
-        too. `branch` and `supervisor` are exported as the branch / supervisor name.
+        **Menu `employee`:** the list's filters `branch_id`, `department_id`, `parent_id` and
+        `status` can be sent too. `branch`, `department` and `supervisor` are exported as the branch /
+        department / supervisor name.
 
         **Menu `vehicle`:** the list's filters `branch_id` and `status` can be sent too. `branch`
         is exported as the branch name.
@@ -1803,13 +1804,13 @@ paths:
 
         ### menu `employee`
 
-        | name | designation | branch | email | phone | address | supervisor | status |
-        |---|---|---|---|---|---|---|---|
-        | test | Sales Representative | test | test@example.com | 01700000003 | test | test | Active |
-        | test 2 | | | | 01700000004 | | | |
+        | name | designation | branch | department | email | phone | address | supervisor | status |
+        |---|---|---|---|---|---|---|---|---|
+        | test | Sales Representative | test | test | test@example.com | 01700000003 | test | test | Active |
+        | test 2 | | | test | | 01700000004 | | | Active |
 
-        - **First row is the header** and must be exactly the 8 columns above (lowercase, this order,
-          no other columns). No data after column H.
+        - **First row is the header** and must be exactly the 9 columns above (lowercase, this order,
+          no other columns). No data after column I.
         - Same rules as `POST /employees`: `name` required, 2–100 characters; `designation` max 100;
           `email` optional, a valid email, max 55; `phone` required, a Bangladeshi number (same
           pattern as `POST /employees`), max 20; `address` max 200. `email` and `phone` must be
@@ -1818,18 +1819,19 @@ paths:
         - **Phone is saved exactly as it is in the file.** Excel removes the leading `0` of a phone
           typed as a number (`01700000003` becomes `1700000003`); the demo file's `phone` column is
           formatted as Text so the `0` is kept. Keep that column as Text.
-        - **Names, not ids:** `branch` and `supervisor` are given by name. The name must match
-          **exactly one** branch / employee of the company that is not soft-deleted (upper / lower case
+        - `department`: **required** (`The department field is required.`).
+        - **Names, not ids:** `branch`, `department` and `supervisor` are given by name. The name must match
+          **exactly one** branch / department / employee of the company that is not soft-deleted (upper / lower case
           and spaces at the start / end do not matter) and it must be `Active`. A name that is not found
           (`The branch "test x" does not exist.`), that matches more than one record (`The supervisor
           "test" matches more than one record.`) or that is not active (`The supervisor "test" is not
-          active.`) is an error; nothing new is created. Empty means none. An employee added earlier in
+          active.`) is an error; nothing new is created. Empty `branch` / `supervisor` means none. An employee added earlier in
           the same file cannot be used as a supervisor.
         - `status`: **required**, exactly one of `Active`, `Inactive` (case-sensitive); the value needs
           the menu's `status.active` / `status.inactive` permission, otherwise the row gets `You do not
           have permission to set the status Active.`
-        - The old 6-column demo file (`name` … `address`, without `supervisor` and `status`) is not
-          accepted; use `employee.xlsx`.
+        - Older files are not accepted: the 8-column file (without `department`) and the 6-column file
+          (also without `supervisor` and `status`).
 
         ### menu `bank`
 
@@ -2556,20 +2558,20 @@ paths:
                       row_8:
                         - Invalid file format. Only the demo file columns are allowed.
                 invalidFormatEmployee:
-                  summary: "employee: first row is not exactly the 8 demo columns (e.g. the old 6-column file)"
+                  summary: "employee: first row is not exactly the 9 columns (e.g. the old 8-column file without department)"
                   value:
                     code: 422
                     success: false
-                    message: "Validation Failed. Invalid file format. First row must be: name, designation, branch, email, phone, address, supervisor, status (see the demo file). "
+                    message: "Validation Failed. Invalid file format. First row must be: name, designation, branch, department, email, phone, address, supervisor, status (see the demo file). "
                     errors:
                       importFile:
-                        - "Invalid file format. First row must be: name, designation, branch, email, phone, address, supervisor, status (see the demo file)."
+                        - "Invalid file format. First row must be: name, designation, branch, department, email, phone, address, supervisor, status (see the demo file)."
                 rowErrorsEmployee:
-                  summary: "employee: wrong rows (name missing, phone format / taken, branch not found, supervisor not active, duplicated in the file, extra column data)"
+                  summary: "employee: wrong rows (name missing, phone format / taken, branch not found, department missing, supervisor not active, duplicated in the file, extra column data)"
                   value:
                     code: 422
                     success: false
-                    message: "Validation Failed. The name field is required. The phone format is invalid. The phone has already been taken. The branch \"test x\" does not exist. The supervisor \"test\" is not active. The phone is duplicated in the file (row 2). Invalid file format. Only the demo file columns are allowed. "
+                    message: "Validation Failed. The name field is required. The phone format is invalid. The phone has already been taken. The branch \"test x\" does not exist. The supervisor \"test\" is not active. The phone is duplicated in the file (row 2). Invalid file format. Only the demo file columns are allowed. The department field is required. "
                     errors:
                       row_3:
                         - The name field is required.
@@ -2585,6 +2587,8 @@ paths:
                         - The phone is duplicated in the file (row 2).
                       row_9:
                         - Invalid file format. Only the demo file columns are allowed.
+                      row_10:
+                        - The department field is required.
                 rowErrorsBank:
                   summary: "bank: wrong rows (bank name missing / too short, status invalid, duplicated in the file, bank name taken)"
                   value:
@@ -6570,8 +6574,8 @@ paths:
         Paginated list of employees (API version of the web list `admin/settings-employee-list`).
         Only employees of the **logged-in user's company** are listed — all of them, like the web
         list (the per-user supervisor / sales representative filter is not applied). Soft-deleted
-        employees are not listed. Each employee includes its branch (`branch`) and supervisor
-        (`supervisor`). The employees are in `data.items` and the pagination info in
+        employees are not listed. Each employee includes its branch (`branch`), department
+        (`department`) and supervisor (`supervisor`). The employees are in `data.items` and the pagination info in
         `data.pagination`.
 
         Required permission: `module:system-configuration.menu:employee.permission:view`
@@ -6590,6 +6594,12 @@ paths:
         - name: branch_id
           in: query
           description: Only employees of this branch. A non-numeric value is ignored.
+          schema:
+            type: integer
+          example: 1
+        - name: department_id
+          in: query
+          description: Only employees of this department. A non-numeric value is ignored.
           schema:
             type: integer
           example: 1
@@ -6665,6 +6675,10 @@ paths:
                       branch:
                         id: 1
                         name: Test Branch
+                      department_id: 1
+                      department:
+                        id: 1
+                        name: Test Department
                       parent_id: 2
                       supervisor:
                         id: 2
@@ -6704,6 +6718,8 @@ paths:
         - `designation` (optional): at most 100 characters. `address` (optional): at most 200
           characters.
         - `branch_id` (required): an existing, not soft-deleted, `Active` branch.
+        - `department_id` (required): an existing, not soft-deleted, `Active` department of the
+          logged-in user's company.
         - `parent_id` (optional): the supervisor — an existing, not soft-deleted, `Active`
           employee of the logged-in user's company.
 
@@ -6736,6 +6752,7 @@ paths:
                     - name
                     - phone
                     - branch_id
+                    - department_id
             example:
               name: test
               phone: "01700000002"
@@ -6743,6 +6760,7 @@ paths:
               designation: Sales Representative
               address: Test Road 2, Test City
               branch_id: 1
+              department_id: 1
               parent_id: 2
               status: Active
 
@@ -6769,6 +6787,10 @@ paths:
                   branch:
                     id: 1
                     name: Test Branch
+                  department_id: 1
+                  department:
+                    id: 1
+                    name: Test Department
                   parent_id: 2
                   supervisor:
                     id: 2
@@ -6803,12 +6825,12 @@ paths:
         This is a **partial update**:
 
         - A field that is **not sent** keeps its current value.
-        - A field sent **empty** (`""` or `null`) is saved as `null`. `name` and `phone` are
-          required, so sending them empty returns `422`.
+        - A field sent **empty** (`""` or `null`) is saved as `null`. `name`, `phone`,
+          `branch_id` and `department_id` are required, so sending them empty returns `422`.
         - Sent fields use the same rules as create; the employee's own email and phone may be
           kept. The employee cannot be its own supervisor (`parent_id`).
-        - The employee's current branch and supervisor may be sent again even if they are no
-          longer `Active`; a different branch / supervisor must be `Active`.
+        - The employee's current branch, department and supervisor may be sent again even if they
+          are no longer `Active`; a different branch / department / supervisor must be `Active`.
         - `company_id` is set to the logged-in user's company (the employee is already of that
           company).
         - The fields and the status are saved in one transaction: if saving fails, nothing is
@@ -6839,6 +6861,11 @@ paths:
                 summary: Change only the designation
                 value:
                   designation: Area Manager
+                  status: Active
+              changeDepartment:
+                summary: Move to another department
+                value:
+                  department_id: 2
                   status: Active
               changeSupervisor:
                 summary: Move under another supervisor and change status
@@ -6875,6 +6902,10 @@ paths:
                   branch:
                     id: 1
                     name: Test Branch
+                  department_id: 1
+                  department:
+                    id: 1
+                    name: Test Department
                   parent_id: 2
                   supervisor:
                     id: 2
@@ -7021,6 +7052,10 @@ paths:
                   branch:
                     id: 1
                     name: Test Branch
+                  department_id: 1
+                  department:
+                    id: 1
+                    name: Test Department
                   parent_id: 2
                   supervisor:
                     id: 2
@@ -7087,6 +7122,10 @@ paths:
                   branch:
                     id: 1
                     name: Test Branch
+                  department_id: 1
+                  department:
+                    id: 1
+                    name: Test Department
                   parent_id: 2
                   supervisor:
                     id: 2
@@ -7385,8 +7424,8 @@ paths:
         department is no longer listed, returns `404` on every other endpoint, and its name can be
         used again.
 
-        The department cannot be deleted (`409`) when it is used by any purchase requisition
-        (`errors.used_in` lists which). Other tables are not checked. The web delete button does
+        The department cannot be deleted (`409`) when it is used by any purchase requisition or by
+        an employee that is not soft-deleted (`errors.used_in` lists which). Other tables are not checked. The web delete button does
         **not** have this check.
 
         Required permission: `module:system-configuration.menu:department.permission:delete`
@@ -7442,7 +7481,7 @@ paths:
                 success: false
                 message: Department is in use and cannot be deleted.
                 errors:
-                  used_in: [purchase_requisitions]
+                  used_in: [purchase_requisitions, employees]
 
         "419":
           $ref: "#/components/responses/CsrfMismatch"
@@ -27585,7 +27624,7 @@ paths:
                     - id: 1
                       company_id: 1
                       service: Reset Password
-                      protocol: smtp
+                      protocol: SMTP
                       smtp_host: smtp.gmail.com
                       smtp_port: "587"
                       sender_mail: info@company.com
@@ -27614,7 +27653,10 @@ paths:
         the SMTP form settings).
 
         - `service` is **required**: what the SMTP is used for, only `Reset Password` for now (exact
-          text, case-sensitive). The newest `Active` one sends the `POST /forgot-password` emails.
+          text, case-sensitive). The `Active` one sends the `POST /forgot-password` emails.
+          **One SMTP per service:** when one already exists (`Active` or `Inactive`; a deleted one does
+          not count) the answer is `422` on `service`; update that one instead.
+        - `protocol` is **required**: only `SMTP` (upper case).
         - `password` is required. It is never returned; the response has `has_password: true`.
         - `status` is **required**: `Active` or `Inactive` (no default). It needs
           `module:system-configuration.menu:smtp.permission:status.active` / `status.inactive` for the
@@ -27672,7 +27714,7 @@ paths:
                   id: 2
                   company_id: 1
                   service: Reset Password
-                  protocol: smtp
+                  protocol: SMTP
                   smtp_host: smtp.gmail.com
                   smtp_port: "587"
                   sender_mail: info@company.com
@@ -27730,7 +27772,7 @@ paths:
                   id: 1
                   company_id: 1
                   service: Reset Password
-                  protocol: smtp
+                  protocol: SMTP
                   smtp_host: smtp.gmail.com
                   smtp_port: "587"
                   sender_mail: info@company.com
@@ -27756,7 +27798,8 @@ paths:
         Send the full SMTP data: every field is saved from the body. The validation rules are
         the same as the create endpoint, plus a required status.
 
-        - `service` is **required**: `Reset Password` (exact text), as on create.
+        - `service` is **required**: `Reset Password` (exact text), as on create. This SMTP may keep its
+          own service; a service that another SMTP already has is `422` on `service`.
         - `password` is optional: leave it out (or send it empty) to keep the saved password.
         - `updated_by` is set to the logged-in user.
         - `company_id` is set to the logged-in user's company.
@@ -27818,7 +27861,7 @@ paths:
                   id: 1
                   company_id: 1
                   service: Reset Password
-                  protocol: smtp
+                  protocol: SMTP
                   smtp_host: smtp.gmail.com
                   smtp_port: "465"
                   sender_mail: info@company.com
@@ -27947,7 +27990,7 @@ paths:
                   id: 1
                   company_id: 1
                   service: Reset Password
-                  protocol: smtp
+                  protocol: SMTP
                   smtp_host: smtp.gmail.com
                   smtp_port: "587"
                   sender_mail: info@company.com
@@ -28006,7 +28049,7 @@ paths:
                   id: 1
                   company_id: 1
                   service: Reset Password
-                  protocol: smtp
+                  protocol: SMTP
                   smtp_host: smtp.gmail.com
                   smtp_port: "587"
                   sender_mail: info@company.com
@@ -61369,6 +61412,20 @@ components:
             name:
               type: [string, "null"]
               example: Test Branch
+        department_id:
+          type: [integer, "null"]
+          description: ID of the department, or `null` (e.g. an employee created on the web form, which has no department field).
+          example: 1
+        department:
+          type: [object, "null"]
+          description: The employee's department, or `null`.
+          properties:
+            id:
+              type: integer
+              example: 1
+            name:
+              type: string
+              example: Test Department
         parent_id:
           type: [integer, "null"]
           description: ID of the supervisor (another employee), or `null`.
@@ -61411,8 +61468,8 @@ components:
       type: object
       description: |
         Employee fields. The rules are written in the API (see the endpoint).
-        `name` and `phone` are required on create; on update every field is optional (see the
-        endpoint).
+        `name`, `phone`, `branch_id` and `department_id` are required on create; on update every
+        field except `status` is optional (see the endpoint).
       required: [status]
       properties:
         name:
@@ -61444,6 +61501,10 @@ components:
         branch_id:
           type: integer
           description: "Required on create. An existing, not soft-deleted, `Active` branch of the logged-in user's company (on update the employee's current branch is also allowed); on update it may be left out, but not sent as `null`."
+          example: 1
+        department_id:
+          type: integer
+          description: "Required on create. An existing, not soft-deleted, `Active` department of the logged-in user's company (on update the employee's current department is also allowed); on update it may be left out, but not sent as `null`."
           example: 1
         parent_id:
           type: [integer, "null"]
@@ -63946,8 +64007,9 @@ components:
           description: What the SMTP is used for.
           example: Reset Password
         protocol:
-          type: [string, "null"]
-          example: smtp
+          type: string
+          enum: [SMTP]
+          example: SMTP
         smtp_host:
           type: [string, "null"]
           example: smtp.gmail.com
@@ -63991,15 +64053,17 @@ components:
           type: string
           enum: [Reset Password]
           description: |
-            What the SMTP is used for (exact text, case-sensitive). `Reset Password`: the newest Active
-            one sends the `POST /forgot-password` emails, with `sender_mail` as the login user name and
+            What the SMTP is used for (exact text, case-sensitive); one SMTP per service. `Reset Password`:
+            the Active one sends the `POST /forgot-password` emails, with `sender_mail` as the login user name and
             the From address.
           example: Reset Password
         protocol:
           type: string
-          minLength: 2
-          maxLength: 100
-          example: smtp
+          enum: [SMTP]
+          description: |
+            Only `SMTP` (upper case). SSL or TLS is not sent: port `465` uses SSL, any other port uses
+            TLS (STARTTLS) when the mail server offers it.
+          example: SMTP
         smtp_host:
           type: string
           maxLength: 55
@@ -70940,6 +71004,24 @@ components:
                 errors:
                   name:
                     - The name field is required.
+            missingDepartment:
+              summary: Create without department_id, or update with it sent empty
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The department id field is required. "
+                errors:
+                  department_id:
+                    - The department id field is required.
+            invalidDepartment:
+              summary: Department does not exist, is not Active, or is of another company
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected department id is invalid. "
+                errors:
+                  department_id:
+                    - The selected department id is invalid.
             invalidSupervisor:
               summary: Supervisor does not exist, is of another company, or is the employee itself
               value:
@@ -73037,6 +73119,24 @@ components:
                 errors:
                   service:
                     - The selected service is invalid.
+            duplicateService:
+              summary: Another SMTP already has this service
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. An SMTP for this service already exists. "
+                errors:
+                  service:
+                    - An SMTP for this service already exists.
+            invalidProtocol:
+              summary: Protocol not `SMTP`
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected protocol is invalid. "
+                errors:
+                  protocol:
+                    - The selected protocol is invalid.
             missingHost:
               summary: Host missing
               value:
