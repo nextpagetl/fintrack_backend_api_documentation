@@ -1066,7 +1066,7 @@ paths:
         | `product-manage` | `product-type` | `GET /product-types` | `id` (SL), `name` (Name), `status` (Status) |
         | `product-manage` | `product` | `GET /products` | `id` (SL), `code` (Code), `name` (Name), `product_category_name` (Category), `product_brand_name` (Brand), `product_unit_name` (Unit), `product_type_name` (Product Type), `purchases_price` (Purchase Price), `sale_price` (Sale Price), `sd_rate` (SD Rate), `vat_rate` (VAT Rate), `low_stock` (Alert Quantity), `description` (Description), `status` (Status) |
         | `system-configuration` | `branch` | `GET /branches` | `id` (SL), `name` (Name), `email` (Email), `phone` (Phone), `address` (Address), `is_default` (Default), `status` (Status) |
-        | `system-configuration` | `fiscal-year` | `GET /fiscal-years` | `id` (SL), `date` (Date), `fiscal_year` (Fiscal Year), `branch` (Branch), `status` (Status) |
+        | `system-configuration` | `fiscal-year` | `GET /fiscal-years` | `id` (SL), `start_date` (Start Date), `end_date` (End Date), `fiscal_year` (Fiscal Year), `status` (Status) |
         | `system-configuration` | `store` | `GET /stores` | `id` (SL), `name` (Name), `branch` (Branch), `email` (Email), `phone` (Phone), `address` (Address), `is_default` (Default), `status` (Status) |
         | `system-configuration` | `department` | `GET /departments` | `id` (SL), `name` (Name), `status` (Status) |
         | `system-configuration` | `employee` | `GET /employees` | `id` (SL), `name` (Name), `designation` (Designation), `branch` (Branch), `department` (Department), `supervisor` (Supervisor), `email` (Email), `phone` (Phone), `address` (Address), `status` (Status) |
@@ -1442,7 +1442,7 @@ paths:
           example: Active
         - name: branch_id
           in: query
-          description: Passed to the menu's list when the list has a `branch_id` filter (e.g. `GET /stores`, `GET /fiscal-years`).
+          description: Passed to the menu's list when the list has a `branch_id` filter (e.g. `GET /stores`, `GET /employees`).
           schema:
             type: integer
           example: 1
@@ -3703,7 +3703,7 @@ paths:
 
         Tables checked:
         - Setup: `stores`, `customers`, `suppliers`, `employees`, `vehicles`,
-          `fiscal_years`, `chart_of_accounts`
+          `chart_of_accounts`
         - Stock: `stocks`, `stock_summaries`, `product_summaries`, `inventory_openings`,
           `inventory_adjustments`, `wips`
         - Purchase: `purchase_requisitions`, `purchases_orders`, `purchases_mrrs`, `purchases`,
@@ -26182,16 +26182,10 @@ paths:
       parameters:
         - name: search
           in: query
-          description: Partial match on date or fiscal year.
+          description: Partial match on start date, end date or fiscal year.
           schema:
             type: string
           example: "2026"
-        - name: branch_id
-          in: query
-          description: Only fiscal years of this branch.
-          schema:
-            type: integer
-          example: 1
         - name: status
           in: query
           description: Only fiscal years with this status.
@@ -26217,7 +26211,7 @@ paths:
           description: Any other value falls back to `id`.
           schema:
             type: string
-            enum: [id, date, fiscal_year, status, created_at]
+            enum: [id, start_date, end_date, fiscal_year, status, created_at]
             default: id
         - name: sort_dir
           in: query
@@ -26254,12 +26248,9 @@ paths:
                   items:
                     - id: 2
                       company_id: 1
-                      date: "2026-07-01"
+                      start_date: "2026-07-01"
+                      end_date: "2027-06-30"
                       fiscal_year: "2026-27"
-                      branch_id: 1
-                      branch:
-                        id: 1
-                        name: test
                       status: Active
                       created_at: "2026-11-14T10:20:00.000000Z"
                   pagination:
@@ -26280,14 +26271,14 @@ paths:
       summary: Create fiscal year
       description: |
         Creates a fiscal year for the logged-in user's company. The validation rules are written in
-        the API (the same rules as the web form `admin/settings-fiscal_year-create`, plus):
+        the API:
 
-        - `date` and `fiscal_year` are required. `date` is in `Y-m-d` format; `fiscal_year` is
-          free text (max 255 characters), for example `2026-27`.
-        - `branch_id` is required and must be an `Active` branch of the logged-in user's company
-          that is not soft-deleted (otherwise `422`: "The selected branch is not active.").
-        - The same `date` + `fiscal_year` cannot exist twice for a branch (soft-deleted fiscal
-          years are not counted): `422` "This fiscal year already exists for this branch."
+        - `start_date`, `end_date` and `fiscal_year` are required. The dates are in `Y-m-d` format and
+          `end_date` must be after `start_date`; `fiscal_year` is free text (max 255 characters), for
+          example `2026-27`.
+        - **No overlap:** the range (both days included) cannot share a day with another fiscal year of
+          the company: `422` on `end_date` "This date range overlaps with fiscal year 2026-27
+          (2026-07-01 to 2027-06-30)." `Inactive` fiscal years count, soft-deleted ones do not.
         - `status` is **required**: `Active` or `Inactive` (no default). It needs
           `module:system-configuration.menu:fiscal-year.permission:status.active` / `status.inactive`
           for the sent value; without it `422` on `status` ("You do not have permission to set the
@@ -26328,12 +26319,9 @@ paths:
                 data:
                   id: 3
                   company_id: 1
-                  date: "2026-07-01"
+                  start_date: "2026-07-01"
+                  end_date: "2027-06-30"
                   fiscal_year: "2026-27"
-                  branch_id: 1
-                  branch:
-                    id: 1
-                    name: test
                   status: Active
                   created_at: "2026-11-14T10:30:00.000000Z"
 
@@ -26359,10 +26347,7 @@ paths:
         Send the full fiscal year data: every field is saved from the body. The validation rules
         are the same as the create endpoint.
 
-        - `branch_id` is required (a missing one is `422`, it is never cleared). It must be an
-          `Active` branch; the fiscal year's current branch is also accepted, even if that branch
-          became Inactive later.
-        - The duplicate check (`date` + `fiscal_year` + branch) ignores this fiscal year.
+        - The overlap check ignores this fiscal year itself.
         - `company_id` is set to the logged-in user's company.
         - `status` is **required**: `Active` or `Inactive` (no default). Changing it needs
           `module:system-configuration.menu:fiscal-year.permission:status.active` / `status.inactive`
@@ -26405,12 +26390,9 @@ paths:
                 data:
                   id: 2
                   company_id: 1
-                  date: "2026-07-01"
+                  start_date: "2026-07-01"
+                  end_date: "2027-06-30"
                   fiscal_year: "2026-27"
-                  branch_id: 1
-                  branch:
-                    id: 1
-                    name: test
                   status: Inactive
                   created_at: "2026-11-14T10:20:00.000000Z"
 
@@ -26522,12 +26504,9 @@ paths:
                 data:
                   id: 2
                   company_id: 1
-                  date: "2026-07-01"
+                  start_date: "2026-07-01"
+                  end_date: "2027-06-30"
                   fiscal_year: "2026-27"
-                  branch_id: 1
-                  branch:
-                    id: 1
-                    name: test
                   status: Active
                   created_at: "2026-11-14T10:20:00.000000Z"
 
@@ -26581,12 +26560,9 @@ paths:
                 data:
                   id: 2
                   company_id: 1
-                  date: "2026-07-01"
+                  start_date: "2026-07-01"
+                  end_date: "2027-06-30"
                   fiscal_year: "2026-27"
-                  branch_id: 1
-                  branch:
-                    id: 1
-                    name: test
                   status: Inactive
                   created_at: "2026-11-14T10:20:00.000000Z"
 
@@ -49527,9 +49503,8 @@ paths:
         - `before`: quantity and amount of the rows on the **earlier pages**: a running total on this page starts from it;
         - `period`: the dates used.
 
-        **Period:** `from_date` + `to_date`, or `fiscal_year_id` (from the fiscal year's `date` to its `fiscal_year` when
-        that is a date after the start, else to a year after the start less a day; `from_date` / `to_date` are then
-        ignored). Before the company opening date the period starts at the opening date.
+        **Period:** `from_date` + `to_date`, or `fiscal_year_id` (from the fiscal year's `start_date` to its
+        `end_date`; `from_date` / `to_date` are then ignored). Before the company opening date the period starts at the opening date.
 
         **Speed** (5 lakh return lines in the database): a month about 0.1 s; a fiscal year (73,000 lines) 0.4–1.2 s a
         page; seven years at once 3–6 s a page.
@@ -49779,9 +49754,8 @@ paths:
         - `before`: quantity and amount of the rows on the **earlier pages**: a running total on this page starts from it;
         - `period`: the dates used.
 
-        **Period:** `from_date` + `to_date`, or `fiscal_year_id` (from the fiscal year's `date` to its `fiscal_year` when
-        that is a date after the start, else to a year after the start less a day; `from_date` / `to_date` are then
-        ignored). Before the company opening date the period starts at the opening date.
+        **Period:** `from_date` + `to_date`, or `fiscal_year_id` (from the fiscal year's `start_date` to its
+        `end_date`; `from_date` / `to_date` are then ignored). Before the company opening date the period starts at the opening date.
 
         **Speed** (5 lakh return lines in the database): a month about 0.1 s; a fiscal year (73,000 lines) 0.4–1.2 s a
         page; seven years at once 3–6 s a page.
@@ -50016,9 +49990,8 @@ paths:
         - `before`: quantity and amount of the rows on the **earlier pages**: a running total on this page starts from it;
         - `period`: the dates used.
 
-        **Period:** `from_date` + `to_date`, or `fiscal_year_id` (from the fiscal year's `date` to its `fiscal_year` when
-        that is a date after the start, else to a year after the start less a day; `from_date` / `to_date` are then
-        ignored). Before the company opening date the period starts at the opening date.
+        **Period:** `from_date` + `to_date`, or `fiscal_year_id` (from the fiscal year's `start_date` to its
+        `end_date`; `from_date` / `to_date` are then ignored). Before the company opening date the period starts at the opening date.
 
         **Speed** (5 lakh return lines in the database): a month about 0.1 s; a fiscal year (73,000 lines) 0.4–1.2 s a
         page; seven years at once 3–6 s a page.
@@ -63796,20 +63769,18 @@ components:
         company_id:
           type: integer
           example: 1
-        date:
+        start_date:
           type: [string, "null"]
           format: date
           example: "2026-07-01"
+        end_date:
+          type: [string, "null"]
+          format: date
+          example: "2027-06-30"
         fiscal_year:
           type: [string, "null"]
           description: Free text, for example `2026-27`.
           example: "2026-27"
-        branch_id:
-          type: [integer, "null"]
-          description: The API always sets a branch; old rows may still be `null`.
-          example: 1
-        branch:
-          $ref: "#/components/schemas/NamedRef"
         status:
           type: string
           enum: [Active, Inactive]
@@ -63823,30 +63794,29 @@ components:
     FiscalYearRequest:
       type: object
       description: |
-        Body for create and update. Rules are written in the API (same as the web form), with the
-        checks listed on `POST /fiscal-years` on top.
+        Body for create and update. Rules are written in the API and listed on
+        `POST /fiscal-years`.
       required:
-        - date
+        - start_date
+        - end_date
         - fiscal_year
-        - branch_id
         - status
       properties:
-        date:
+        start_date:
           type: string
           format: date
           description: "`Y-m-d`."
           example: "2026-07-01"
+        end_date:
+          type: string
+          format: date
+          description: "`Y-m-d`, after `start_date`. The range cannot overlap another fiscal year."
+          example: "2027-06-30"
         fiscal_year:
           type: string
           maxLength: 255
           description: Free text, for example `2026-27`.
           example: "2026-27"
-        branch_id:
-          type: integer
-          description: |
-            An `Active` branch of the logged-in user's company that is not soft-deleted
-            (on update the fiscal year's current branch is also accepted).
-          example: 1
         status:
           type: string
           enum: [Active, Inactive]
@@ -72882,51 +72852,44 @@ components:
           schema:
             $ref: "#/components/schemas/ValidationErrorEnvelope"
           examples:
-            missingDate:
-              summary: Date missing
+            missingDates:
+              summary: Start date and end date missing
               value:
                 code: 422
                 success: false
-                message: "Validation Failed. The date field is required. "
+                message: "Validation Failed. The start date field is required. The end date field is required. "
                 errors:
-                  date:
-                    - The date field is required.
+                  start_date:
+                    - The start date field is required.
+                  end_date:
+                    - The end date field is required.
             wrongDateFormat:
-              summary: Date not in Y-m-d format
+              summary: Start date not in Y-m-d format
               value:
                 code: 422
                 success: false
-                message: "Validation Failed. The date does not match the format Y-m-d. "
+                message: "Validation Failed. The start date does not match the format Y-m-d. "
                 errors:
-                  date:
-                    - The date does not match the format Y-m-d.
-            missingBranch:
-              summary: Branch missing
+                  start_date:
+                    - The start date does not match the format Y-m-d.
+            endBeforeStart:
+              summary: End date not after the start date
               value:
                 code: 422
                 success: false
-                message: "Validation Failed. The branch id field is required. "
+                message: "Validation Failed. The end date must be a date after start date. "
                 errors:
-                  branch_id:
-                    - The branch id field is required.
-            invalidBranch:
-              summary: Branch not found in the company or not Active
+                  end_date:
+                    - The end date must be a date after start date.
+            overlap:
+              summary: The range shares a day with another fiscal year of the company
               value:
                 code: 422
                 success: false
-                message: "Validation Failed. The selected branch is not active. "
+                message: "Validation Failed. This date range overlaps with fiscal year 2026-27 (2026-07-01 to 2027-06-30). "
                 errors:
-                  branch_id:
-                    - The selected branch is not active.
-            duplicate:
-              summary: The same date + fiscal year already exists for this branch
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. This fiscal year already exists for this branch. "
-                errors:
-                  date:
-                    - This fiscal year already exists for this branch.
+                  end_date:
+                    - This date range overlaps with fiscal year 2026-27 (2026-07-01 to 2027-06-30).
             invalidStatus:
               summary: Status missing or not Active / Inactive
               value:
