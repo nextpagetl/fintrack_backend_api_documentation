@@ -28781,7 +28781,7 @@ paths:
                     thousand_separate: ","
                     price_calculate_type: Round
                     price_decimal_point: 2
-                    discount_type: Discount %
+                    discount_type: [Discount %, Fixed Dis]
                     voucher_length: "8"
                     currency:
                       id: 1
@@ -28920,6 +28920,10 @@ paths:
         - **Clearing:** only `opening_date` (`null`), `decimal_separate` (`null`), `thousand_separate` (`null`),
           `cheque_clearance_accounts` and `contra_voucher_accounts` (`null` or `[]`) can be cleared; leave them out to keep them.
         - Dropdown values must be one of the `options` of `GET /general-setup`, or the value already saved.
+        - **`discount_type`** (`form_name = general`) is a **list**: one, two or all three of `Discount %`,
+          `Fixed Dis`, `Dis./PCS`, each once, e.g. `["Discount %", "Fixed Dis"]`. A wrong or repeated value is
+          `422` on its position (`discount_type.1` = the second one); `[]` is `422` on `discount_type`. One type
+          sent as text is accepted too. It is only saved: discounts are always sent and calculated as amounts.
         - **Separators** (`form_name = general`):
 
           | Field | Allowed values | `null` |
@@ -29004,7 +29008,7 @@ paths:
                   thousand_separate: ","
                   price_calculate_type: Round
                   price_decimal_point: 2
-                  discount_type: Discount %
+                  discount_type: [Discount %, Fixed Dis]
                   voucher_length: 8
               purchases:
                 summary: "form_name = purchases"
@@ -29147,7 +29151,7 @@ paths:
                     thousand_separate: ","
                     price_calculate_type: Round
                     price_decimal_point: 2
-                    discount_type: Discount %
+                    discount_type: [Discount %, Fixed Dis]
                     voucher_length: "8"
                     currency:
                       id: 1
@@ -29287,6 +29291,15 @@ paths:
                     errors:
                       decimal_separate:
                         - The decimal separate and thousand separate must be different.
+                wrongDiscountType:
+                  summary: discount_type has a value that is not in options.discount_type
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected discount_type.1 is invalid. "
+                    errors:
+                      discount_type.1:
+                        - The selected discount_type.1 is invalid.
                 wrongAccount:
                   summary: Account of the wrong type, inactive or unknown
                   value:
@@ -64224,7 +64237,13 @@ components:
             thousand_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`). `null` when not set.", example: ","}
             price_calculate_type: {type: [string, "null"], description: One of `options.price_calculate_type`., example: Round}
             price_decimal_point: {type: [integer, "null"], minimum: 0, maximum: 6, example: 2}
-            discount_type: {type: [string, "null"], description: One of `options.discount_type`., example: Discount %}
+            discount_type:
+              type: [array, "null"]
+              description: The chosen discount types, one or more of `options.discount_type`. `null` when not set.
+              items:
+                type: string
+                enum: [Discount %, Fixed Dis, Dis./PCS]
+              example: [Discount %, Fixed Dis]
             voucher_length: {type: [string, "null"], example: "8"}
             currency:
               type: [object, "null"]
@@ -64474,7 +64493,17 @@ components:
             thousand_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`). Must be different from `decimal_separate`. `null` clears it.", example: ","}
             price_calculate_type: {type: [string, "null"], description: One of `options.price_calculate_type`., example: Round}
             price_decimal_point: {type: [integer, "null"], minimum: 0, maximum: 6, example: 2}
-            discount_type: {type: [string, "null"], description: One of `options.discount_type`., example: Discount %}
+            discount_type:
+              type: [array, "null"]
+              description: |
+                One, two or all three of `options.discount_type`, each once. `[]` is `422`; not sent or
+                `null` keeps the saved list. One type sent as text (`"Discount %"`) is accepted and saved as a list.
+              minItems: 1
+              uniqueItems: true
+              items:
+                type: string
+                enum: [Discount %, Fixed Dis, Dis./PCS]
+              example: [Discount %, Fixed Dis]
             voucher_length: {type: [integer, "null"], minimum: 1, maximum: 20, example: 8}
         - title: purchases
           type: object
