@@ -17244,6 +17244,8 @@ paths:
           total on every credit row, so more would double the credit); `date` on or after the general setup
           `opening_date`; `branch_id` one of the user's branches.
         - The credit ledger row's `memo` is the first row's `memo[0]` (web behaviour; there is no separate credit memo).
+        - `availabel_balance` is saved with the voucher: the credit account's balance in the voucher's branch before
+          this voucher (also with "Auto Approval"). It is not a request field.
         - `201` with the new voucher's details; `500` when saving fails.
 
         Required permission: `module:accounts-transaction.menu:payment-voucher.permission:create`
@@ -17298,6 +17300,7 @@ paths:
                   supplier_id: 1
                   customer_id: null
                   credit_id: 4
+                  availabel_balance: "146031.000000"
                   credit: "5000.00"
                   note: test
                   status: Pending
@@ -17405,6 +17408,11 @@ paths:
         action flags `can_edit`, `can_delete`, `can_show`, `can_approve`, `can_change_status`, `status_options`
         (as the list rows: permissions and status rules). `company_info` is the company header.
 
+        **Balance on the view page:** account balance = `availabel_balance`, balance after =
+        `availabel_balance - credit`. Do not use `GET /account-balance` here: that is the balance now, and an
+        Approved voucher's amount is already taken off it. `availabel_balance` is `null` on vouchers saved before
+        this field was filled.
+
         Required permission: `module:accounts-transaction.menu:payment-voucher.permission:view`
       operationId: getPaymentVoucher
 
@@ -17430,6 +17438,11 @@ paths:
                           details:
                             type: object
                             description: The payment_vouchers row with `customer`, `supplier`, `payment_voucher_ledger` (rows with their account) and the added fields above.
+                            properties:
+                              availabel_balance:
+                                type: [string, "null"]
+                                description: The credit account's balance in the voucher's branch when the voucher was created or last edited, before this voucher. Approve and cancel do not change it. `null` on older vouchers.
+                                example: "146031.000000"
                             additionalProperties: true
                           company_info:
                             type: object
@@ -17446,6 +17459,7 @@ paths:
                     voucher_type: Supplier
                     supplier_id: 1
                     credit_id: 4
+                    availabel_balance: "146031.000000"
                     credit: "5000.00"
                     note: test
                     status: Pending
@@ -17507,6 +17521,7 @@ paths:
         `PaymentVoucherService::update()` unchanged, as the web:
 
         - `credit` = sum of `debit[]`; the voucher's ledger rows are replaced.
+        - `availabel_balance` is saved again: the credit account's balance in the voucher's branch at this edit.
         - The voucher stays **Pending**; with "Auto Approval" its payments and journal are made and it is **Approved**.
 
         **API only:**
@@ -17571,6 +17586,7 @@ paths:
                   supplier_id: 1
                   customer_id: null
                   credit_id: 4
+                  availabel_balance: "146031.000000"
                   credit: "5000.00"
                   note: test
                   status: Pending
