@@ -3702,8 +3702,7 @@ paths:
           lists the role names). Remove the branch from those roles first.
 
         Tables checked:
-        - Setup: `stores`, `customers`, `suppliers`, `employees`, `vehicles`,
-          `chart_of_accounts`
+        - Setup: `stores`, `customers`, `suppliers`, `employees`, `vehicles`
         - Stock: `stocks`, `stock_summaries`, `product_summaries`, `inventory_openings`,
           `inventory_adjustments`, `wips`
         - Purchase: `purchase_requisitions`, `purchases_orders`, `purchases_mrrs`, `purchases`,
@@ -15770,7 +15769,6 @@ paths:
                       parent_name: Assets
                       is_posted: 0
                       status: Active
-                      branch_id: 0
                       company_id: 1
                       created_at: "2025-01-18T10:02:07.000000Z"
                   pagination:
@@ -15796,7 +15794,6 @@ paths:
         - `name` is required, 2–255 characters. Names do not have to be unique.
         - `account_type_id` is required and must be an existing account type that is not
           soft-deleted (`1` Assets, `2` Liability, `3` Owner's Equity, `4` Income, `5` Expense).
-        - `branch_id` is required: a branch that exists and is not deleted.
         - `parent_id` is set from the account type's root account (general setup values
           `assets`, `liability`, `owners_equity`, `income`, `expense`).
         - `account_code` is `ACG00000` + the account type digit + the group's number (Assets:
@@ -15828,7 +15825,6 @@ paths:
             schema:
               $ref: "#/components/schemas/AccountGroupRequest"
             example:
-              branch_id: 1
               name: test 2
               account_type_id: 1
               status: Active
@@ -15859,7 +15855,6 @@ paths:
                   parent_name: Assets
                   is_posted: 0
                   status: Active
-                  branch_id: null
                   company_id: 1
                   created_at: "2026-11-11T05:12:40.000000Z"
 
@@ -15885,14 +15880,13 @@ paths:
         `admin/account-setup-account-group-edit/{id}`). It is not a partial update: send the full
         data. If validation fails, nothing is saved.
 
-        - `name` and `account_type_id` are required (same rules as create); `branch_id` is
-          optional and is saved as sent (`null` when not sent).
+        - `name` and `account_type_id` are required (same rules as create).
         - `parent_id` is set again from the account type, using the general setup values (same as
           create): `1` Assets, `2` Liability, `3` Owner's Equity, `4` Income, `5` Expense root
           account.
         - `account_code` changes **only when the parent changes** (the account type is changed);
           the new code is made the same way as create (next free code of the new account type,
-          e.g. `ACG0000023`). When only the name, branch or status changes,
+          e.g. `ACG0000023`). When only the name or status changes,
           the code stays the same.
         - `is_posted` is always set to `0` (a posted ledger account in the list becomes a group);
           `is_posted` in the request is ignored.
@@ -15928,7 +15922,6 @@ paths:
                       enum: [Active, Inactive]
                       example: Inactive
             example:
-              branch_id: 1
               name: test
               account_type_id: 1
               status: Inactive
@@ -15959,7 +15952,6 @@ paths:
                   parent_name: Assets
                   is_posted: 0
                   status: Inactive
-                  branch_id: null
                   company_id: 1
                   created_at: "2025-01-18T10:02:07.000000Z"
 
@@ -16098,7 +16090,6 @@ paths:
                   parent_name: Assets
                   is_posted: 0
                   status: Active
-                  branch_id: 0
                   company_id: 1
                   created_at: "2025-01-18T10:02:07.000000Z"
 
@@ -16160,7 +16151,6 @@ paths:
                   parent_name: Assets
                   is_posted: 0
                   status: Inactive
-                  branch_id: 0
                   company_id: 1
                   created_at: "2025-01-18T10:02:07.000000Z"
 
@@ -16617,7 +16607,6 @@ paths:
                         name: test parent
                       level: 3
                       is_posted: 1
-                      branch_id: null
                       company_id: 1
                       status: Active
                       created_at: "2025-01-18T10:02:07.000000Z"
@@ -16651,7 +16640,6 @@ paths:
           A level 3 account cannot be a parent (there is no level 4).
         - `is_posted` (optional): `true` / `1` / `"on"` creates a ledger account; anything else
           (or not sent) a parent account.
-        - `branch_id` (required): a branch that exists and is not deleted.
         - The account type comes from the parent (or group).
         - `account_code` is generated and is **always unique** (soft-deleted accounts included): the
           first account under a parent gets `AC` + the parent code's digits + `1`
@@ -16685,14 +16673,12 @@ paths:
               parentAccount:
                 summary: A parent account (level 2) under a group
                 value:
-                  branch_id: 1
                   name: test
                   group_id: 2
                   status: Active
               ledger:
                 summary: A ledger (level 3) under a parent account
                 value:
-                  branch_id: 1
                   name: test
                   group_id: 2
                   parent_id: 29
@@ -16701,7 +16687,6 @@ paths:
               ledgerUnderLedger:
                 summary: A ledger (level 3) under a ledger (level 2) — both are ledgers
                 value:
-                  branch_id: 1
                   name: test
                   group_id: 2
                   parent_id: 31
@@ -16739,7 +16724,6 @@ paths:
                     name: test parent
                   level: 3
                   is_posted: 1
-                  branch_id: null
                   company_id: 1
                   status: Active
                   created_at: "2026-11-11T09:41:23.000000Z"
@@ -16766,7 +16750,7 @@ paths:
         `admin/account-setup-chartOfAccount-edit/{id}`). This works **exactly like the web edit
         form** — it is not a partial update. If validation fails, nothing is saved.
 
-        - `name` and `group_id` are required; `name`, `parent_id`, `is_posted` and `branch_id` use
+        - `name` and `group_id` are required; `name`, `parent_id` and `is_posted` use
           the same rules as create (the account itself is not counted for the name).
         - The parent and account type are set again from `parent_id` (or `group_id`).
         - `account_code` is **kept when the parent does not change**. When the account is moved
@@ -16783,7 +16767,6 @@ paths:
           and its children can all be ledgers.
         - `is_posted` is set to 1 only when sent as `true` / `1` / `"on"`; **not sending it saves
           0** (a ledger becomes a parent account).
-        - `branch_id` is required: a branch that exists and is not deleted.
         - An account used in the general setup (COA configuration) cannot be `Inactive` (`422`).
         - `company_id` is set to the logged-in user's company.
         - `status` is **required**: `Active` or `Inactive` (no default). Changing it needs
@@ -16813,7 +16796,6 @@ paths:
                     - name
                     - group_id
             example:
-              branch_id: 1
               name: test
               group_id: 2
               parent_id: 29
@@ -16851,7 +16833,6 @@ paths:
                     name: test parent
                   level: 3
                   is_posted: 1
-                  branch_id: null
                   company_id: 1
                   status: Active
                   created_at: "2026-11-11T09:41:23.000000Z"
@@ -62475,9 +62456,6 @@ components:
           type: string
           description: Active or Inactive.
           example: Active
-        branch_id:
-          type: [integer, "null"]
-          example: 0
         company_id:
           type: [integer, "null"]
           example: 1
@@ -62491,7 +62469,6 @@ components:
       required:
         - name
         - account_type_id
-        - branch_id
         - status
       properties:
         name:
@@ -62505,10 +62482,6 @@ components:
           description: |
             An existing account type that is not soft-deleted (`1` Assets, `2` Liability,
             `3` Owner's Equity, `4` Income, `5` Expense).
-          example: 1
-        branch_id:
-          type: integer
-          description: "Required. A branch of the logged-in user's company that exists and is not deleted."
           example: 1
         status:
           type: string
@@ -62546,9 +62519,6 @@ components:
             `1` = ledger account (transactions are posted to it), `0` = parent account. A level 2
             ledger can also have child accounts (a parent and its children can all be ledgers).
           example: 1
-        branch_id:
-          type: [integer, "null"]
-          example: null
         company_id:
           type: [integer, "null"]
           example: 1
@@ -62566,7 +62536,7 @@ components:
       description: |
         Account fields. Rules come from the chart of account form settings (same as the web form).
         `name` and `group_id` are required on create and update.
-      required: [branch_id, status]
+      required: [status]
       properties:
         name:
           type: string
@@ -62597,10 +62567,6 @@ components:
             parent account. Note: the JSON boolean `false` is currently rejected (`422` "The
             selected is posted is invalid."); send `0` instead.
           example: true
-        branch_id:
-          type: integer
-          description: "Required. A branch of the logged-in user's company that exists and is not deleted."
-          example: 1
         status:
           type: string
           enum: [Active, Inactive]
@@ -72115,15 +72081,6 @@ components:
                 errors:
                   name:
                     - The name has already been taken under this group.
-            invalidBranch:
-              summary: branch_id does not exist, is deleted or is 0
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The selected branch id is invalid. "
-                errors:
-                  branch_id:
-                    - The selected branch id is invalid.
             shortName:
               summary: Name shorter than 2 characters
               value:
