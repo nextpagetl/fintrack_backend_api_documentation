@@ -25496,7 +25496,11 @@ paths:
         - All current rows of the branch are **soft-deleted**, then the sent rows are saved as new
           rows (new IDs), in **one transaction**: when saving fails, nothing is changed (the old
           rows are kept) and `500` is returned. To remove a row, leave it out; there is no separate
-          delete endpoint (same as the web), so a branch cannot be emptied (at least one row is needed).
+          delete endpoint (same as the web).
+        - **Clear a branch:** send `debit_id: []` to remove every row of the branch (e.g. entered in the
+          wrong branch); no row is saved and `items` is `[]`. `debit`, `credit`, `memo` and `date` are then
+          not needed (not sent or `[]`). Other branches and the inventory, customer and supplier openings
+          are not changed. API only: the web form changes nothing when every row is removed.
         - One row per `debit_id` (account ID), with the `debit`, `credit`, `memo` and `date` at the
           same index.
         - The new rows get `created_by` / `updated_by` (the logged-in user) and
@@ -25507,8 +25511,9 @@ paths:
 
         - `branch_id`: required, one active branch of the company. **`All` is not allowed** (the
           body has no branch per row, so the rows would lose their branch); send one request per branch.
-        - `debit_id[]`: at least one; each a **posted** (ledger), active chart of account, not
-          repeated in the request.
+        - `debit_id[]`: must be sent (not sent or `null` is a `422`; `[]` clears the branch); each a
+          **posted** (ledger), active chart of account, not repeated in the request. It is the account of
+          every row, debit or credit.
         - `debit[]`, `credit[]`: one value per account; numbers, 0 or more (blank = `0`). In each
           row **exactly one** of debit / credit must be greater than 0.
         - **Balanced:** total debit must equal total credit (the request is one branch's whole sheet),
@@ -25554,6 +25559,15 @@ paths:
                   debit: [5000, 0]
                   credit: [0, 5000]
                   date: "2024-12-31"
+              clear:
+                summary: Clear the branch (remove every row)
+                value:
+                  branch_id: 1
+                  debit_id: []
+                  debit: []
+                  credit: []
+                  memo: []
+                  date: []
 
       responses:
         "200":
@@ -63301,12 +63315,10 @@ components:
       description: |
         Same fields as the web form; the arrays are matched by index (one value per `debit_id`).
         Validated in the API (the web form has none), see `PUT /opening-balances`.
+        `debit`, `credit` and `date` are required too, except when `debit_id` is `[]` (clear the branch).
       required:
         - branch_id
         - debit_id
-        - debit
-        - credit
-        - date
       properties:
         branch_id:
           type: integer
@@ -63314,8 +63326,7 @@ components:
           example: 1
         debit_id:
           type: array
-          minItems: 1
-          description: Account IDs — posted (ledger), active chart of accounts, each once.
+          description: Account IDs — posted (ledger), active chart of accounts, each once. `[]` removes every row of the branch.
           items:
             type: integer
           example: [4, 5]
