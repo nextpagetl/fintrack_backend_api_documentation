@@ -31113,9 +31113,14 @@ paths:
           user's branch access branches (superadmin: any branch), otherwise `422`.
         - `purchases_order_id` and `account_id` must be **arrays** (as the web form sends them),
           otherwise `422`.
-        - `purchases_order_id`: purchases orders the purchase is made from. Each must still have
-          `purchases_status` `Pending` (an unknown ID counts as used), otherwise `409` and nothing is
-          saved. After saving, those orders get `purchases_status` `Approved`.
+        - `purchases_order_id`: the purchases order the purchase is made from, **one at most**. It must be an
+          approved order (`order_status` `Approved`) of the same supplier, otherwise `422`, and must still have
+          `purchases_status` `Pending`, otherwise `409`; nothing is saved then. After saving, the order gets
+          `purchases_status` `Approved`.
+        - **Quantity against the purchases order** (API only): with a `purchases_order_id`, each product's
+          quantity (its rows added together) can't be more than ordered, and every product must be on the
+          order; otherwise `422` on `quantity.N` (N = the row, from 0). Less than ordered is allowed, but the
+          order is used up all the same.
         - `payment_type` is a payment type name (Pay Head Config): `Credit` (no payment), `Cash`
           (`paid_amount`), `Bank` (`bank_id`, `cheque_number`, `cheque_date`, `paid_amount`) or any
           other type (`account_id[0]` is the account head, `paid_amount`).
@@ -31127,12 +31132,16 @@ paths:
           the other payment types are not checked.
         - Product rows (`product_id[]`, `pack_size[]`, `pack_no[]`, `quantity[]`, `unit_price[]`,
           `total_price[]`; with VAT & SD on also `supplementary_duty_percentage[]`,
-          `supplementary_duty[]`, `vat_percentage[]`, `total_vat[]`), the totals and `documents` are
-          **not** validated, as on the web. Send one value per product in the same order. A missing
-          `pack_size` is saved as the row's `quantity`, a missing `pack_no` as `1`.
-        - The browser checks of the web form are **not** done: a request without product rows
-          fails (`500`, without the envelope), and a `Cash` or `Bank` purchase with no
-          `paid_amount` is saved.
+          `supplementary_duty[]`, `vat_percentage[]`, `total_vat[]`) are **validated** (`422`; API only, the web
+          does not): at least one row, `Active` products, `quantity` more than 0, prices 0 or more, `pack_size`
+          / `pack_no` more than 0 when sent, one value per product in the same order, no number above
+          99,999,999,999,999. A `pack_size` not sent is saved as the row's `quantity`, a `pack_no` as `1`.
+        - **Amounts must match the rows** (`422`), within one unit of the general setup `price_decimal_point` per
+          value: `total_price` = quantity × unit price (+ SD + VAT when on), `sub_total` = sum of the rows
+          (before SD / VAT), `grand_total` = sum of `total_price` - `discount`. `discount` can't be more than the
+          rows' total.
+        - `paid_amount` is required and more than 0 for every payment type except `Credit`, and can't be more
+          than `grand_total`; otherwise `422`.
         - `subtotal` = `sub_total`, `grand_total` and `discount` as sent, `total_qty` = sum of
           `quantity`. `paid_amount` / `due_amount` come from the supplier's advance balance.
         - Status starts as `Pending`. With **auto approval** (general setup `inventory_approval` =
@@ -31558,6 +31567,8 @@ paths:
           the update replaces it.
         - A sent purchases order (`purchases_order_id`) must be the purchase's current one or a `Pending`
           one, otherwise `409`.
+        - **Quantity against the purchases order:** checked as in create (`422` on `quantity.N`), also when
+          `purchases_order_id` is not sent: then with the purchase's current order.
         - `voucher_no` is kept: a sent value is ignored.
         - The previous temporary cheque, journal, stock rows and MRR details are removed first (the MRR
           quantity is taken off the stock summary). Then the purchase is written again:
@@ -65446,12 +65457,10 @@ components:
     PurchasesInput:
       type: object
       description: |
-        Create / update body (same rules as the web form). `purchase_date`, `supplier_id` and
-        `payment_type` are required; `purchase_date` must be `Y-m-d` and on or after the general setup
-        `opening_date` (not checked when it is not set). `voucher_no` is not taken from the body. `branch_id`
-        is checked against the user's branch access, and `purchases_order_id` / `account_id` as arrays;
-        everything else is not validated, as on the web. Send one value per product in the same order.
-      required: [purchase_date, supplier_id, payment_type, branch_id]
+        Create / update body. Every field is validated in the API (`422`, see `POST /purchases`). `voucher_no` is
+        not taken from the body. Send one value per product in the same order; the amounts must match the rows.
+        With VAT & SD on, the SD / VAT row values and totals are required too.
+      required: [purchase_date, supplier_id, payment_type, branch_id, product_id, quantity, unit_price, total_price, sub_total, grand_total]
       properties:
         purchase_date:
           type: string
@@ -65467,6 +65476,7 @@ components:
           example: 1
         voucher_reference:
           type: [string, "null"]
+          maxLength: 255
           example: INV-778
         payment_type:
           type: string
@@ -65474,7 +65484,8 @@ components:
           example: Credit
         purchases_order_id:
           type: array
-          description: Purchases orders the purchase is made from (create - each must still have `purchases_status` `Pending`).
+          maxItems: 1
+          description: The approved purchases order the purchase is made from, one at most, of the same supplier (create - it must still have `purchases_status` `Pending`).
           items:
             type: integer
           example: [1]
@@ -65484,15 +65495,16 @@ components:
           example: 1
         bank_id:
           type: [integer, "null"]
-          description: "`Bank` payment: bank account (chart of account under Bank)."
+          description: "Required for `Bank`: bank account (an active, posted chart of account under Bank)."
           example: null
         cheque_number:
           type: [string, "null"]
-          description: "`Bank` payment."
+          maxLength: 25
+          description: "Required for `Bank`."
           example: null
         cheque_date:
           type: [string, "null"]
-          description: "`Bank` payment."
+          description: "Required for `Bank`, `Y-m-d`."
           example: null
         account_id:
           type: array
@@ -65502,38 +65514,42 @@ components:
           example: [12]
         paid_amount:
           type: [number, "null"]
-          description: Payment for `Cash`, `Bank` and other paid types.
+          description: Required and more than 0 for every payment type except `Credit`; at most `grand_total`.
           example: null
         product_id:
           type: array
+          minItems: 1
+          description: Active products (on update also the purchase's own ones).
           items:
             type: integer
           example: [1]
         pack_size:
           type: array
-          description: Missing values are saved as the row's `quantity`.
+          description: More than 0 when sent; missing values are saved as the row's `quantity`.
           items:
             type: [number, "null"]
           example: [1]
         pack_no:
           type: array
-          description: Missing values are saved as `1`.
+          description: More than 0 when sent; missing values are saved as `1`.
           items:
             type: [number, "null"]
           example: [2]
         quantity:
           type: array
-          description: "`total_qty` is their sum."
+          description: "More than 0. `total_qty` is their sum. With a purchases order: at most the ordered quantity of the product (its rows added together), otherwise `422`."
           items:
             type: number
           example: [2]
         unit_price:
           type: array
+          description: 0 or more.
           items:
             type: number
           example: [50]
         total_price:
           type: array
+          description: Quantity × unit price (+ SD + VAT when VAT & SD is on).
           items:
             type: number
           example: [100]
@@ -65558,15 +65574,16 @@ components:
           items:
             type: number
         sub_total:
-          type: [number, "null"]
-          description: Saved as `subtotal`.
+          type: number
+          description: Sum of the rows (before SD / VAT). Saved as `subtotal`.
           example: 100
         discount:
           type: [number, "null"]
+          description: At most the total of the rows.
           example: 0
         grand_total:
-          type: [number, "null"]
-          description: Saved as sent.
+          type: number
+          description: Sum of `total_price` - `discount`.
           example: 100
         total_supplementary_duty:
           type: [number, "null"]
@@ -73577,20 +73594,34 @@ components:
             errors: null
 
     PurchasesValidationError:
-      description: "`purchase_date`, `supplier_id` or `payment_type` is missing, `purchase_date` is not `Y-m-d` or is before the opening date, `branch_id` is not a branch or is outside the user's branch access, `purchases_order_id` / `account_id` is not an array, `documents` is neither an image file nor the user's upload path from the last 24 hours, or a `Cash` / `Bank` `paid_amount` is more than the account's available balance (`errors.paid_amount`: \"Payment can't be more than the available balance (…)\")."
+      description: "`purchase_date`, `supplier_id` or `payment_type` is missing, `purchase_date` is not `Y-m-d` or is before the opening date, `branch_id` is not a branch or is outside the user's branch access, `purchases_order_id` / `account_id` is not an array, `documents` is neither an image file nor the user's upload path from the last 24 hours, a product row or an amount is wrong or missing, a product's quantity is more than on the purchases order or the product is not on it (`errors.quantity.N`), or a `Cash` / `Bank` `paid_amount` is more than the account's available balance (`errors.paid_amount`: \"Payment can't be more than the available balance (…)\")."
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ValidationErrorEnvelope"
-          example:
-            code: 422
-            success: false
-            message: "Validation Failed. The payment type field is required. The account id must be an array. "
-            errors:
-              payment_type:
-                - The payment type field is required.
-              account_id:
-                - The account id must be an array.
+          examples:
+            fields:
+              summary: Wrong fields
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The payment type field is required. The account id must be an array. "
+                errors:
+                  payment_type:
+                    - The payment type field is required.
+                  account_id:
+                    - The account id must be an array.
+            orderQuantity:
+              summary: More than ordered / not on the purchases order
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The quantity can't be more than ordered (100). This product is not on the purchases order. "
+                errors:
+                  quantity.0:
+                    - The quantity can't be more than ordered (100).
+                  quantity.1:
+                    - This product is not on the purchases order.
 
     PurchasesSaveFailed:
       description: |
