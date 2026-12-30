@@ -48139,7 +48139,8 @@ paths:
         1. `GET /loan-returns/options` → branches and stores. Pickers: `GET /loan-returns/lookups/loans` (loans with goods
            still out) and `…/lookups/customers` (list filter).
         2. When a loan is picked: `GET /loan-returns/loan-items?loan_id=` → one row per loan line; quantity input max =
-           `remaining_quantity`; unit price prefilled with the row's `unit_price`.
+           `remaining_quantity`; unit price read-only, the row's `unit_price`. Send that value unrounded, or leave
+           `unit_price` out: any other price gets `422` on `items.N.unit_price`.
         3. Branch / store default to the loan's (`loans[].branch_id` / `store_id`).
 
         **Sending a document (image):** send `multipart/form-data` instead of JSON, with the lines as
@@ -48285,6 +48286,15 @@ paths:
                     message: Validation Failed.
                     errors:
                       items.0.quantity: [Only 6 left to return.]
+                unitPrice:
+                  summary: Price other than the loan's
+                  value:
+                    code: 422
+                    success: false
+                    message: Validation Failed.
+                    errors:
+                      items.0.unit_price:
+                        - The unit price must be the loan's price (250).
                 date:
                   value:
                     code: 422
@@ -48960,7 +48970,8 @@ paths:
       operationId: updateLoanReturn
       description: |
         Same body as create (the loan cannot change). Only a `Pending` loan return can be edited (`409`
-        otherwise). It is saved again, and posted when the sent `status` is `Approved`.
+        otherwise). It is saved again, and posted when the sent `status` is `Approved`. As on create, a
+        `unit_price` other than the loan line's gets `422`.
 
         - `status` is **required**: `Pending` or `Approved` (no default). Changing it needs
           `module:loan-transaction.menu:loan-return.permission:status.pending` / `status.approved` for
@@ -49004,7 +49015,7 @@ paths:
               items:
                 - sales_loan_detail_id: 270
                   quantity: 10
-                  unit_price: 60
+                  unit_price: 50
                 - sales_loan_detail_id: 271
                   quantity: 1
                   unit_price: 0
@@ -49058,8 +49069,8 @@ paths:
                   note: test
                   documents_url: null
                   total_qty: 11
-                  subtotal: 650
-                  grand_total: 650
+                  subtotal: 550
+                  grand_total: 550
                   status: Approved
                   created_by:
                     id: 2
@@ -49081,8 +49092,8 @@ paths:
                       pack_size: 2
                       pack_no: 5
                       quantity: 10
-                      unit_price: 60
-                      total_price: 600
+                      unit_price: 50
+                      total_price: 500
                     - id: 126
                       product:
                         id: 1
@@ -49103,7 +49114,7 @@ paths:
                         id: 9
                         name: Inventory Stock
                         code: AC00000113
-                      debit: 650
+                      debit: 550
                       credit: 0
                       memo: Inventory Stock
                     - id: 1204
@@ -49112,7 +49123,7 @@ paths:
                         name: Loan Stock
                         code: AC00000114
                       debit: 0
-                      credit: 650
+                      credit: 550
                       memo: Loan Stock
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -49148,12 +49159,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-              example:
-                code: 422
-                success: false
-                message: Validation Failed.
-                errors:
-                  sales_loan_id: [The loan of a loan return cannot change.]
+              examples:
+                loan:
+                  summary: Another loan
+                  value:
+                    code: 422
+                    success: false
+                    message: Validation Failed.
+                    errors:
+                      sales_loan_id: [The loan of a loan return cannot change.]
+                unitPrice:
+                  summary: Price other than the loan's
+                  value:
+                    code: 422
+                    success: false
+                    message: Validation Failed.
+                    errors:
+                      items.0.unit_price:
+                        - The unit price must be the loan's price (250).
     delete:
       tags: [Loan Returns]
       summary: Delete a loan return
@@ -70470,7 +70493,7 @@ components:
               unit_price:
                 type: [number, 'null']
                 minimum: 0
-                description: 0 / empty = the loan line's price.
+                description: Must be the loan line's price (`unit_price` of `loan-items`, unrounded); any other price gets `422`. 0 / empty = the loan line's price.
         status:
           type: string
           enum: [Pending, Approved]
