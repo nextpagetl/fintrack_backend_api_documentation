@@ -40767,6 +40767,10 @@ paths:
         deduction = (base − discount part) × deduction % / 100; grand total = Σ line total − Σ discount part − Σ deduction)
         and adds the quantity to the sale line's returned quantity.
 
+        **Limit:** only **delivered** goods can come back: a line's quantity is at most delivered (approved delivery
+        challans) − already returned, otherwise `422` on `items.N.quantity`. Goods of a `Pending` challan are not
+        delivered yet. Example: sold 100, delivered 60 → at most 60.
+
         The sale's discount goes back in proportion. Example: 10 × 100 with discount 100 was billed at 900; returning 5
         gives back 450 (`discount` 50), returning all 10 gives back 900.
 
@@ -40780,7 +40784,7 @@ paths:
         1. `GET /sales-returns/options` → `settings`. The sale picker: `GET /sales-returns/lookups/sales` (20 at a time
            with search; `options.sales` is cut at 5000).
         2. When a sale is picked: `GET /sales-returns/sale-items?sale_id=` → one row per sale line. Show product, batch,
-           sold / returned / remaining quantity, unit price; a quantity input (0 … `remaining_quantity`) and a deduction %
+           sold / delivered / returned / remaining quantity, unit price; a quantity input (0 … `remaining_quantity`) and a deduction %
            input (0–100).
         3. You may show running totals with the formula above (`discount_per_unit` is on each `sale-items` row; show a
            Discount line when it is above 0), but the saved amounts come from the server: show the
@@ -41187,8 +41191,8 @@ paths:
       summary: Lines of a sale that can be returned
       operationId: salesReturnSaleItems
       description: |
-        `sale`: the sale's header. `data`: one row per sale line with what is already returned and what
-        is left (`remaining_quantity`). With `return_id` (edit) that return's own quantities are not counted as returned and
+        `sale`: the sale's header. `data`: one row per sale line with what is delivered (`delivered_quantity`), what is
+        already returned and what is left (`remaining_quantity` = delivered − returned). With `return_id` (edit) that return's own quantities are not counted as returned and
         are given as `returning`.
 
         Required permission: `module:return.menu:sales-return.permission:create` or `edit`.
@@ -41285,6 +41289,10 @@ paths:
                                   type: number
                                 quantity:
                                   type: number
+                                  description: Sold.
+                                delivered_quantity:
+                                  type: number
+                                  description: Delivered by approved delivery challans, at most the sold quantity.
                                 returned_quantity:
                                   type: number
                                   description: Already returned on other returns.
@@ -41333,6 +41341,7 @@ paths:
                       pack_size: 2
                       pack_no: 10
                       quantity: 20
+                      delivered_quantity: 20
                       returned_quantity: 0
                       remaining_quantity: 20
                       returning: 0
@@ -41502,7 +41511,7 @@ paths:
       description: |
         Same body as create (`sale_id` is ignored: the sale cannot change). Only a `Pending` return can
         be edited (`409` otherwise). It is saved again, and posted with automatic approval. The voucher
-        number stays.
+        number stays. The quantity limit is the same as on create (delivered − returned on other returns).
 
         Required permission: `module:return.menu:sales-return.permission:edit`
 
@@ -41788,6 +41797,9 @@ paths:
         Payable / Cr VAT & SD Expense; for `Cash` the refund Dr Accounts Receivable / Cr Cash in Hand;
         the goods back into stock.
 
+        The quantities are checked again: a return that holds more than was delivered (saved before this limit)
+        gets `422` (`errors.record`) and stays `Pending`; it can still be edited or cancelled.
+
         Only a `Pending` sale return can be changed; any other status gets `409`.
 
         Required permission: `module:return.menu:sales-return.permission:status.approved`
@@ -41893,6 +41905,19 @@ paths:
                 success: false
                 message: Sale return not found.
                 errors: null
+        '422':
+          description: The `date` is wrong (`errors.date`), or a line returns more than was delivered (`errors.record`); nothing is changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                code: 422
+                success: false
+                message: Only 60 of a sale line can still be returned.
+                errors:
+                  record:
+                    - Only 60 of a sale line can still be returned.
         "409":
           description: The status cannot be changed to Approved; nothing is changed.
           content:
@@ -56186,6 +56211,14 @@ paths:
 
         - A purchase return without reference has `voucher_type: purchases-return-without-ref`, its own `voucher_no` and
           `voucher_id`, and `voucher_url: null` (the web has no page for it). Before, such a return made the report a `500`.
+        - An inventory opening has `voucher_type: inventory-opening`, with the opening's own `voucher_id` and `voucher_no`
+          (`GET /inventory-openings/{id}`). Before, it was sent as `purchases`, and its number could be another
+          opening's or `null`.
+        - `party_name` without a supplier or customer: `Transfer`, `Inventory Adjustment`, `Manufacture`, or
+          `Opening Stock` for an inventory opening. The web page still links an opening to a purchase and shows
+          transfers as `Opening Stock`.
+
+        **Frontend:** open the voucher by `voucher_type` + `voucher_id`; `voucher_url` is the old web page.
 
         Export: `GET /export?module=inventory-report&menu=product-ledger&type=all` (see `/export`).
 
@@ -56262,12 +56295,11 @@ paths:
                                     - number
                                     - 'null'
                                 voucher_no:
-                                  type: string
+                                  type: [string, 'null']
                                 voucher_type:
-                                  type:
-                                    - string
-                                    - number
-                                    - 'null'
+                                  type: [string, 'null']
+                                  enum: [purchases, purchases-return, purchases-return-without-ref, sales, sales-return, sales-return-without-ref, sales-loan, sales-loan-return, transfer, inventory-adjustment, inventory-opening, wip, null]
+                                  description: What `voucher_id` is the id of. `null` when the row has no voucher to open.
                                 voucher_url:
                                   type:
                                     - string
@@ -56339,17 +56371,17 @@ paths:
                       present_stock_formatted: '-1.00'
                     - sl: 2
                       date: '2026-01-05'
-                      voucher_id: null
-                      voucher_no: null
-                      voucher_type: null
-                      voucher_url: null
+                      voucher_id: 2
+                      voucher_no: IOID00000002
+                      voucher_type: inventory-opening
+                      voucher_url: https://example.com/admin/opening-setup-inventory-show/2
                       party_name: Opening Stock
                       product_id: 176
                       product_name: Product One
                       batch_name: BATCH-1
                       store_name: Karamtola
                       type: in
-                      type_name: Purchases
+                      type_name: Opening Stock
                       stock_in: 20
                       stock_out: null
                       present_stock: 19
@@ -69596,7 +69628,7 @@ components:
               quantity:
                 type: [number, 'null']
                 minimum: 0
-                description: At most the row's `remaining_quantity` (+ `returning` on edit).
+                description: At most the row's `remaining_quantity` (delivered − returned; on edit, of `sale-items` with `return_id`).
               deduction:
                 type: [number, 'null']
                 minimum: 0
