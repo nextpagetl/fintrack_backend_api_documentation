@@ -1242,8 +1242,8 @@ paths:
         `district_id`, `upazila_id`, `union_id` and `status` can be sent too. `supplier_group` and
         `branch` are exported as the supplier group / branch name.
 
-        **Menu `employee`:** the list's filters `branch_id`, `department_id`, `parent_id` and
-        `status` can be sent too. `branch`, `department` and `supervisor` are exported as the branch /
+        **Menu `employee`:** the list's filters `branch_id`, `department_id`, `parent_id`, `status` and
+        `designation` can be sent too. `branch`, `department` and `supervisor` are exported as the branch /
         department / supervisor name.
 
         **Menu `vehicle`:** the list's filters `branch_id` and `status` can be sent too. `branch`
@@ -6625,6 +6625,12 @@ paths:
           schema:
             type: string
             enum: [Active, Inactive]
+        - name: designation
+          in: query
+          description: Only employees with this designation (exact, case-sensitive). Any other value returns no employees.
+          schema:
+            type: string
+            enum: [Supervisor, Sales Representative]
         - name: per_page
           in: query
           description: Items per page (1–100). Any other value falls back to `10`.
