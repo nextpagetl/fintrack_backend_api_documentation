@@ -49948,6 +49948,8 @@ paths:
         - Open the page with the current fiscal year (`fiscal_year_id`, from `GET /fiscal-years`) and load on *Search*.
         - Draw a pager from `meta` (numbered pages, as the lists). Go back to `page=1` when a filter or the period changes.
         - Running total on a row = `before` + the rows above it on this page. Footer = `totals` (not the sum of the page).
+        - The footer of the `balance` column is `totals.total_price` (the last row's balance), that of `quantity` is
+          `totals.quantity`.
         - Print / export the whole period: read the pages one after another with `per_page=2000`.
         - `voucher_form` + `voucher_id` tell which voucher page a row links to (`sales_return` → `/returns/sales/{id}`,
           `sales_return_without_reference` → `/returns/sales-without-reference/{id}`, `purchase_return` →
@@ -50056,7 +50058,7 @@ paths:
                                   type: number
                                 balance:
                                   type: number
-                                  description: 'Running total of `quantity`, going on from the earlier pages (`before`).'
+                                  description: 'Running total of `total_price` (an amount, not a quantity), going on from the earlier pages (`before.total_price`).'
                                 voucher_form:
                                   type: string
                                   enum: [purchase_return, purchase_return_without_reference]
@@ -50116,7 +50118,7 @@ paths:
                       quantity: 5
                       unit_price: 450
                       total_price: 2250
-                      balance: 5
+                      balance: 2250
                       voucher_form: purchase_return
                       voucher_id: 108
                   meta:
