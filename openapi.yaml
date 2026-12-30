@@ -1945,7 +1945,7 @@ paths:
         - `amount`: required, a number. Negative is a credit.
         - `date`: required; a text date (e.g. `2026-01-01`) or an Excel date cell.
         - **Each row becomes one opening** with one customer: the voucher no is made automatically
-          (e.g. `COID00000258`), `status` is `Pending`.
+          (e.g. `COID00000258`).
         - **Ledger:** the customer's `Opening Balance` ledger entry follows the customer's latest
           opening by date (same date: the last saved), so a row dated before the customer's other
           openings does not change the ledger.
@@ -23964,12 +23964,6 @@ paths:
           schema:
             type: string
           example: COID
-        - name: status
-          in: query
-          description: Only openings with this status.
-          schema:
-            type: string
-            enum: [Approved, Pending, Cancel]
         - name: customer_id
           in: query
           description: Only openings that have this customer. A non-numeric value is ignored.
@@ -24006,7 +24000,7 @@ paths:
           description: Any other value falls back to `id`.
           schema:
             type: string
-            enum: [id, voucher_no, date, total_balance, status, created_at]
+            enum: [id, voucher_no, date, total_balance, created_at]
             default: id
         - name: sort_dir
           in: query
@@ -24048,7 +24042,6 @@ paths:
                       total_balance: "78.400000"
                       customers: test
                       opening_balances: "78.4"
-                      status: Pending
                       created_at: "2025-01-29T10:15:57.000000Z"
                       details:
                         - id: 209
@@ -24090,7 +24083,8 @@ paths:
         - `voucher_no` is **made automatically** (general setup `customer_opening_prefix`, e.g.
           `COID00000210`); a `voucher_no` sent is ignored.
         - `total_balance` is **the sum of `opening_balance`**; a `sub_total` sent is ignored.
-        - `status` is always `Pending`. `created_by` is the logged-in user.
+        - There is no status: the opening is in the customer's ledger as soon as it is saved. `created_by` is
+          the logged-in user.
         - **Ledger:** each customer has one `Opening Balance` sale payment (ledger entry). It follows
           the customer's **latest opening by date** (same date: the last saved). So an opening dated
           before the customer's other openings does not change the ledger.
@@ -24145,7 +24139,6 @@ paths:
                   total_balance: "1300.000000"
                   customers: test, test 2
                   opening_balances: 1500, -200
-                  status: Pending
                   created_at: "2026-11-12T07:58:32.000000Z"
                   details:
                     - id: 210
@@ -24224,7 +24217,6 @@ paths:
                   total_balance: "1500.000000"
                   customers: test
                   opening_balances: "1500"
-                  status: Pending
                   created_at: "2026-11-12T07:58:32.000000Z"
                   details:
                     - id: 210
@@ -24259,7 +24251,7 @@ paths:
         - The details are **replaced** by the sent customers.
         - `voucher_no` is **kept** (cannot be changed; a `voucher_no` sent is ignored).
         - `total_balance` is the sum of `opening_balance` (a `sub_total` sent is ignored).
-        - `status` is set to `Pending` again. `updated_by` is the logged-in user.
+        - `updated_by` is the logged-in user.
         - **Ledger:** for each sent customer the `Opening Balance` sale payment follows the
           customer's latest opening by date (same date: the last saved). A customer **removed** from
           the opening gets the payment of the latest opening still left, or **no** opening payment
@@ -63033,10 +63025,6 @@ components:
           type: string
           description: Each detail's opening balance, comma separated (same order as `customers`).
           example: 1500, -200
-        status:
-          type: string
-          enum: [Approved, Pending, Cancel, Partial Received]
-          example: Pending
         created_at:
           type: [string, "null"]
           format: date-time
