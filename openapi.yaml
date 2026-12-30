@@ -782,7 +782,9 @@ paths:
         `general_setup` holds values of the general setup that every user needs (no general setup
         permission is required). `default_datatable_list_number` is the number of rows per list page, as
         saved in `PUT /general-setup` (`form_name = general`), or `null` when it is not set. It is not
-        changed: send it as `per_page` to the list endpoints, which take at most `100`. The other values are
+        changed: send it as `per_page` to the list endpoints, which take at most `100`.
+        `decimal_separate`, `thousand_separate`, `price_calculate_type` and `price_decimal_point` are the amount
+        format, with the same values as in `GET /general-setup`. The other values are
         the settings the transaction forms (sales, purchases, returns, challans, adjustments, vouchers) need.
         Two account lists are added only with a permission (left out of `general_setup` otherwise):
         `cheque_clearance_accounts` with `sales-transaction` > `pending-cheque` `view`, and
@@ -846,6 +848,10 @@ paths:
                           email: test.company@example.com
                         general_setup:
                           default_datatable_list_number: 10
+                          decimal_separate: "."
+                          thousand_separate: ","
+                          price_calculate_type: Round
+                          price_decimal_point: 2
                           is_vat_and_sd: false
                           sales_approval: Auto Approval
                           delivery_challan: "Yes"
@@ -895,6 +901,10 @@ paths:
                           email: test.company@example.com
                         general_setup:
                           default_datatable_list_number: null
+                          decimal_separate: "."
+                          thousand_separate: ","
+                          price_calculate_type: Round
+                          price_decimal_point: 2
                           is_vat_and_sd: false
                           sales_approval: Auto Approval
                           delivery_challan: "Yes"
@@ -1811,7 +1821,8 @@ paths:
 
         - **First row is the header** and must be exactly the 9 columns above (lowercase, this order,
           no other columns). No data after column I.
-        - Same rules as `POST /employees`: `name` required, 2–100 characters; `designation` max 100;
+        - Same rules as `POST /employees`: `name` required, 2–100 characters; `designation` optional, exactly
+          `Supervisor` or `Sales Representative` (case-sensitive);
           `email` optional, a valid email, max 55; `phone` required, a Bangladeshi number (same
           pattern as `POST /employees`), max 20; `address` max 200. `email` and `phone` must be
           unique among employees that are not soft-deleted and not repeated in the file
@@ -6714,8 +6725,9 @@ paths:
           characters, unique among employees that are not soft-deleted. One number written another way (`01720814419`, `1720814419`, `+8801720814419`, `+881720814419`) counts as the same number (QA P2-12).
         - `email` (optional): a valid email, at most 55 characters, unique among employees that
           are not soft-deleted.
-        - `designation` (optional): at most 100 characters. `address` (optional): at most 200
-          characters.
+        - `designation` (optional): exactly `Supervisor` or `Sales Representative` (case-sensitive);
+          any other value returns `422`.
+        - `address` (optional): at most 200 characters.
         - `branch_id` (required): an existing, not soft-deleted, `Active` branch.
         - `department_id` (required): an existing, not soft-deleted, `Active` department of the
           logged-in user's company.
@@ -6859,7 +6871,7 @@ paths:
               designationOnly:
                 summary: Change only the designation
                 value:
-                  designation: Area Manager
+                  designation: Supervisor
                   status: Active
               changeDepartment:
                 summary: Move to another department
@@ -6910,7 +6922,7 @@ paths:
                     id: 2
                     name: Test Supervisor
                   name: Test Employee
-                  designation: Area Manager
+                  designation: Supervisor
                   email: test.employee@example.com
                   phone: "01700000001"
                   address: Test Road 1, Test City
@@ -20904,6 +20916,7 @@ paths:
         - `voucher_type`: `Supplier` or `Customer` (the note's `payment_type`).
         - `customer`, `supplier`, `reason` and `branch` are `{id, name}` or `null`.
         - `credit`: the total amount, formatted like the web list.
+        - `status`: `Pending`, `Approved` or `Cancel`.
         - `can_edit` / `can_delete`: the permission, and the note is `Pending` (`PUT` / `DELETE` answer
           `409` otherwise). `can_show`: the view permission.
 
@@ -21033,6 +21046,7 @@ paths:
                         id: 1
                         name: test
                       credit: "400.00"
+                      status: Pending
                       can_edit: true
                       can_delete: true
                       can_show: true
@@ -60771,6 +60785,24 @@ components:
                 Rows per list page, as saved in the general setup (`1`-`127`); `null` when not set.
                 Not changed: list endpoints take `per_page` up to `100`.
               example: 10
+            decimal_separate:
+              type: [string, "null"]
+              description: Decimal separator, only saved. The API's formatted amounts always use `.`. `null` when not set.
+              example: "."
+            thousand_separate:
+              type: [string, "null"]
+              description: Thousand separator of the API's formatted amounts; `null` (no separator) when not set.
+              example: ","
+            price_calculate_type:
+              type: [string, "null"]
+              description: "`Round`: amounts are rounded to a whole number. Any other value: rounded to `price_decimal_point` places."
+              example: Round
+            price_decimal_point:
+              type: integer
+              minimum: 0
+              maximum: 6
+              description: Number of decimal places of the amounts.
+              example: 2
             is_vat_and_sd:
               type: boolean
               description: |
@@ -61442,6 +61474,7 @@ components:
           example: Test Employee
         designation:
           type: [string, "null"]
+          enum: [Supervisor, Sales Representative, null]
           example: Sales Representative
         email:
           type: [string, "null"]
@@ -61489,7 +61522,8 @@ components:
           example: sample.employee@example.com
         designation:
           type: [string, "null"]
-          maxLength: 100
+          enum: [Supervisor, Sales Representative, null]
+          description: Optional. Case-sensitive; any other value returns `422`.
           example: Sales Representative
         address:
           type: [string, "null"]
@@ -71005,6 +71039,15 @@ components:
                 errors:
                   department_id:
                     - The department id field is required.
+            invalidDesignation:
+              summary: Designation is not Supervisor or Sales Representative
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The selected designation is invalid. "
+                errors:
+                  designation:
+                    - The selected designation is invalid.
             invalidDepartment:
               summary: Department does not exist, is not Active, or is of another company
               value:
