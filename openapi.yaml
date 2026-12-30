@@ -2054,6 +2054,9 @@ paths:
         - **Stock:** the quantities of the whole file (rows of the same branch, store, product and batch
           added together, also across sales) must be covered by the stock of that batch **in that
           store**, otherwise `422` with `errors.stock`.
+        - **Credit limit:** the sales of one customer in the file are added together and checked as in
+          `POST /sales`; over the limit gets `422` with `errors.credit_limit` (one message per customer, with
+          the customer's name) and nothing of the file is saved.
         - At most **1000** rows on the two sheets together. `row_<N>` is the Excel row number on the sheet
           the problem is in (both sheets use the same `row_<N>` keys).
         - **Each sale is saved like `POST /sales`** (same voucher numbers, approval, journals, stock and
@@ -2804,6 +2807,15 @@ paths:
                         - No sale row with the group id 9 in the Sales sheet.
                       row_5:
                         - The product "test" has no stock in the store "test".
+                creditLimitSales:
+                  summary: "sales: a customer's sales in the file are over the credit limit"
+                  value:
+                    code: 422
+                    success: false
+                    message: Validation Failed. Nothing was saved.
+                    errors:
+                      credit_limit:
+                        - "test: Credit limit exceeded: limit 50,000.00, current due 15,000.00, new due 64,000.00."
                 stockSales:
                   summary: "sales: not enough stock for the whole file"
                   value:
@@ -2812,7 +2824,7 @@ paths:
                     message: Validation Failed. Nothing was saved.
                     errors:
                       stock:
-                        - Not enough stock for product 1, batch 12 in store 1 (stock 4).
+                        - Not enough stock for test, batch test in test (in stock 4, needed 10).
 
         "500":
           description: The file passed validation but saving failed; nothing is saved.
@@ -37191,9 +37203,14 @@ paths:
         - **Stock:** the stock is checked **in the sale's own branch and store** (`store_id`): the
           stock summary of company + branch + store + product +
           batch, the same row the save takes the stock from. Rows of the same product and batch are
-          added together. Not enough stock: `422`, e.g. `Not enough stock for product 1, batch 12 in
-          store 1 (stock 4).` Stock of the same batch in another store does not count. The web checks
+          added together. Not enough stock: `422` on `stock`, with the names of the product, batch and
+          store, e.g. `Not enough stock for test, batch test in test (in stock 4, needed 10).` Stock of the same batch in another store does not count. The web checks
           stock only in the page.
+        - **Credit limit** (API only): the customer's current due (`GET /customer-balance`: opening and approved
+          sales less payments) + this sale's unpaid part (`grand_total` - `paid_amount`; all of it for `Credit`)
+          must not be more than the customer's `credit_limit`, otherwise `422` on `credit_limit`. Exactly the
+          limit is allowed, a fully paid sale is not checked, and an empty or 0 limit means no limit. `Pending`
+          sales are not in the due, so approval checks again.
 
         **What the save does:**
 
@@ -37385,7 +37402,8 @@ paths:
           description: |
             A field is wrong, the amounts do not match the rows, or there is not enough stock. Nothing is
             saved. Unlike most endpoints the validation `message` is only `Validation Failed.` (the
-            field messages are in `errors`); a stock shortage has `errors: null`.
+            field messages are in `errors`); a stock shortage has its reason in `message` and
+            `errors.stock`, a sale over the customer's credit limit in `message` and `errors.credit_limit`.
           content:
             application/json:
               schema:
@@ -37393,13 +37411,15 @@ paths:
                   - $ref: "#/components/schemas/ValidationErrorEnvelope"
                   - $ref: "#/components/schemas/ErrorEnvelope"
               examples:
-                stockShortage:
-                  summary: Not enough stock in the sale's store (`errors` is `null`)
+                creditLimit:
+                  summary: The sale takes the customer's due over the credit limit
                   value:
                     code: 422
                     success: false
-                    message: "Not enough stock for product 1, batch 12 in store 1 (stock 0)."
-                    errors: null
+                    message: "Credit limit exceeded: limit 50,000.00, current due 15,000.00, new due 64,000.00."
+                    errors:
+                      credit_limit:
+                        - "Credit limit exceeded: limit 50,000.00, current due 15,000.00, new due 64,000.00."
                 validation:
                   summary: Field / amount check failed
                   value:
@@ -37436,8 +37456,10 @@ paths:
                   value:
                     code: 422
                     success: false
-                    message: Not enough stock for product 1, batch 12 in store 1 (stock 4).
-                    errors: null
+                    message: Not enough stock for test, batch test in test (in stock 4, needed 10).
+                    errors:
+                      stock:
+                        - Not enough stock for test, batch test in test (in stock 4, needed 10).
 
         "500":
           description: Saving failed; nothing is saved. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
@@ -37530,7 +37552,8 @@ paths:
         - Only a sale whose `sales_status` is `Pending`, otherwise `409` (the web shows Edit only for
           `Pending` sales).
         - The body is checked exactly as in `POST /sales` (validation, payment, amounts, required
-          `batch_no[]`, and the stock **in the sale's branch and store**; see `SalesInput`), except that
+          `batch_no[]`, the customer's credit limit, and the stock **in the sale's branch and store**; see
+          `SalesInput`), except that
           **`sales_quatation_id` is not accepted** (`422`): the web edit form has no quotation, and the
           sale keeps its quotations. `customer_id` may also be the sale's own customer even if it was
           made `Inactive` after the sale was saved. A `Pending` sale has taken no stock yet, so the whole quantity is
@@ -37636,7 +37659,8 @@ paths:
             Non-numeric ID (body `code` `203`, `Invalid ID`), a wrong field, amounts that do not match the
             rows, `batch_no` missing, `sales_quatation_id` sent, or not enough stock in the sale's store.
             Nothing is saved. As in `POST /sales` the validation `message` is only `Validation Failed.`;
-            a stock shortage has `errors: null`.
+            a stock shortage has its reason in `message` and `errors.stock`, a sale over the customer's credit
+            limit in `message` and `errors.credit_limit`.
           content:
             application/json:
               schema:
@@ -37644,13 +37668,15 @@ paths:
                   - $ref: "#/components/schemas/ValidationErrorEnvelope"
                   - $ref: "#/components/schemas/ErrorEnvelope"
               examples:
-                stockShortage:
-                  summary: Not enough stock in the sale's store (`errors` is `null`)
+                creditLimit:
+                  summary: The sale takes the customer's due over the credit limit
                   value:
                     code: 422
                     success: false
-                    message: "Not enough stock for product 1, batch 12 in store 1 (stock 0)."
-                    errors: null
+                    message: "Credit limit exceeded: limit 50,000.00, current due 15,000.00, new due 64,000.00."
+                    errors:
+                      credit_limit:
+                        - "Credit limit exceeded: limit 50,000.00, current due 15,000.00, new due 64,000.00."
                 quotation:
                   summary: Quotation sent
                   value:
@@ -37665,8 +37691,10 @@ paths:
                   value:
                     code: 422
                     success: false
-                    message: Not enough stock for product 1, batch 12 in store 1 (stock 4).
-                    errors: null
+                    message: Not enough stock for test, batch test in test (in stock 4, needed 10).
+                    errors:
+                      stock:
+                        - Not enough stock for test, batch test in test (in stock 4, needed 10).
 
         "500":
           description: Saving failed; nothing is saved. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
@@ -37774,6 +37802,9 @@ paths:
         failed approval (for example not enough stock) is rolled back and returns `500`. Only needed
         when general setup `sales_approval` is not `Auto Approval`.
 
+        **Credit limit** (API only): checked again as in `POST /sales`, with the customer's due and limit now;
+        over the limit gets `422` on `credit_limit` and the sale stays `Pending` (it can still be cancelled).
+
         Only a `Pending` sale can be changed; any other status gets `409`. No request body.
 
         Required permission: `module:sales-transaction.menu:sales.permission:status.approved`
@@ -37799,16 +37830,28 @@ paths:
                 message: Status Update
                 data: Updata Successfully
         "422":
-          description: Non-numeric ID.
+          description: Non-numeric ID, or the sale takes the customer's due over the credit limit; nothing is changed.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 203
-                success: false
-                message: Invalid ID
-                errors: abc
+              examples:
+                invalidId:
+                  summary: Non-numeric ID
+                  value:
+                    code: 203
+                    success: false
+                    message: Invalid ID
+                    errors: abc
+                creditLimit:
+                  summary: The sale takes the customer's due over the credit limit
+                  value:
+                    code: 422
+                    success: false
+                    message: "Credit limit exceeded: limit 50,000.00, current due 15,000.00, new due 64,000.00."
+                    errors:
+                      credit_limit:
+                        - "Credit limit exceeded: limit 50,000.00, current due 15,000.00, new due 64,000.00."
         "404":
           $ref: "#/components/responses/SalesNotFound"
         "409":
@@ -61734,7 +61777,7 @@ components:
           example: Test Road 1, Test City
         credit_limit:
           type: [string, "null"]
-          description: Decimal string with 6 places, or `null`.
+          description: Decimal string with 6 places, or `null`. The most the customer may owe (checked by `POST /sales`); `null` or 0 = no limit.
           example: "5000.000000"
         tax_identification_number:
           type: [string, "null"]
@@ -61796,6 +61839,7 @@ components:
         credit_limit:
           type: [number, "null"]
           minimum: 0
+          description: The most the customer may owe (checked by `POST /sales`); empty or 0 = no limit.
           example: 10000
         tax_identification_number:
           type: [string, "null"]
