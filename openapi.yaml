@@ -20093,6 +20093,10 @@ paths:
         - **API checks (API only):** at least two rows; amounts have up to 6 decimal places and are, like the totals,
           at most 99999999999999; `debit_id`, `debit`, `credit` and `memo` are plain lists (indexes 0, 1, 2 ...);
           `date` on or after the general setup `opening_date`; `branch_id` one of the user's branches.
+        - **Balance** (API only, for `Pending` too): the credit of an **asset** account (cash, bank) can't be more
+          than its balance in the voucher's branch (`GET /account-balance` with `branch_id`), otherwise `422` on
+          `credit.N` (N = the row, from 0). The whole balance may be used. Accounts of other types (e.g. Capital)
+          are not checked. Approval checks again.
         - `201` with the new voucher's details; `500` when saving fails, the document included (everything is
           rolled back and the uploaded temporary file is kept, so it can be sent again).
         - `status` is **required**: `Pending` or `Approved` (no default). It needs
@@ -20223,6 +20227,15 @@ paths:
                     errors:
                       debit:
                         - Total debit must be equal to total credit.
+                balance:
+                  summary: Credit more than the cash / bank account's balance
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The credit can't be more than the balance of Main Cash (16336). "
+                    errors:
+                      credit.1:
+                        - The credit can't be more than the balance of Main Cash (16336).
                 row:
                   summary: A row with both amounts, or without any
                   value:
@@ -20631,6 +20644,15 @@ paths:
                     errors:
                       debit:
                         - Total debit must be equal to total credit.
+                balance:
+                  summary: Credit more than the cash / bank account's balance
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The credit can't be more than the balance of Main Cash (16336). "
+                    errors:
+                      credit.1:
+                        - The credit can't be more than the balance of Main Cash (16336).
                 row:
                   summary: A row with both amounts, or without any
                   value:
@@ -20774,6 +20796,10 @@ paths:
         Makes the journal (general and general ledger, form 15) from the voucher's ledger rows and sets
         the status `Approved` and `approved_by`, in one transaction.
 
+        **Balance:** checked again as in `POST /contra-vouchers`, with the balance now; a cash or bank account
+        credited with more than its balance gets `422` on `credit.N` (N = the ledger row, from 0) and the voucher
+        stays `Pending`.
+
         Only a `Pending` contra voucher can be changed; any other status gets `409`. No request body.
 
         Required permission: `module:accounts-transaction.menu:contra-voucher.permission:status.approved`
@@ -20799,16 +20825,28 @@ paths:
                 message: Status Update
                 data: Updata Successfully
         "422":
-          description: Non-numeric ID.
+          description: Non-numeric ID, or a cash / bank account is credited with more than its balance; nothing is changed.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 203
-                success: false
-                message: Invalid ID
-                errors: abc
+              examples:
+                invalidId:
+                  summary: Non-numeric ID
+                  value:
+                    code: 203
+                    success: false
+                    message: Invalid ID
+                    errors: abc
+                balance:
+                  summary: Credit more than the cash / bank account's balance
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The credit can't be more than the balance of Main Cash (16336). "
+                    errors:
+                      credit.1:
+                        - The credit can't be more than the balance of Main Cash (16336).
         "404":
           $ref: "#/components/responses/ContraVoucherNotFound"
         "409":
@@ -66467,7 +66505,7 @@ components:
           example: [800, 0]
         credit:
           type: array
-          description: Credit amount per `debit_id`, same order and count. 0 or null on a debit row. Up to 6 decimal places. The total must equal the total debit.
+          description: Credit amount per `debit_id`, same order and count. 0 or null on a debit row. Up to 6 decimal places. The total must equal the total debit. For a cash / bank (asset) account at most its balance in the branch, otherwise `422`.
           items:
             type: [number, "null"]
             minimum: 0
