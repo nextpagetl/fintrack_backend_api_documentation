@@ -39906,8 +39906,9 @@ paths:
           refunded: 100; Cash with 50 refunded: 76.
         - Only rows with `due_amount` > 0 are listed.
         - `totals` add up the listed rows' shown (rounded) amounts, so the footer matches the table.
-        - `voucher_no` is the sale's (`form_id` 5) or POS sale's (`form_id` 17) own; for other rows (e.g. a customer
-          opening) the payment's.
+        - `voucher_no` is the sale's (`form_id` 5) or POS sale's (`form_id` 17) own; for a customer
+          opening (`form_id` 19) the opening's own (e.g. `COID00000004`, the customer's latest opening by date);
+          for other rows the payment's.
         - `branch_id` — only that branch's sales and POS sales; other rows are listed for every branch. It must be
           one of the user's branches, otherwise `422`. Without it every branch is listed.
 
@@ -39969,6 +39970,14 @@ paths:
                 message: List Data
                 data:
                   items:
+                    - voucher_id: 0
+                      form_id: 19
+                      date: "2026-12-01"
+                      date_formatted: "2026-12-01"
+                      voucher_no: COID00000004
+                      sales_amount: 1000
+                      total_payment: 0
+                      due_amount: 1000
                     - voucher_id: 4
                       form_id: 5
                       date: "2026-12-13"
@@ -39986,9 +39995,9 @@ paths:
                       total_payment: 300
                       due_amount: 60
                   totals:
-                    sales_amount: "4,060.00"
+                    sales_amount: "5,060.00"
                     total_payment: "3,974.00"
-                    due_amount: "86.00"
+                    due_amount: "1,086.00"
 
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -67298,7 +67307,7 @@ components:
       properties:
         voucher_id:
           type: integer
-          description: Send back as `sale_voucher_id[]` (a sale ID for `form_id` 5).
+          description: Send back as `sale_voucher_id[]` (a sale ID for `form_id` 5, `0` for a customer opening).
           example: 4
         form_id:
           type: integer
@@ -67314,6 +67323,9 @@ components:
           example: "2026-12-13"
         voucher_no:
           type: [string, "null"]
+          description: >-
+            The sale's (`form_id` 5), POS sale's (`17`) or customer opening's (`19`) own voucher no; for other rows
+            the payment's.
           example: SAID00000004
         sales_amount:
           type: [number, string]
