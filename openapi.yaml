@@ -1946,9 +1946,8 @@ paths:
         - `date`: required; a text date (e.g. `2026-01-01`) or an Excel date cell.
         - **Each row becomes one opening** with one customer: the voucher no is made automatically
           (e.g. `COID00000258`).
-        - **Ledger:** the customer's `Opening Balance` ledger entry follows the customer's latest
-          opening by date (same date: the last saved), so a row dated before the customer's other
-          openings does not change the ledger.
+        - **One opening per customer:** a customer that already has an opening is an error (`The customer
+          "test" already has an opening.`).
 
         ### menu `inventory-opening`
 
@@ -1959,8 +1958,7 @@ paths:
 
         - **First row is the header** and must be these 9 columns in this order (upper / lower case
           and spaces around a heading are ignored), no other columns. No data after column I.
-        - **Not allowed (`409`)** when the company already has purchases or sales (same as
-          `PUT` / `DELETE /inventory-openings/{id}`).
+        - **Not allowed (`409`)** when the company already has purchases or sales.
         - `Name`: required; the name of an **existing, `Active`** product of the company (the first
           product with this name, same as the web import). Not found (`The product "test" was not
           found.`) or inactive (`The product "test" is not active.`) is an error; no product is created.
@@ -2002,11 +2000,9 @@ paths:
           saved with its own date.
         - **Each branch must be balanced:** the total debit and total credit of a branch's rows in the
           file must be equal, otherwise `422` on `balance` (one message per branch) and nothing is
-          saved. Checked when every row is valid. Only the file's rows are counted, not the rows
-          already saved.
-        - **Each row is added** as a new opening balance row; the rows already saved are **kept**
-          (as on the web), so importing the same file twice saves its rows twice. To replace a
-          branch's rows use `PUT /opening-balances`.
+          saved. Checked when every row is valid.
+        - **Once per branch:** a branch that already has an opening balance is an error (`The branch "test"
+          already has an opening balance.`), so the same file cannot be imported twice.
 
         ### menu `sales`
 
@@ -2068,8 +2064,7 @@ paths:
         - Sales returns are not imported.
 
         Required permission: the menu's permission, `module:<module>.menu:<menu>.permission:create`
-        (e.g. `module:customer-manage.menu:customer.permission:create`). `opening-balance` has no
-        create permission, so it needs `module:opening.menu:opening-balance.permission:edit`.
+        (e.g. `module:customer-manage.menu:customer.permission:create`).
       operationId: importData
 
       security:
@@ -24077,6 +24072,8 @@ paths:
           - `customer_id`: required, a non-empty array. Each item an **`Active`** customer of the
             company that is not deleted, and **only once** per opening (`The customer is duplicated in
             this opening.`).
+            A customer can have **one opening** only: one that already has an opening is a `422`
+            (`This customer already has an opening.`).
           - `opening_balance`: required, an array of numbers with **one item per `customer_id`**
             (same order). A negative balance is a credit.
         - One detail is saved per `customer_id`, with the `opening_balance` at the same index.
@@ -24085,15 +24082,14 @@ paths:
         - `total_balance` is **the sum of `opening_balance`**; a `sub_total` sent is ignored.
         - There is no status: the opening is in the customer's ledger as soon as it is saved. `created_by` is
           the logged-in user.
-        - **Ledger:** each customer has one `Opening Balance` sale payment (ledger entry). It follows
-          the customer's **latest opening by date** (same date: the last saved). So an opening dated
-          before the customer's other openings does not change the ledger.
+        - An opening **cannot be edited or deleted** in the API. To correct one, use a credit note (less due)
+          or a debit note (more due).
+        - **Ledger:** each customer has one `Opening Balance` sale payment (ledger entry), made from the opening.
           The entry is saved in the **customer's own branch** (the company's default branch when the
           customer has none), so the Customer Ledger filtered by that branch includes the opening.
         - Everything is saved in one DB transaction; on an error nothing is saved.
         - **Saves at the same moment** run one after the other (company voucher lock), so each gets
-          its own `voucher_no` and ledger payment number. The same lock is used on update, delete
-          and import.
+          its own `voucher_no` and ledger payment number. The same lock is used on import.
 
         Required permission: `module:opening.menu:customer-opening.permission:create`
       operationId: createCustomerOpening
@@ -24237,142 +24233,6 @@ paths:
         "404":
           $ref: "#/components/responses/OpeningNotFound"
 
-    put:
-      tags:
-        - Customer Openings
-      summary: Update customer opening
-      description: |
-        Updates a customer opening (API version of the web edit form
-        `admin/opening-setup-customer-opening-edit/{id}`). Send the **whole** opening, as the web
-        form does: the body and validation are the same as create (see `POST /customer-openings`).
-        One difference: a customer **already in this opening** can be kept even if it was made
-        inactive later (a new inactive customer cannot be added).
-
-        - The details are **replaced** by the sent customers.
-        - `voucher_no` is **kept** (cannot be changed; a `voucher_no` sent is ignored).
-        - `total_balance` is the sum of `opening_balance` (a `sub_total` sent is ignored).
-        - `updated_by` is the logged-in user.
-        - **Ledger:** for each sent customer the `Opening Balance` sale payment follows the
-          customer's latest opening by date (same date: the last saved). A customer **removed** from
-          the opening gets the payment of the latest opening still left, or **no** opening payment
-          when no opening is left.
-        - Everything is saved in one DB transaction; on an error nothing is changed.
-
-        Required permission: `module:opening.menu:customer-opening.permission:edit`
-      operationId: updateCustomerOpening
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/CustomerOpeningId"
-
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CustomerOpeningRequest"
-            example:
-              date: "2026-11-13"
-              customer_id: [1]
-              opening_balance: [500]
-
-      responses:
-        "200":
-          description: Customer opening updated. `data` is the opening (see `CustomerOpening`) after the update.
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/CustomerOpening"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/OpeningNotFound"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-        "422":
-          $ref: "#/components/responses/CustomerOpeningValidationError"
-
-        "500":
-          $ref: "#/components/responses/OpeningSaveError"
-        "503":
-          $ref: "#/components/responses/VoucherBusy"
-
-    delete:
-      tags:
-        - Customer Openings
-      summary: Delete customer opening
-      description: |
-        Soft-deletes a customer opening and its details (`deleted_at` is set; the rows stay in the
-        database). Uses the same code as the web (`admin/opening-setup-customer-opening-delete/{id}`).
-
-        - `deleted_by` of the opening and its details is the logged-in user.
-        - **Ledger:** each customer of the opening gets the `Opening Balance` sale payment of their
-          latest opening still left (by date), or **no** opening payment when no opening is left.
-        - Everything is done in one DB transaction; on an error nothing is deleted.
-
-        Required permission: `module:opening.menu:customer-opening.permission:delete`
-      operationId: deleteCustomerOpening
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/CustomerOpeningId"
-
-      responses:
-        "200":
-          description: Customer opening deleted
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          id:
-                            type: integer
-                            example: 211
-              example:
-                code: 200
-                success: true
-                message: Customer opening deleted successfully.
-                data:
-                  id: 211
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/OpeningNotFound"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-        "500":
-          $ref: "#/components/responses/OpeningSaveError"
-
   /supplier-openings:
     get:
       tags:
@@ -24493,26 +24353,25 @@ paths:
           - `supplier_id`: required, a non-empty array. Each item an **`Active`** supplier of the
             company that is not deleted, and **only once** per opening (`The supplier is duplicated in
             this opening.`).
+            A supplier can have **one opening** only: one that already has an opening is a `422`
+            (`This supplier already has an opening.`).
           - `opening_balance`: required, an array of numbers with **one item per `supplier_id`**
             (same order). A negative balance is a credit.
         - One detail is saved per `supplier_id`, with the `opening_balance` at the same index.
         - `voucher_no` is **made automatically** (general setup `supplier_opening_prefix`, e.g.
           `SOID00000002`); a `voucher_no` sent is ignored.
         - `total_balance` is **the sum of `opening_balance`**; a `sub_total` sent is ignored.
-        - `created_by` is the logged-in user.
-        - **Ledger** (only when `Approved`): each supplier has one `Opening Balance` purchase payment
-          (ledger entry). It follows the supplier's **latest opening by date** (same date: the last
-          saved). So an opening dated before the supplier's other openings does not change the ledger.
+        - There is no status or approval: the opening is in the supplier's ledger as soon as it is saved (a
+          `status` sent is ignored). `created_by` is the logged-in user.
+        - An opening **cannot be edited or deleted** in the API. To correct one, use a debit note (less due)
+          or a credit note (more due).
+        - **Ledger:** each supplier has one `Opening Balance` purchase payment (ledger entry), made from the
+          opening.
           The entry is saved in the **supplier's own branch** (the company's default branch when the
           supplier has none), so a branch-filtered report shows it.
         - Everything is saved in one DB transaction; on an error nothing is saved.
         - **Saves at the same moment** run one after the other (company voucher lock), so each gets
-          its own `voucher_no` and ledger payment number. The same lock is used on update and delete.
-        - `status` is **required**: `Pending` or `Approved` (no default). It needs
-          `module:opening.menu:supplier-opening.permission:status.pending` / `status.approved` for the
-          sent value; without it `422` on `status` ("You do not have permission to set the status
-          Approved."). `Pending` only saves the supplier opening: nothing is posted until `PATCH
-          /supplier-openings/{id}/approved`. `Approved` saves and posts it at once.
+          its own `voucher_no` and ledger payment number.
 
         Required permission: `module:opening.menu:supplier-opening.permission:create`
       operationId: createSupplierOpening
@@ -24533,7 +24392,6 @@ paths:
               date: "2026-11-12"
               supplier_id: [1, 2]
               opening_balance: [1500, -200]
-              status: Approved
 
       responses:
         "201":
@@ -24557,7 +24415,6 @@ paths:
                   voucher_no: SOID00000002
                   date: "2026-11-12"
                   total_balance: "1300.000000"
-                  status: Approved
                   created_at: "2026-11-12T09:04:28.000000Z"
                   details:
                     - id: 4
@@ -24634,7 +24491,6 @@ paths:
                   voucher_no: SOID00000002
                   date: "2026-11-12"
                   total_balance: "1300.000000"
-                  status: Approved
                   created_at: "2026-11-12T09:04:28.000000Z"
                   details:
                     - id: 4
@@ -24654,291 +24510,6 @@ paths:
 
         "404":
           $ref: "#/components/responses/OpeningNotFound"
-
-    put:
-      tags:
-        - Supplier Openings
-      summary: Update supplier opening
-      description: |
-        Updates a supplier opening (API version of the web edit form
-        `admin/opening-setup-supplier-opening-edit/{id}`). Send the **whole** opening, as the web
-        form does: the body and validation are the same as create (see `POST /supplier-openings`).
-        One difference: a supplier **already in this opening** can be kept even if it was made
-        inactive later (a new inactive supplier cannot be added).
-
-        - The details are **replaced** by the sent suppliers.
-        - `voucher_no` is **kept** (cannot be changed; a `voucher_no` sent is ignored).
-        - `total_balance` is the sum of `opening_balance` (a `sub_total` sent is ignored).
-        - `updated_by` is the logged-in user.
-        - **Ledger:** for each sent supplier the `Opening Balance` purchase payment follows the
-          supplier's latest opening by date (same date: the last saved). A supplier **removed** from
-          the opening gets the payment of the latest opening still left, or **no** opening payment
-          when no opening is left.
-        - Everything is saved in one DB transaction; on an error nothing is changed.
-        - `status` is **required**: `Pending` or `Approved` (no default). Changing it needs
-          `module:opening.menu:supplier-opening.permission:status.pending` / `status.approved` for the
-          sent value; without it `422` on `status` ("You do not have permission to set the status
-          Approved."). `Pending` only saves the supplier opening: nothing is posted until `PATCH
-          /supplier-openings/{id}/approved`. `Approved` saves and posts it at once. Sending the current
-          status needs no extra permission.
-        - Only a `Pending` supplier opening can be edited; any other status gets `409` (API only).
-
-        Required permission: `module:opening.menu:supplier-opening.permission:edit`
-      operationId: updateSupplierOpening
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/SupplierOpeningId"
-
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SupplierOpeningRequest"
-            example:
-              date: "2026-11-13"
-              supplier_id: [1]
-              opening_balance: [500]
-              status: Approved
-
-      responses:
-        "200":
-          description: Supplier opening updated. `data` is the opening (see `SupplierOpening`) after the update.
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/SupplierOpening"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/OpeningNotFound"
-        "409":
-          description: The supplier opening is not `Pending`; nothing is changed.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 409
-                success: false
-                message: Only a Pending supplier opening can be edited; this one is Approved.
-                errors:
-                  status: Approved
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-        "422":
-          $ref: "#/components/responses/SupplierOpeningValidationError"
-
-        "500":
-          $ref: "#/components/responses/OpeningSaveError"
-        "503":
-          $ref: "#/components/responses/VoucherBusy"
-
-    delete:
-      tags:
-        - Supplier Openings
-      summary: Delete supplier opening
-      description: |
-        Soft-deletes a supplier opening and its details (`deleted_at` is set; the rows stay in the
-        database). Uses the same code as the web (`admin/opening-setup-supplier-opening-delete/{id}`).
-
-        - `deleted_by` of the opening and its details is the logged-in user.
-        - **Ledger:** each supplier of the opening gets the `Opening Balance` purchase payment of
-          their latest opening still left (by date), or **no** opening payment when no opening is left.
-        - Everything is done in one DB transaction; on an error nothing is deleted.
-        - Only a `Pending` supplier opening can be deleted; any other status gets `409` (API only).
-
-        Required permission: `module:opening.menu:supplier-opening.permission:delete`
-      operationId: deleteSupplierOpening
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/SupplierOpeningId"
-
-      responses:
-        "200":
-          description: Supplier opening deleted
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          id:
-                            type: integer
-                            example: 3
-              example:
-                code: 200
-                success: true
-                message: Supplier opening deleted successfully.
-                data:
-                  id: 3
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/OpeningNotFound"
-        "409":
-          description: The supplier opening is not `Pending`; nothing is changed.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 409
-                success: false
-                message: Only a Pending supplier opening can be deleted; this one is Approved.
-                errors:
-                  status: Approved
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-        "500":
-          $ref: "#/components/responses/OpeningSaveError"
-
-  /supplier-openings/{id}/approved:
-    patch:
-      tags:
-        - Supplier Openings
-      summary: Approve a supplier opening
-      description: |
-        Saves each supplier's `Opening Balance` payment (the supplier ledger entry, see `POST
-        /supplier-openings`) and sets the status `Approved`.
-
-        Only a `Pending` supplier opening can be changed; any other status gets `409`. No request body.
-
-        Required permission: `module:opening.menu:supplier-opening.permission:status.approved`
-      operationId: approveSupplierOpening
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/SupplierOpeningId"
-
-      responses:
-        "200":
-          description: Status changed to Approved.
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/SupplierOpening"
-        "404":
-          $ref: "#/components/responses/OpeningNotFound"
-        "409":
-          description: The status cannot be changed to Approved; nothing is changed.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 409
-                success: false
-                message: The status is Approved and cannot be changed.
-                errors:
-                  status: Approved
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-        "500":
-          $ref: "#/components/responses/OpeningSaveError"
-        "503":
-          $ref: "#/components/responses/VoucherBusy"
-
-  /supplier-openings/{id}/cancel:
-    patch:
-      tags:
-        - Supplier Openings
-      summary: Cancel a supplier opening
-      description: |
-        Sets the status to `Cancel` only: a `Pending` supplier opening has nothing posted. A cancelled
-        one is final (no edit, delete or other status).
-
-        Only a `Pending` supplier opening can be changed; any other status gets `409`. No request body.
-
-        Required permission: `module:opening.menu:supplier-opening.permission:status.cancel`
-      operationId: cancelSupplierOpening
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/SupplierOpeningId"
-
-      responses:
-        "200":
-          description: Status changed to Cancel.
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/SupplierOpening"
-        "404":
-          $ref: "#/components/responses/OpeningNotFound"
-        "409":
-          description: The status cannot be changed to Cancel; nothing is changed.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 409
-                success: false
-                message: The status is Approved and cannot be changed.
-                errors:
-                  status: Approved
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-        "500":
-          $ref: "#/components/responses/OpeningSaveError"
-        "503":
-          $ref: "#/components/responses/VoucherBusy"
 
   /inventory-openings:
     get:
@@ -25064,7 +24635,8 @@ paths:
           nothing is saved and the copied file is removed.
         - **Saves at the same moment** run one after the other (company voucher lock): each gets its
           own `voucher_no`, and the same new `batch_no` sent twice is made once (no `500`). The same
-          lock is used on update and import.
+          lock is used on import.
+        - An opening **cannot be edited or deleted** in the API. To correct one, use an inventory adjustment.
 
         Required permission: `module:opening.menu:inventory-opening.permission:create`
       operationId: createInventoryOpening
@@ -25167,14 +24739,12 @@ paths:
         `public/uploads/inventory-opening/tmp/{user_id}/` with a new name (`{uuid}.{ext}`), and its
         `path` is returned. **Nothing is written to the database.**
 
-        Step 2: send the `path` in `documents` to `POST /inventory-openings` or
-        `PUT /inventory-openings/{id}`. The file is then moved to
+        Step 2: send the `path` in `documents` to `POST /inventory-openings`. The file is then moved to
         `public/uploads/inventory-opening/{id}/` when the opening is saved. Only the logged-in
         user's own temporary paths are accepted. Temporary files never used are deleted after 24
         hours (`uploads:clean-tmp`).
 
-        Required permission: `module:opening.menu:inventory-opening.permission:create` or
-        `...permission:edit`
+        Required permission: `module:opening.menu:inventory-opening.permission:create`
       operationId: uploadInventoryOpeningDocument
 
       security:
@@ -25288,162 +24858,6 @@ paths:
         "404":
           $ref: "#/components/responses/OpeningNotFound"
 
-    put:
-      tags:
-        - Inventory Openings
-      summary: Update inventory opening
-      description: |
-        Updates an inventory opening (API version of the web edit form
-        `admin/opening-setup-inventory-edit/{id}`). Send the **whole** opening, as the web form
-        does: the body and validation are the same as create (see `POST /inventory-openings`);
-        `total_price[]` is made from `unit_price × quantity`.
-
-        - Not allowed (`409`) when the logged-in user's company already has purchases or sales —
-          the web list hides the edit button then.
-        - `voucher_no` is saved **as sent**; not sent or blank keeps the saved voucher no (on
-          update it is not generated, same as the web).
-        - The opening's old stock rows and general entries are removed and the stock summary
-          quantities reduced; then the details, general entries, stock and stock summary are
-          saved again from the sent products.
-        - `documents`:
-          - not sent, or the opening's current `documents` path — kept;
-          - `null` or `""` — removed;
-          - a `path` from `POST /inventory-openings/documents` — moved to
-            `public/uploads/inventory-opening/{id}/` and set as the document.
-
-          A replaced or removed file is deleted only after the update is saved (nothing is
-          deleted when the update fails).
-
-        Required permission: `module:opening.menu:inventory-opening.permission:edit`
-      operationId: updateInventoryOpening
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/InventoryOpeningId"
-
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/InventoryOpeningRequest"
-            example:
-              date: "2026-11-12"
-              voucher_no: IOID00000267
-              branch_id: 1
-              store_id: 1
-              documents: public/uploads/inventory-opening/267/0b6f4c1e-6f0a-4d2b-9c51-3b1f2a7d9e10.pdf
-              product_id: [1, 2]
-              batch_no: [test, test 2]
-              pack_size: [1, 1]
-              pack_no: [10, 5]
-              quantity: [20, 5]
-              unit_price: [100, 50]
-
-      responses:
-        "200":
-          description: Inventory opening updated. `data` is the opening (see `InventoryOpening`) after the update.
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/InventoryOpening"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/OpeningNotFound"
-
-        "409":
-          $ref: "#/components/responses/InventoryOpeningLocked"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-        "422":
-          $ref: "#/components/responses/InventoryOpeningValidationError"
-
-        "500":
-          $ref: "#/components/responses/OpeningSaveError"
-
-    delete:
-      tags:
-        - Inventory Openings
-      summary: Delete inventory opening
-      description: |
-        Deletes an inventory opening with the same code as the web
-        (`admin/opening-setup-inventory-delete/{id}`):
-
-        - Not allowed (`409`) when the logged-in user's company already has purchases or sales —
-          the web list hides the delete button then.
-        - The opening and its details are soft-deleted.
-        - The opening's general entries (form 14) and their stock rows are removed, and each
-          product's quantity is taken off its stock summary row (the row is kept, as it can hold
-          other entries' quantity) — the same cleanup as update.
-        - Everything runs in one transaction: when anything fails nothing is deleted.
-
-        Required permission: `module:opening.menu:inventory-opening.permission:delete`
-      operationId: deleteInventoryOpening
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/InventoryOpeningId"
-
-      responses:
-        "200":
-          description: Inventory opening deleted
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          id:
-                            type: integer
-                            example: 267
-              example:
-                code: 200
-                success: true
-                message: Inventory opening deleted successfully.
-                data:
-                  id: 267
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/OpeningNotFound"
-
-        "409":
-          $ref: "#/components/responses/InventoryOpeningLocked"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-        "500":
-          $ref: "#/components/responses/OpeningSaveError"
-
   /opening-balances:
     get:
       tags:
@@ -25461,7 +24875,7 @@ paths:
         - `branch_id` is not checked: an unknown ID returns no rows, and a non-numeric value
           (e.g. `abc`) returns the rows saved with branch `0`.
         - `date` (API only, the web page has no date filter): only the rows of that date. Each row
-          has its own date (see `PUT /opening-balances` and the import). Can be sent together with
+          has its own date (see `POST /opening-balances` and the import). Can be sent together with
           `branch_id`.
 
         `inventory_balance`, `customer_balance` and `supplier_balance` are the totals of inventory,
@@ -25547,33 +24961,30 @@ paths:
                   date:
                     - The date does not match the format Y-m-d.
 
-    put:
+    post:
       tags:
         - Opening Balance
-      summary: Update opening balance
+      summary: Create opening balance
       description: |
         Saves the opening balance rows of **one branch** (API version of the web form submit
         `admin/account-setup-opening-balance-update`), with the same saving code as the web:
 
-        - All current rows of the branch are **soft-deleted**, then the sent rows are saved as new
-          rows (new IDs), in **one transaction**: when saving fails, nothing is changed (the old
-          rows are kept) and `500` is returned. To remove a row, leave it out; there is no separate
-          delete endpoint (same as the web).
-        - **Clear a branch:** send `debit_id: []` to remove every row of the branch (e.g. entered in the
-          wrong branch); no row is saved and `items` is `[]`. `debit`, `credit`, `memo` and `date` are then
-          not needed (not sent or `[]`). Other branches and the inventory, customer and supplier openings
-          are not changed. API only: the web form changes nothing when every row is removed.
+        - **Once per branch:** send the branch's whole sheet at once. A branch that already has an opening
+          balance is a `422` (`This branch already has an opening balance.`). It **cannot be edited or
+          deleted** in the API; use a journal voucher to correct it.
+        - Everything is saved in **one transaction**: when saving fails, nothing is saved and `500` is returned.
         - One row per `debit_id` (account ID), with the `debit`, `credit`, `memo` and `date` at the
           same index.
         - The new rows get `created_by` / `updated_by` (the logged-in user) and
           `created_at` / `updated_at`.
 
         **Validation** (written in the API; the web form has none). Anything wrong returns `422`
-        and nothing is changed:
+        and nothing is saved:
 
         - `branch_id`: required, one active branch of the company. **`All` is not allowed** (the
-          body has no branch per row, so the rows would lose their branch); send one request per branch.
-        - `debit_id[]`: must be sent (not sent or `null` is a `422`; `[]` clears the branch); each a
+          body has no branch per row, so the rows would lose their branch); send one request per branch. The branch must not have
+          an opening balance yet.
+        - `debit_id[]`: required, at least one; each a
           **posted** (ledger), active chart of account, not repeated in the request. It is the account of
           every row, debit or credit.
         - `debit[]`, `credit[]`: one value per account; numbers, 0 or more (blank = `0`). In each
@@ -25588,8 +24999,8 @@ paths:
 
         `data` is the result for the sent `branch_id` (see `GET /opening-balances`).
 
-        Required permission: `module:opening.menu:opening-balance.permission:edit`
-      operationId: updateOpeningBalance
+        Required permission: `module:opening.menu:opening-balance.permission:create`
+      operationId: createOpeningBalance
 
       security:
         - sessionCookie: []
@@ -25621,19 +25032,10 @@ paths:
                   debit: [5000, 0]
                   credit: [0, 5000]
                   date: "2024-12-31"
-              clear:
-                summary: Clear the branch (remove every row)
-                value:
-                  branch_id: 1
-                  debit_id: []
-                  debit: []
-                  credit: []
-                  memo: []
-                  date: []
 
       responses:
-        "200":
-          description: Opening balance saved
+        "201":
+          description: Opening balance created
           content:
             application/json:
               schema:
@@ -25644,9 +25046,9 @@ paths:
                       data:
                         $ref: "#/components/schemas/OpeningBalance"
               example:
-                code: 200
+                code: 201
                 success: true
-                message: Opening balance updated successfully.
+                message: Opening balance created successfully.
                 data:
                   inventory_balance: "1817481.539000"
                   customer_balance: "442228.031500"
@@ -25683,21 +25085,30 @@ paths:
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          description: Request validation failed; nothing is changed.
+          description: Request validation failed; nothing is saved.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ValidationErrorEnvelope"
               examples:
+                hasOpening:
+                  summary: The branch already has an opening balance
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. This branch already has an opening balance. "
+                    errors:
+                      branch_id:
+                        - This branch already has an opening balance.
                 branchAll:
                   summary: branch_id All
                   value:
                     code: 422
                     success: false
-                    message: "Validation Failed. The branch must be one branch id; all branches cannot be updated at once. "
+                    message: "Validation Failed. The branch must be one branch id; all branches cannot be saved at once. "
                     errors:
                       branch_id:
-                        - The branch must be one branch id; all branches cannot be updated at once.
+                        - The branch must be one branch id; all branches cannot be saved at once.
                 missing:
                   summary: Required fields missing
                   value:
@@ -25754,7 +25165,7 @@ paths:
                         - The date must have one value per account.
 
         "500":
-          description: Saving failed; nothing is changed (the old rows are kept). The real error is sent only when APP_DEBUG is on.
+          description: Saving failed; nothing is saved. The real error is sent only when APP_DEBUG is on.
           content:
             application/json:
               schema:
@@ -25762,7 +25173,7 @@ paths:
               example:
                 code: 500
                 success: false
-                message: Opening balance could not be updated.
+                message: Opening balance could not be saved.
                 errors: Server Error
 
   /companies:
@@ -63075,8 +62486,7 @@ components:
       type: object
       description: |
         The arrays are matched by index. `voucher_no` and `sub_total` are not taken from the
-        request: the voucher no is made automatically (kept on update) and the total is the sum of
-        `opening_balance`.
+        request: the voucher no is made automatically and the total is the sum of `opening_balance`.
       required:
         - date
         - customer_id
@@ -63091,8 +62501,8 @@ components:
           type: array
           minItems: 1
           description: |
-            active (`Active`) customers of the company that are not deleted, each only once. On update a
-            customer already in the opening can be kept even if inactive.
+            active (`Active`) customers of the company that are not deleted, each only once and without an
+            opening yet.
           items:
             type: integer
           example: [1, 2]
@@ -63126,10 +62536,6 @@ components:
           type: [string, "null"]
           description: This supplier's opening balance.
           example: "-1625.000000"
-        status:
-          type: string
-          enum: [Approved, Pending, Cancel, Partial Received]
-          example: Approved
 
     SupplierOpening:
       type: object
@@ -63151,10 +62557,6 @@ components:
           type: [string, "null"]
           description: Sum of the details' `opening_balance`.
           example: "1300.000000"
-        status:
-          type: string
-          enum: [Approved, Pending, Cancel, Partial Received]
-          example: Approved
         created_at:
           type: [string, "null"]
           format: date-time
@@ -63196,13 +62598,11 @@ components:
       type: object
       description: |
         The arrays are matched by index. `voucher_no` and `sub_total` are not taken from the
-        request: the voucher no is made automatically (kept on update) and the total is the sum of
-        `opening_balance`.
+        request: the voucher no is made automatically and the total is the sum of `opening_balance`.
       required:
         - date
         - supplier_id
         - opening_balance
-        - status
       properties:
         date:
           type: string
@@ -63213,8 +62613,8 @@ components:
           type: array
           minItems: 1
           description: |
-            active (`Active`) suppliers of the company that are not deleted, each only once. On update a
-            supplier already in the opening can be kept even if inactive.
+            active (`Active`) suppliers of the company that are not deleted, each only once and without an
+            opening yet.
           items:
             type: integer
           example: [1, 2]
@@ -63224,11 +62624,6 @@ components:
           items:
             type: number
           example: [1500, -200]
-        status:
-          type: string
-          enum: [Pending, Approved]
-          description: Required. The value needs its `status.pending` / `status.approved` permission (on update only when it changes). `Pending` is posted later, on approval.
-          example: Approved
 
     InventoryOpeningRow:
       type: object
@@ -63386,7 +62781,7 @@ components:
           example: "2026-11-12"
         voucher_no:
           type: [string, "null"]
-          description: Create — ignored (generated). Update — saved as sent; not sent or blank keeps the saved voucher no.
+          description: Ignored (generated).
           example: IOID00000267
         branch_id:
           type: integer
@@ -63400,8 +62795,7 @@ components:
           type: [string, "null"]
           description: |
             Optional. A `path` from `POST /inventory-openings/documents` (the logged-in user's own,
-            uploaded within 24 hours). On update the opening's current `documents` path keeps the
-            document, and `null` / `""` removes it; not sent also keeps it.
+            uploaded within 24 hours).
           example: public/uploads/inventory-opening/tmp/2/0b6f4c1e-6f0a-4d2b-9c51-3b1f2a7d9e10.pdf
         product_id:
           type: array
@@ -63501,19 +62895,21 @@ components:
       type: object
       description: |
         Same fields as the web form; the arrays are matched by index (one value per `debit_id`).
-        Validated in the API (the web form has none), see `PUT /opening-balances`.
-        `debit`, `credit` and `date` are required too, except when `debit_id` is `[]` (clear the branch).
+        Validated in the API (the web form has none), see `POST /opening-balances`.
       required:
         - branch_id
+        - date
         - debit_id
+        - debit
+        - credit
       properties:
         branch_id:
           type: integer
-          description: One active branch of the company. `All` is not allowed.
+          description: One active branch of the company without an opening balance yet. `All` is not allowed.
           example: 1
         debit_id:
           type: array
-          description: Account IDs — posted (ledger), active chart of accounts, each once. `[]` removes every row of the branch.
+          description: Account IDs — posted (ledger), active chart of accounts, each once; at least one.
           items:
             type: integer
           example: [4, 5]
@@ -72809,6 +72205,15 @@ components:
           schema:
             $ref: "#/components/schemas/ValidationErrorEnvelope"
           examples:
+            hasOpening:
+              summary: The customer already has an opening
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. This customer already has an opening. "
+                errors:
+                  customer_id.0:
+                    - This customer already has an opening.
             empty:
               summary: Nothing sent
               value:
@@ -72861,6 +72266,15 @@ components:
           schema:
             $ref: "#/components/schemas/ValidationErrorEnvelope"
           examples:
+            hasOpening:
+              summary: The supplier already has an opening
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. This supplier already has an opening. "
+                errors:
+                  supplier_id.0:
+                    - This supplier already has an opening.
             empty:
               summary: Nothing sent
               value:
@@ -72943,31 +72357,7 @@ components:
                   batch_no.1:
                     - The batch_no.1 field is required.
                   documents:
-                    - The documents must be a path from POST /inventory-openings/documents (uploaded within 24 hours) or the document of this opening.
-
-    InventoryOpeningLocked:
-      description: |
-        The logged-in user's company already has purchases or sales, so inventory openings cannot
-        be changed (the web list hides the edit and delete buttons then).
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
-          examples:
-            update:
-              summary: Update
-              value:
-                code: 409
-                success: false
-                message: Inventory opening cannot be updated because purchases or sales already exist.
-                errors: null
-            delete:
-              summary: Delete
-              value:
-                code: 409
-                success: false
-                message: Inventory opening cannot be deleted because purchases or sales already exist.
-                errors: null
+                    - The documents must be a path from POST /inventory-openings/documents (uploaded within 24 hours).
 
     ValidationError:
       description: Request validation failed.
