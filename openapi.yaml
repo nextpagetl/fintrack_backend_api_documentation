@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: FinTrack360 Backend API
-  version: 1.44.0
+  version: 1.46.0
   description: |
     FinTrack360 Backend REST API Documentation.
 
@@ -69,6 +69,20 @@ info:
     "errors": { "image": ["The image could not be read. The file may be damaged or not a real image;
     choose another file."] } }`. Nothing is saved.
 
+    ## Report columns
+    An admin can limit the columns a user gets in each report (`PUT /users/{id}/report-column-display`). The
+    `GET /reports/...` endpoints then leave the other columns out of every row **before the response is sent**:
+    the keys are missing (not `null`), with their `_formatted` pair, also in the lists inside a row (e.g. `products`).
+
+    - All columns are sent when nothing is saved for the report, and always to `admin` and `superadmin` users.
+    - With `permitted_columns: []` no column is sent (the rows are still there).
+    - Always sent: the opening, the totals, and keys that are not columns of the report (e.g. `id`, `voucher_id`,
+      `type`, `level`). The columns of each report are in the table of `GET /export`.
+    - The serial number column of a report is `sl`. `id` is a database id, never the serial number.
+    - `GET /export` of a report follows the same limit. `GET /reports/accounts/journal-check/{id}` does not.
+
+    The logged-in user's permitted columns are in `GET /me` (`report_column_display`), to build the table headings.
+
     ## Rate limits
     `POST /login`, `POST /forgot-password`, `POST /verify-reset-code` and `PATCH /reset-password`
     share the same limits,
@@ -94,7 +108,7 @@ info:
     ```
 
     ## Permissions
-    Role, branch, store, division, district, upazila, union, employee, department, customer group, customer media, customer, supplier group, supplier, unit,
+    Role, branch, store, employee, department, customer group, customer media, customer, supplier group, supplier, unit,
     brand, product category, product type, bank account, account type, pay head config, debit note reason, credit note reason, inventory adjustment reason, cost center, non-inventory, account group, chart of account, product, customer opening, supplier opening, inventory opening, opening balance, company, fiscal year, currency, vehicle, SMTP, user, general setup, purchases, inventory adjustment, sales quotation, sales, sales return, sales return without reference, purchase return, purchase return without reference, loan, loan return and return report endpoints also need a Spatie permission, named
     `module:<module>.menu:<menu>.permission:<action>`. The required permission is listed in
     each endpoint's description; without it the API returns `403`. The `superadmin` role
@@ -143,14 +157,6 @@ tags:
       endpoints.
   - name: Stores
     description: Store management (Settings → Store)
-  - name: Divisions
-    description: Division management (Settings → Division)
-  - name: Districts
-    description: District management (Settings → District)
-  - name: Upazilas
-    description: Upazila management (Settings → Upazila)
-  - name: Unions
-    description: Union management (Settings → Union)
   - name: Employees
     description: Employee management (Settings → Employee)
   - name: Departments
@@ -776,6 +782,11 @@ paths:
         `company` holds the name, address, phone and email of the user's company
         (company settings), or `null` when no company is found.
 
+        `report_column_display` is the list of columns an admin permits the user per module + menu
+        (`PUT /users/{id}/report-column-display`), only the menus saved for the user, or `null` when nothing is
+        saved. `null`, or a report that is not in the list, means all columns; `columns: []` means none. Only the
+        reports are limited by it (see **Report columns** at the top).
+
         `column_view_config` is the user's own list of visible columns per module + menu, as last
         saved with `PUT /column-view-config`, or `null` when the user has never saved it.
 
@@ -833,6 +844,10 @@ paths:
                                     permission: [view, create, edit, status.active, status.inactive]
                                   user:
                                     permission: [view]
+                        report_column_display:
+                          - module: sales-report
+                            menu: sales-only-transaction
+                            columns: [sl, date, voucher_no, customer_name]
                         column_view_config:
                           - module: customer-manage
                             menu: customer-group
@@ -892,6 +907,7 @@ paths:
                         email: test.sales@example.com
                         role_id: 8
                         role: null
+                        report_column_display: null
                         column_view_config: null
                         company:
                           id: 1
@@ -1056,8 +1072,14 @@ paths:
         has no config for this menu, all default columns are exported. When the user's `columns`
         for this menu is empty (`[]`), nothing is exported (`422`).
 
+        **Reports** (modules `accounts-report`, `sales-report`, `inventory-report`): only the columns an admin permits
+        the user (`PUT /users/{id}/report-column-display`) are exported, and of these the ones in the user's own
+        config. When no column is left, nothing is exported (`422`). `admin` and `superadmin` users are not limited.
+
         The `id` column (heading `SL`) shows the serial number in the file (1, 2, 3 ... in file
         order), not the database id. `from_id` / `to_id` still filter by the database id.
+        In the reports the serial number column is `sl` (not `id`): the report's own `sl`, or 1, 2, 3 ... when its
+        rows have none.
 
         **Exportable menus:**
 
@@ -1123,20 +1145,20 @@ paths:
         | `return` | `purchases-return-without-reference` | `GET /purchase-returns-without-reference` | `id` (Serial), `status` (Status), `date` (Return Date), `voucher_no` (Voucher No.), `supplier` (Supplier), `branch` (Branch), `store` (Store), `payment_type` (Payment Type), `subtotal` (Subtotal), `total_qty` (Total Quantity), `grand_total` (Total), `note` (Note) |
         | `loan-transaction` | `loan` | `GET /loans` | `id` (Serial), `status` (Status), `date` (Loan Date), `voucher_no` (Voucher No.), `customer` (Customer), `branch` (Branch), `store` (Store), `total_qty` (Total Quantity), `returned_qty` (Returned Quantity), `grand_total` (Total), `note` (Note) |
         | `loan-transaction` | `loan-return` | `GET /loan-returns` | `id` (Serial), `status` (Status), `date` (Return Date), `voucher_no` (Voucher No.), `loan` (Loan Voucher), `customer` (Customer), `branch` (Branch), `store` (Store), `subtotal` (Subtotal), `total_qty` (Total Quantity), `grand_total` (Total), `note` (Note) |
-        | `accounts-report` | `general-ledger` | `GET /reports/accounts/general-ledger` | `id` (SL), `date_formatted` (Date), `voucher_no` (Voucher No), `voucher_type` (Voucher Type), `voucher_for` (Voucher For), `account_name` (Account Head), `memo` (Memo), `debit` (Debit), `credit` (Credit), `balance` (Balance) |
+        | `accounts-report` | `general-ledger` | `GET /reports/accounts/general-ledger` | `sl` (SL), `date_formatted` (Date), `voucher_no` (Voucher No), `voucher_type` (Voucher Type), `voucher_for` (Voucher For), `account_name` (Account Head), `memo` (Memo), `debit` (Debit), `credit` (Credit), `balance` (Balance) |
         | `accounts-report` | `trial-balance` | `GET /reports/accounts/trial-balance` | `code` (Code), `label` (Account Name), `opening_debit` (Brought Forward Debit), `opening_credit` (Brought Forward Credit), `period_debit` (This Period Debit), `period_credit` (This Period Credit), `balance_debit` (Balance Debit), `balance_credit` (Balance Credit) |
         | `accounts-report` | `income-statement` | `GET /reports/accounts/income-statement` | `label` (Particulars), `balance` (Balance) |
         | `accounts-report` | `balance-sheet-period` | `GET /reports/accounts/balance-sheet-period` | `label` (Account Code and Name), `balance` (Period Balance (In BDT.)), `prior_year_balance` (Prior Year Balance (In BDT.)) |
         | `accounts-report` | `balance-sheet` | `GET /reports/accounts/balance-sheet` | `label` (Account Name), `balance` (Period Balance (In BDT.)) |
-        | `accounts-report` | `journal-check` | `GET /reports/accounts/journal-check` | `id` (SL), `date` (Date), `voucher_type` (Voucher Type), `voucher_no` (Voucher No), `debit` (Debit), `credit` (Credit), `balance` (Balance) |
-        | `accounts-report` | `money-receipt-by-customer` | `GET /reports/accounts/money-receipt-by-customer` | `id` (SL), `status` (Payment Status), `date` (Payment Date), `voucher_no` (Voucher No.), `customer_name` (Customer), `sr_name` (Sales Representative), `payment_type` (Payment Type), `bank_name` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `clearing_account` (Clearing Account), `clearing_date` (Clearing Date), `branch_name` (Branch), `payment` (Total Payment) |
-        | `accounts-report` | `money-receipt-pending-cheque` | `GET /reports/accounts/money-receipt-pending-cheque` | `id` (SL), `name` (Name), `voucher_no` (Voucher No), `sr_name` (Sales Representative), `address` (Address), `phone` (Contact Number), `receive_date_formatted` (Cheque Receive Date), `cheque_date_formatted` (Cheque Date), `cheque_number` (Cheque No.), `bank_name` (Bank), `payment_type` (Payment Type), `memo` (Memo), `opening` (Opening Balance), `payment` (Cheque Payment), `balance` (Balance) |
-        | `sales-report` | `customer-pending-cheque` | `GET /reports/sales/customer-pending-cheque` | `id` (SL), `name` (Name), `voucher_no` (Voucher No), `sr_name` (Sales Representative), `address` (Address), `phone` (Contact Number), `receive_date_formatted` (Cheque Receive Date), `cheque_date_formatted` (Cheque Date), `cheque_number` (Cheque No.), `bank_name` (Bank), `payment_type` (Payment Type), `memo` (Memo), `opening` (Opening Balance), `payment` (Cheque Payment), `balance` (Balance) |
+        | `accounts-report` | `journal-check` | `GET /reports/accounts/journal-check` | `sl` (SL), `date` (Date), `voucher_type` (Voucher Type), `voucher_no` (Voucher No), `debit` (Debit), `credit` (Credit), `balance` (Balance) |
+        | `accounts-report` | `money-receipt-by-customer` | `GET /reports/accounts/money-receipt-by-customer` | `sl` (SL), `status` (Payment Status), `date` (Payment Date), `voucher_no` (Voucher No.), `customer_name` (Customer), `sr_name` (Sales Representative), `payment_type` (Payment Type), `bank_name` (Bank), `cheque_number` (Cheque Number), `cheque_date` (Cheque Date), `clearing_account` (Clearing Account), `clearing_date` (Clearing Date), `branch_name` (Branch), `payment` (Total Payment) |
+        | `accounts-report` | `money-receipt-pending-cheque` | `GET /reports/accounts/money-receipt-pending-cheque` | `sl` (SL), `name` (Name), `voucher_no` (Voucher No), `sr_name` (Sales Representative), `address` (Address), `phone` (Contact Number), `receive_date_formatted` (Cheque Receive Date), `cheque_date_formatted` (Cheque Date), `cheque_number` (Cheque No.), `bank_name` (Bank), `payment_type` (Payment Type), `memo` (Memo), `opening` (Opening Balance), `payment` (Cheque Payment), `balance` (Balance) |
+        | `sales-report` | `customer-pending-cheque` | `GET /reports/sales/customer-pending-cheque` | `sl` (SL), `name` (Name), `voucher_no` (Voucher No), `sr_name` (Sales Representative), `address` (Address), `phone` (Contact Number), `receive_date_formatted` (Cheque Receive Date), `cheque_date_formatted` (Cheque Date), `cheque_number` (Cheque No.), `bank_name` (Bank), `payment_type` (Payment Type), `memo` (Memo), `opening` (Opening Balance), `payment` (Cheque Payment), `balance` (Balance) |
         | `sales-report` | `sales-ledger-by-product` | `GET /reports/sales/sales-ledger-by-product` | `product_name` (Product), `total_quantity` (Quantity), `average_unit_price` (Unit Price), `total_price` (Total Price) |
         | `sales-report` | `sales-ledger-by-customer` | `GET /reports/sales/sales-ledger-by-customer` | `customer_name` (Customer), `sr_name` (Sales Representative), `total_quantity` (Quantity), `average_unit_price` (Unit Price), `total_price` (Total Price) |
         | `sales-report` | `sales-transaction-details` | `GET /reports/sales/sales-transaction-details` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `customer_name` (Customer), `sr_name` (Sales Representative), `product_name` (Product), `brand_name` (Brand), `category_name` (Category), `batch_name` (Batch), `branch_name` (Branch), `store_name` (Store), `quantity` (Quantity), `unit_price` (Unit Price), `amount` (Amount), `balance` (Balance) |
         | `sales-report` | `sales-only-transaction` | `GET /reports/sales/sales-only-transaction` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `customer_name` (Customer), `sr_name` (Sales Representative), `product_name` (Product), `brand_name` (Brand), `category_name` (Category), `batch_name` (Batch), `branch_name` (Branch), `store_name` (Store), `quantity` (Quantity), `unit_price` (Unit Price), `amount` (Amount), `balance` (Balance) |
-        | `sales-report` | `sales-return-only-transaction` | `GET /reports/sales/sales-return-only-transaction` | `id` (SL), `date` (Date), `voucher_no` (Voucher No), `branch_name` (Branch), `store_name` (Store), `customer_name` (Customer), `product_name` (Product), `brand_name` (Brand), `category_name` (Category), `batch_no` (Batch), `quantity` (Return Qty), `unit_price` (Unit Price), `total_price` (Total Price), `balance` (Balance) |
+        | `sales-report` | `sales-return-only-transaction` | `GET /reports/sales/sales-return-only-transaction` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `branch_name` (Branch), `store_name` (Store), `customer_name` (Customer), `product_name` (Product), `brand_name` (Brand), `category_name` (Category), `batch_no` (Batch), `quantity` (Return Qty), `unit_price` (Unit Price), `total_price` (Total Price), `balance` (Balance) |
         | `sales-report` | `sales-commission-report` | `GET /reports/sales/sales-commission-report` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `sr_name` (Sales Representative), `customer_name` (Customer), `product_name` (Product), `batch_name` (Batch), `category_name` (Category), `brand_name` (Brand), `branch_name` (Branch), `store_name` (Store), `pack_size` (Pack Size), `pack_no` (Pack No), `quantity` (Quantity), `unit_price` (Unit Price), `total_price` (Total Price), `commission_rate` (Commission Rate), `net_unit_price` (Net Unit Price), `net_total_price` (Net Total Price), `commission` (Commission) |
         | `sales-report` | `sales-commission-report-by-customer` | `GET /reports/sales/sales-commission-report-by-customer` | `customer_name` (Customer), `total_quantity` (Quantity), `commission` (Commission), `total_price` (Total Price) |
         | `sales-report` | `sales-ledger-by-sr` | `GET /reports/sales/sales-ledger-by-sr` | `sr_name` (Sales Representative), `total_quantity` (Quantity), `total_price` (Total Price) |
@@ -1153,10 +1175,10 @@ paths:
         | `inventory-report` | `transfer-send-ledger` | `GET /reports/inventory/transfer-send-ledger` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `from_branch` (From Branch), `from_store` (From Store), `to_branch` (To Branch), `to_store` (To Store), `product_name` (Product), `batch_name` (Batch), `quantity` (Transfer Qty), `balance` (Balance) |
         | `inventory-report` | `transfer-received-ledger` | `GET /reports/inventory/transfer-received-ledger` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `to_branch` (To Branch), `to_store` (To Store), `from_branch` (From Branch), `from_store` (From Store), `product_name` (Product), `batch_name` (Batch), `quantity` (Transfer Qty), `balance` (Balance) |
         | `inventory-report` | `purchase-report-details` | `GET /reports/inventory/purchase-report-details` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `supplier_name` (Supplier), `product_name` (Product), `batch_name` (Batch), `store_name` (Store), `unit_price` (Unit Price), `total_price` (Total Price), `quantity` (Purchases Qty), `balance` (Balance) |
-        | `inventory-report` | `purchase-return-only-report` | `GET /reports/inventory/purchase-return-only-report` | `id` (SL), `date` (Date), `voucher_no` (Voucher No), `branch_name` (Branch), `store_name` (Store), `supplier_name` (Supplier), `product_name` (Product), `batch_no` (Batch), `quantity` (Return Qty), `balance` (Balance) |
-        | `inventory-report` | `loan-return-only-ledger` | `GET /reports/inventory/loan-return-only-ledger` | `id` (SL), `date` (Date), `voucher_no` (Voucher No), `party_name` (Customer / Supplier), `sr_name` (Sales Representative), `product_name` (Product), `batch_no` (Batch), `store_name` (Store), `quantity` (Return Qty), `unit_price` (Unit Price), `amount` (Amount) |
-        | `inventory-report` | `loan-only-ledger` | `GET /reports/inventory/loan-only-ledger` | `id` (SL), `date` (Date), `voucher_no` (Voucher No), `party_name` (Customer / Supplier), `sr_name` (Sales Representative), `product_name` (Product), `batch_no` (Batch), `store_name` (Store), `quantity` (Loan Qty), `unit_price` (Unit Price), `amount` (Amount) |
-        | `inventory-report` | `loan-ledger-details` | `GET /reports/inventory/loan-ledger-details` | `id` (SL), `date` (Date), `voucher_no` (Voucher No), `party_name` (Customer / Supplier), `sr_name` (Sales Representative), `product_name` (Product), `batch_no` (Batch), `store_name` (Store), `quantity` (Loan Qty), `unit_price` (Unit Price), `amount` (Amount), `balance` (Balance) |
+        | `inventory-report` | `purchase-return-only-report` | `GET /reports/inventory/purchase-return-only-report` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `branch_name` (Branch), `store_name` (Store), `supplier_name` (Supplier), `product_name` (Product), `batch_no` (Batch), `quantity` (Return Qty), `balance` (Balance) |
+        | `inventory-report` | `loan-return-only-ledger` | `GET /reports/inventory/loan-return-only-ledger` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `party_name` (Customer / Supplier), `sr_name` (Sales Representative), `product_name` (Product), `batch_no` (Batch), `store_name` (Store), `quantity` (Return Qty), `unit_price` (Unit Price), `amount` (Amount) |
+        | `inventory-report` | `loan-only-ledger` | `GET /reports/inventory/loan-only-ledger` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `party_name` (Customer / Supplier), `sr_name` (Sales Representative), `product_name` (Product), `batch_no` (Batch), `store_name` (Store), `quantity` (Loan Qty), `unit_price` (Unit Price), `amount` (Amount) |
+        | `inventory-report` | `loan-ledger-details` | `GET /reports/inventory/loan-ledger-details` | `sl` (SL), `date` (Date), `voucher_no` (Voucher No), `party_name` (Customer / Supplier), `sr_name` (Sales Representative), `product_name` (Product), `batch_no` (Batch), `store_name` (Store), `quantity` (Loan Qty), `unit_price` (Unit Price), `amount` (Amount), `balance` (Balance) |
         | `inventory-report` | `loan-report-by-customer` | `GET /reports/inventory/loan-report-by-customer` | `customer_name` (Customer), `sr_name` (Sales Representative), `total_quantity` (Total Quantity), `average_unit_price` (Average Unit Price), `total_price` (Total Price) |
         | `inventory-report` | `loan-report-by-product` | `GET /reports/inventory/loan-report-by-product` | `product_name` (Product), `total_quantity` (Total Quantity), `average_unit_price` (Average Unit Price), `total_price` (Total Price) |
         | `inventory-report` | `supplier-ledger-details` | `GET /reports/inventory/supplier-ledger-details` | `sl` (SL), `date` (Date), `voucher_no` (Payment Voucher), `purchase_voucher_no` (Purchases Voucher), `payment_type` (Payment Type), `memo` (Memo), `name` (Name), `address` (Address), `phone` (Contact Number), `opening` (Opening Balance), `payable` (Payable), `paid` (Paid), `balance` (Balance) |
@@ -1238,8 +1260,8 @@ paths:
         **Menu `user`:** the list's filters `status` and `role` can be sent too. `role` and `company` are exported as
         the names. Passwords are never exported.
 
-        **Menu `supplier`:** the list's filters `supplier_group_id`, `branch_id`, `division_id`,
-        `district_id`, `upazila_id`, `union_id` and `status` can be sent too. `supplier_group` and
+        **Menu `supplier`:** the list's filters `supplier_group_id`, `branch_id`
+        and `status` can be sent too. `supplier_group` and
         `branch` are exported as the supplier group / branch name.
 
         **Menu `employee`:** the list's filters `branch_id`, `department_id`, `parent_id`, `status` and
@@ -4584,2004 +4606,6 @@ paths:
                       status:
                         - The store has stock and cannot be Inactive. Transfer or adjust the stock first.
 
-  /divisions:
-    get:
-      tags:
-        - Divisions
-      summary: List divisions
-      description: |
-        Paginated list of divisions (API version of the web list `admin/division-list`).
-        Divisions are not filtered by company (same as the web list). Soft-deleted divisions
-        are not listed. The divisions are in `data.items` and the pagination info in
-        `data.pagination`.
-
-        Required permission: `module:system-configuration.menu:division.permission:view`
-      operationId: listDivisions
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - name: search
-          in: query
-          description: Partial match on name, Bangla name or URL.
-          schema:
-            type: string
-          example: Dhaka
-        - name: per_page
-          in: query
-          description: Items per page (1–100). Any other value falls back to `10`.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 10
-        - name: page
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            default: 1
-        - name: sort_by
-          in: query
-          description: Any other value falls back to `id`.
-          schema:
-            type: string
-            enum: [id, name, status, created_at]
-            default: id
-        - name: sort_dir
-          in: query
-          description: Any value other than `asc` sorts descending.
-          schema:
-            type: string
-            enum: [asc, desc]
-            default: desc
-
-      responses:
-        "200":
-          description: Division list
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          items:
-                            type: array
-                            items:
-                              $ref: "#/components/schemas/Division"
-                          pagination:
-                            $ref: "#/components/schemas/PaginationMeta"
-              example:
-                code: 200
-                success: true
-                message: List Data
-                data:
-                  items:
-                    - id: 4
-                      company_id: 1
-                      name: test
-                      bn_name: বরিশাল
-                      url: www.barisaldiv.gov.bd
-                      status: Active
-                      created_at: "2025-01-18T10:02:08.000000Z"
-                    - id: 6
-                      company_id: 1
-                      name: test 2
-                      bn_name: ঢাকা
-                      url: www.dhakadiv.gov.bd
-                      status: Active
-                      created_at: "2025-01-18T10:02:08.000000Z"
-                  pagination:
-                    current_page: 1
-                    per_page: 10
-                    total: 2
-                    last_page: 1
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-    post:
-      tags:
-        - Divisions
-      summary: Create division
-      description: |
-        Creates a division (API version of the web form `admin/division-create`). The
-        validation rules are written in the API (the same rules the old division form settings had,
-        which were read from the dropped `navigations` / `company_resources` tables, issue #151), plus:
-
-        - `name` must be unique (not case-sensitive). Soft-deleted divisions are not counted.
-        - `bn_name` may be at most 100 characters and `url` at most 255.
-
-        `url` must be a full URL with a scheme (`https://dhakadiv.gov.bd`); `www.dhakadiv.gov.bd` is
-        rejected. `company_id` is set to the logged-in user's company, even if other values are sent.
-
-        - `status` is **required**: `Active` or `Inactive` (no default). It needs
-          `module:system-configuration.menu:division.permission:status.active` / `status.inactive` for
-          the sent value; without it `422` on `status` ("You do not have permission to set the status
-          Inactive.").
-
-        Required permission: `module:system-configuration.menu:division.permission:create`
-      operationId: createDivision
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/DivisionRequest"
-
-      responses:
-        "201":
-          description: Division created
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/Division"
-              example:
-                code: 201
-                success: true
-                message: Division created successfully.
-                data:
-                  id: 9
-                  company_id: 1
-                  name: Test Division
-                  bn_name: টেস্ট
-                  url: https://test.gov.bd
-                  status: Active
-                  created_at: "2026-11-09T10:30:00.000000Z"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-        "422":
-          $ref: "#/components/responses/DivisionValidationError"
-
-  /divisions/{id}:
-    put:
-      tags:
-        - Divisions
-      summary: Update division
-      description: |
-        Updates a division (API version of the web edit form `admin/division-edit/{id}`).
-        This is a **partial update**: only the fields in the body are validated and changed;
-        every field that is not sent keeps its current value. Sending `bn_name` or `url` as
-        `null` clears it.
-
-        - `name` must be unique (not case-sensitive); the division's own name may be kept.
-        - `url` is checked only when sent, so a division with an older `www…` URL can still be
-          renamed without sending `url`.
-        - `company_id` is set to the logged-in user's company.
-        - `status` is **required**: `Active` or `Inactive` (no default). Changing it needs
-          `module:system-configuration.menu:division.permission:status.active` / `status.inactive` for
-          the sent value; without it `422` on `status` ("You do not have permission to set the status
-          Inactive."). Sending the current status needs no extra permission.
-
-        Required permission: `module:system-configuration.menu:division.permission:edit`
-      operationId: updateDivision
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/DivisionId"
-
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              description: All fields are optional; send only what should change.
-              required: [status]
-              properties:
-                name:
-                  type: string
-                  minLength: 2
-                  maxLength: 100
-                  example: Test Division 2
-                bn_name:
-                  type: [string, "null"]
-                  maxLength: 100
-                  example: টেস্ট
-                url:
-                  type: [string, "null"]
-                  format: uri
-                  maxLength: 255
-                  example: https://test.gov.bd
-                status:
-                  type: string
-                  enum: [Active, Inactive]
-                  description: Required. The value needs its `status.active` / `status.inactive` permission (on update only when it changes).
-                  example: Active
-            examples:
-              nameAndStatus:
-                summary: Rename and change status
-                value:
-                  name: Test Division 2
-                  status: Inactive
-              clearUrl:
-                summary: Clear the URL
-                value:
-                  url: null
-                  status: Active
-
-      responses:
-        "200":
-          description: Division updated
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/Division"
-              example:
-                code: 200
-                success: true
-                message: Division updated successfully.
-                data:
-                  id: 9
-                  company_id: 1
-                  name: Test Division 2
-                  bn_name: টেস্ট
-                  url: https://test.gov.bd
-                  status: Inactive
-                  created_at: "2026-11-09T10:30:00.000000Z"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/DivisionNotFound"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-        "422":
-          $ref: "#/components/responses/DivisionValidationError"
-
-    delete:
-      tags:
-        - Divisions
-      summary: Delete division
-      description: |
-        Soft-deletes a division (`deleted_at` is set; the row stays in the database). A deleted
-        division is no longer listed, returns `404` on every other endpoint, and its name can be
-        used again.
-
-        The division cannot be deleted (`409`) when it is used by any district, customer or
-        supplier (`errors.used_in` lists which tables). The web deletes without this check; the
-        API blocks the delete on the server.
-
-        Required permission: `module:system-configuration.menu:division.permission:delete`
-      operationId: deleteDivision
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/DivisionId"
-
-      responses:
-        "200":
-          description: Division deleted
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          id:
-                            type: integer
-                            example: 9
-              example:
-                code: 200
-                success: true
-                message: Division deleted successfully.
-                data:
-                  id: 9
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/DivisionNotFound"
-
-        "409":
-          description: The division is still in use.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 409
-                success: false
-                message: Division is in use and cannot be deleted.
-                errors:
-                  used_in: [districts, customers]
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-  /divisions/{id}/active:
-    patch:
-      tags:
-        - Divisions
-      summary: Set division status to Active
-      description: |
-        Sets the division's status to `Active`.
-
-        Required permission: `module:system-configuration.menu:division.permission:status.active`
-      operationId: setDivisionActive
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/DivisionId"
-
-      responses:
-        "200":
-          description: Status updated
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/Division"
-              example:
-                code: 200
-                success: true
-                message: Status updated successfully.
-                data:
-                  id: 9
-                  company_id: 1
-                  name: Test Division
-                  bn_name: টেস্ট
-                  url: https://test.gov.bd
-                  status: Active
-                  created_at: "2026-11-09T10:30:00.000000Z"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/DivisionNotFound"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-
-  /divisions/{id}/inactive:
-    patch:
-      tags:
-        - Divisions
-      summary: Set division status to Inactive
-      description: |
-        Sets the division's status to `Inactive`.
-
-        Required permission: `module:system-configuration.menu:division.permission:status.inactive`
-      operationId: setDivisionInactive
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/DivisionId"
-
-      responses:
-        "200":
-          description: Status updated
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/Division"
-              example:
-                code: 200
-                success: true
-                message: Status updated successfully.
-                data:
-                  id: 9
-                  company_id: 1
-                  name: Test Division
-                  bn_name: টেস্ট
-                  url: https://test.gov.bd
-                  status: Inactive
-                  created_at: "2026-11-09T10:30:00.000000Z"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/DivisionNotFound"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-
-  /districts:
-    get:
-      tags:
-        - Districts
-      summary: List districts
-      description: |
-        Paginated list of districts (API version of the web list `admin/district-list`).
-        Districts are not filtered by company (same as the web list). Soft-deleted districts
-        are not listed. Each district includes its division (`division`). The districts are in
-        `data.items` and the pagination info in `data.pagination`.
-
-        Required permission: `module:system-configuration.menu:district.permission:view`
-      operationId: listDistricts
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - name: search
-          in: query
-          description: Partial match on name, Bangla name or URL.
-          schema:
-            type: string
-          example: Comilla
-        - name: division_id
-          in: query
-          description: Only the districts of this division. A non-numeric value is ignored.
-          schema:
-            type: integer
-          example: 6
-        - name: per_page
-          in: query
-          description: Items per page (1–100). Any other value falls back to `10`.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 10
-        - name: page
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            default: 1
-        - name: sort_by
-          in: query
-          description: Any other value falls back to `id`.
-          schema:
-            type: string
-            enum: [id, name, status, created_at]
-            default: id
-        - name: sort_dir
-          in: query
-          description: Any value other than `asc` sorts descending.
-          schema:
-            type: string
-            enum: [asc, desc]
-            default: desc
-
-      responses:
-        "200":
-          description: District list
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          items:
-                            type: array
-                            items:
-                              $ref: "#/components/schemas/District"
-                          pagination:
-                            $ref: "#/components/schemas/PaginationMeta"
-              example:
-                code: 200
-                success: true
-                message: List Data
-                data:
-                  items:
-                    - id: 1
-                      company_id: 1
-                      division_id: 1
-                      division:
-                        id: 1
-                        name: test
-                      name: test 2
-                      bn_name: কুমিল্লা
-                      lat: "23.4682747"
-                      lon: "91.1788135"
-                      url: www.comilla.gov.bd
-                      status: Active
-                      created_at: "2025-01-18T10:02:08.000000Z"
-                    - id: 2
-                      company_id: 1
-                      division_id: 1
-                      division:
-                        id: 1
-                        name: test
-                      name: test 3
-                      bn_name: ফেনী
-                      lat: "23.023231"
-                      lon: "91.3840844"
-                      url: www.feni.gov.bd
-                      status: Active
-                      created_at: "2025-01-18T10:02:08.000000Z"
-                  pagination:
-                    current_page: 1
-                    per_page: 10
-                    total: 64
-                    last_page: 7
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-    post:
-      tags:
-        - Districts
-      summary: Create district
-      description: |
-        Creates a district (API version of the web form `admin/district-create`). The
-        validation rules are written in the API (the same rules the old district form settings had,
-        which were read from the dropped `navigations` / `company_resources` tables, issue #151), plus:
-
-        - `division_id` must be an existing (not soft-deleted) division.
-        - `name` must be unique across all districts, whatever the division (not
-          case-sensitive). Soft-deleted districts are not counted.
-        - `bn_name` may be at most 100 characters; `lat`, `lon` and `url` at most 255.
-
-        `url` must be a full URL with a scheme (`https://comilla.gov.bd`); `www.comilla.gov.bd` is
-        rejected. `company_id` is set to the logged-in user's company, even if other values are sent.
-
-        - `status` is **required**: `Active` or `Inactive` (no default). It needs
-          `module:system-configuration.menu:district.permission:status.active` / `status.inactive` for
-          the sent value; without it `422` on `status` ("You do not have permission to set the status
-          Inactive.").
-
-        Required permission: `module:system-configuration.menu:district.permission:create`
-      operationId: createDistrict
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/DistrictRequest"
-
-      responses:
-        "201":
-          description: District created
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/District"
-              example:
-                code: 201
-                success: true
-                message: District created successfully.
-                data:
-                  id: 65
-                  company_id: 1
-                  division_id: 6
-                  division:
-                    id: 6
-                    name: test 4
-                  name: test 5
-                  bn_name: null
-                  lat: "23.81"
-                  lon: "90.41"
-                  url: https://api.gov.bd
-                  status: Active
-                  created_at: "2026-11-09T10:41:52.000000Z"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-        "422":
-          $ref: "#/components/responses/DistrictValidationError"
-
-  /districts/{id}:
-    put:
-      tags:
-        - Districts
-      summary: Update district
-      description: |
-        Updates a district (API version of the web edit form `admin/district-edit/{id}`).
-        This is a **partial update**: only the fields in the body are validated and changed;
-        every field that is not sent keeps its current value. Sending `bn_name`, `lat`, `lon`
-        or `url` as `null` clears it.
-
-        - `division_id` must be an existing (not soft-deleted) division.
-        - `name` must be unique across all districts (not case-sensitive); the district's own
-          name may be kept.
-        - `url` is checked only when sent, so a district with an older `www…` URL can still be
-          changed without sending `url`.
-        - `company_id` is set to the logged-in user's company.
-        - `status` is **required**: `Active` or `Inactive` (no default). Changing it needs
-          `module:system-configuration.menu:district.permission:status.active` / `status.inactive` for
-          the sent value; without it `422` on `status` ("You do not have permission to set the status
-          Inactive."). Sending the current status needs no extra permission.
-
-        Required permission: `module:system-configuration.menu:district.permission:edit`
-      operationId: updateDistrict
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/DistrictId"
-
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              description: All fields are optional; send only what should change.
-              required: [status]
-              properties:
-                division_id:
-                  type: integer
-                  description: Existing (not soft-deleted) division.
-                  example: 7
-                name:
-                  type: string
-                  minLength: 2
-                  maxLength: 100
-                  example: Api District 2
-                bn_name:
-                  type: [string, "null"]
-                  maxLength: 100
-                  example: এপিআই জেলা
-                lat:
-                  type: [string, "null"]
-                  maxLength: 255
-                  example: "24.00"
-                lon:
-                  type: [string, "null"]
-                  maxLength: 255
-                  example: "90.41"
-                url:
-                  type: [string, "null"]
-                  format: uri
-                  maxLength: 255
-                  example: https://api.gov.bd
-                status:
-                  type: string
-                  enum: [Active, Inactive]
-                  description: Required. The value needs its `status.active` / `status.inactive` permission (on update only when it changes).
-                  example: Active
-            examples:
-              latOnly:
-                summary: Change only the latitude
-                value:
-                  lat: "24.00"
-                  status: Active
-              moveAndRename:
-                summary: Move to another division, rename and change status
-                value:
-                  name: test
-                  division_id: 7
-                  status: Inactive
-              clearUrl:
-                summary: Clear the URL
-                value:
-                  url: null
-                  status: Active
-
-      responses:
-        "200":
-          description: District updated
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/District"
-              example:
-                code: 200
-                success: true
-                message: District updated successfully.
-                data:
-                  id: 65
-                  company_id: 1
-                  division_id: 7
-                  division:
-                    id: 7
-                    name: test 2
-                  name: test
-                  bn_name: null
-                  lat: "24.00"
-                  lon: "90.41"
-                  url: https://api.gov.bd
-                  status: Inactive
-                  created_at: "2026-11-09T10:41:52.000000Z"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/DistrictNotFound"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-        "422":
-          $ref: "#/components/responses/DistrictValidationError"
-
-    delete:
-      tags:
-        - Districts
-      summary: Delete district
-      description: |
-        Soft-deletes a district (`deleted_at` is set; the row stays in the database). A deleted
-        district is no longer listed, returns `404` on every other endpoint, and its name can be
-        used again.
-
-        The district cannot be deleted (`409`) when it is used by any upazila, customer or
-        supplier (`errors.used_in` lists which tables). The web deletes without this check; the
-        API blocks the delete on the server.
-
-        Required permission: `module:system-configuration.menu:district.permission:delete`
-      operationId: deleteDistrict
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/DistrictId"
-
-      responses:
-        "200":
-          description: District deleted
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          id:
-                            type: integer
-                            example: 65
-              example:
-                code: 200
-                success: true
-                message: District deleted successfully.
-                data:
-                  id: 65
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/DistrictNotFound"
-
-        "409":
-          description: The district is still in use.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 409
-                success: false
-                message: District is in use and cannot be deleted.
-                errors:
-                  used_in: [upazilas]
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-  /districts/{id}/active:
-    patch:
-      tags:
-        - Districts
-      summary: Set district status to Active
-      description: |
-        Sets the district's status to `Active`.
-
-        Required permission: `module:system-configuration.menu:district.permission:status.active`
-      operationId: setDistrictActive
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/DistrictId"
-
-      responses:
-        "200":
-          description: Status updated
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/District"
-              example:
-                code: 200
-                success: true
-                message: Status updated successfully.
-                data:
-                  id: 65
-                  company_id: 1
-                  division_id: 6
-                  division:
-                    id: 6
-                    name: test
-                  name: test 2
-                  bn_name: null
-                  lat: "23.81"
-                  lon: "90.41"
-                  url: https://api.gov.bd
-                  status: Active
-                  created_at: "2026-11-09T10:41:52.000000Z"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/DistrictNotFound"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-
-  /districts/{id}/inactive:
-    patch:
-      tags:
-        - Districts
-      summary: Set district status to Inactive
-      description: |
-        Sets the district's status to `Inactive`.
-
-        Required permission: `module:system-configuration.menu:district.permission:status.inactive`
-      operationId: setDistrictInactive
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/DistrictId"
-
-      responses:
-        "200":
-          description: Status updated
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/District"
-              example:
-                code: 200
-                success: true
-                message: Status updated successfully.
-                data:
-                  id: 65
-                  company_id: 1
-                  division_id: 6
-                  division:
-                    id: 6
-                    name: test
-                  name: test 2
-                  bn_name: null
-                  lat: "23.81"
-                  lon: "90.41"
-                  url: https://api.gov.bd
-                  status: Inactive
-                  created_at: "2026-11-09T10:41:52.000000Z"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/DistrictNotFound"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-
-  /upazilas:
-    get:
-      tags:
-        - Upazilas
-      summary: List upazilas
-      description: |
-        Paginated list of upazilas (API version of the web list `admin/upazila-list`). Upazilas
-        are not filtered by company (same as the web list). Soft-deleted upazilas are not listed.
-        Each upazila includes its district (`district`). Use `district_id` to get the upazilas of
-        one district (as the web `admin/upazila-list-by-district-id` does, for example for a
-        dropdown). The upazilas are in `data.items` and the pagination info in `data.pagination`.
-
-        Required permission: `module:system-configuration.menu:upazila.permission:view`
-      operationId: listUpazilas
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - name: search
-          in: query
-          description: Partial match on name, Bangla name or URL.
-          schema:
-            type: string
-          example: Test
-        - name: district_id
-          in: query
-          description: Only the upazilas of this district. A non-numeric value is ignored.
-          schema:
-            type: integer
-          example: 1
-        - name: status
-          in: query
-          description: Only upazilas with this status.
-          schema:
-            type: string
-            enum: [Active, Inactive]
-        - name: per_page
-          in: query
-          description: Items per page (1–100). Any other value falls back to `10`.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 10
-        - name: page
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            default: 1
-        - name: sort_by
-          in: query
-          description: Any other value falls back to `id`.
-          schema:
-            type: string
-            enum: [id, name, status, created_at]
-            default: id
-        - name: sort_dir
-          in: query
-          description: Any value other than `asc` sorts descending.
-          schema:
-            type: string
-            enum: [asc, desc]
-            default: desc
-
-      responses:
-        "200":
-          description: Upazila list
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          items:
-                            type: array
-                            items:
-                              $ref: "#/components/schemas/Upazila"
-                          pagination:
-                            $ref: "#/components/schemas/PaginationMeta"
-              example:
-                code: 200
-                success: true
-                message: List Data
-                data:
-                  items:
-                    - id: 1
-                      company_id: 1
-                      district_id: 1
-                      district:
-                        id: 1
-                        name: Test District
-                      name: Test Upazila
-                      bn_name: টেস্ট উপজেলা
-                      url: test-upazila.example.com
-                      status: Active
-                      created_at: "2025-01-18T10:02:08.000000Z"
-                  pagination:
-                    current_page: 1
-                    per_page: 10
-                    total: 1
-                    last_page: 1
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-    post:
-      tags:
-        - Upazilas
-      summary: Create upazila
-      description: |
-        Creates an upazila (API version of the web form `admin/upazila-create`). The validation
-        rules are written in the API (the same rules the old upazila form settings had, which were
-        read from the dropped `navigations` / `company_resources` tables, issue #151), plus:
-
-        - `district_id` must be an existing (not soft-deleted) district.
-        - `name` must be unique **within the district** (not case-sensitive; soft-deleted upazilas
-          are not counted). Different districts may have upazilas with the same name.
-        - `bn_name` may be at most 100 characters and `url` at most 255.
-        - `url` must be a full URL with a scheme (`https://sample-upazila.example.com`).
-
-        `company_id` is set to the logged-in user's company.
-
-        - `status` is **required**: `Active` or `Inactive` (no default). It needs
-          `module:system-configuration.menu:upazila.permission:status.active` / `status.inactive` for
-          the sent value; without it `422` on `status` ("You do not have permission to set the status
-          Inactive.").
-
-        Required permission: `module:system-configuration.menu:upazila.permission:create`
-      operationId: createUpazila
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              allOf:
-                - $ref: "#/components/schemas/UpazilaRequest"
-                - type: object
-                  required:
-                    - district_id
-                    - name
-            example:
-              district_id: 1
-              name: test
-              bn_name: নমুনা উপজেলা
-              url: https://sample-upazila.example.com
-              status: Active
-
-      responses:
-        "201":
-          description: Upazila created
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/Upazila"
-              example:
-                code: 201
-                success: true
-                message: Upazila created successfully.
-                data:
-                  id: 22
-                  company_id: 1
-                  district_id: 1
-                  district:
-                    id: 1
-                    name: Test District
-                  name: test
-                  bn_name: নমুনা উপজেলা
-                  url: https://sample-upazila.example.com
-                  status: Active
-                  created_at: "2026-11-11T09:20:31.000000Z"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-        "422":
-          $ref: "#/components/responses/UpazilaValidationError"
-
-  /upazilas/{id}:
-    put:
-      tags:
-        - Upazilas
-      summary: Update upazila
-      description: |
-        Updates an upazila (API version of the web edit form `admin/upazila-edit/{id}`). This is
-        a **partial update**:
-
-        - A field that is **not sent** keeps its current value.
-        - A field sent **empty** (`""` or `null`) is saved as `null`. `district_id` and `name`
-          are required, so sending them empty returns `422`.
-        - Sent fields use the same rules as create. The name must stay unique within the
-          district the upazila ends up in: changing only `name` checks the current district;
-          changing only `district_id` checks the current name in the new district. The upazila's
-          own name may be kept.
-        - `url` is checked only when sent, so an upazila with an older URL without a scheme can
-          still be changed without sending `url`.
-        - `company_id` is set to the logged-in user's company.
-        - `status` is **required**: `Active` or `Inactive` (no default). Changing it needs
-          `module:system-configuration.menu:upazila.permission:status.active` / `status.inactive` for
-          the sent value; without it `422` on `status` ("You do not have permission to set the status
-          Inactive."). Sending the current status needs no extra permission.
-
-        Required permission: `module:system-configuration.menu:upazila.permission:edit`
-      operationId: updateUpazila
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/UpazilaId"
-
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UpazilaRequest"
-            examples:
-              bnNameOnly:
-                summary: Change only the Bangla name
-                value:
-                  bn_name: টেস্ট উপজেলা ২
-                  status: Active
-              moveAndRename:
-                summary: Move to another district, rename and change status
-                value:
-                  district_id: 2
-                  name: Test Upazila 2
-                  status: Inactive
-              clearUrl:
-                summary: Clear the URL
-                value:
-                  url: ""
-                  status: Active
-
-      responses:
-        "200":
-          description: Upazila updated
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/Upazila"
-              example:
-                code: 200
-                success: true
-                message: Upazila updated successfully.
-                data:
-                  id: 1
-                  company_id: 1
-                  district_id: 1
-                  district:
-                    id: 1
-                    name: Test District
-                  name: Test Upazila
-                  bn_name: টেস্ট উপজেলা ২
-                  url: test-upazila.example.com
-                  status: Active
-                  created_at: "2025-01-18T10:02:08.000000Z"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/UpazilaNotFound"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-        "422":
-          $ref: "#/components/responses/UpazilaValidationError"
-
-    delete:
-      tags:
-        - Upazilas
-      summary: Delete upazila
-      description: |
-        Soft-deletes an upazila (`deleted_at` is set; the row stays in the database). A deleted
-        upazila is no longer listed, returns `404` on every other endpoint, and its name can be
-        used again in its district.
-
-        The upazila cannot be deleted (`409`) when it is used by any union, customer or supplier
-        (`upazila_id`; soft-deleted rows are not counted). `errors.used_in` lists which tables.
-        The web deletes without this check; the API blocks the delete on the server.
-
-        Required permission: `module:system-configuration.menu:upazila.permission:delete`
-      operationId: deleteUpazila
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/UpazilaId"
-
-      responses:
-        "200":
-          description: Upazila deleted
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          id:
-                            type: integer
-                            example: 22
-              example:
-                code: 200
-                success: true
-                message: Upazila deleted successfully.
-                data:
-                  id: 22
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/UpazilaNotFound"
-
-        "409":
-          description: The upazila is still in use.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 409
-                success: false
-                message: Upazila is in use and cannot be deleted.
-                errors:
-                  used_in: [unions, customers]
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-  /upazilas/{id}/active:
-    patch:
-      tags:
-        - Upazilas
-      summary: Set upazila status to Active
-      description: |
-        Sets the upazila's status to `Active`. Only the status changes.
-
-        Required permission: `module:system-configuration.menu:upazila.permission:status.active`
-      operationId: setUpazilaActive
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/UpazilaId"
-
-      responses:
-        "200":
-          description: Status updated
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/Upazila"
-              example:
-                code: 200
-                success: true
-                message: Status updated successfully.
-                data:
-                  id: 1
-                  company_id: 1
-                  district_id: 1
-                  district:
-                    id: 1
-                    name: Test District
-                  name: Test Upazila
-                  bn_name: টেস্ট উপজেলা
-                  url: test-upazila.example.com
-                  status: Active
-                  created_at: "2025-01-18T10:02:08.000000Z"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/UpazilaNotFound"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-
-  /upazilas/{id}/inactive:
-    patch:
-      tags:
-        - Upazilas
-      summary: Set upazila status to Inactive
-      description: |
-        Sets the upazila's status to `Inactive`. Only the status changes.
-
-        Required permission: `module:system-configuration.menu:upazila.permission:status.inactive`
-      operationId: setUpazilaInactive
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/UpazilaId"
-
-      responses:
-        "200":
-          description: Status updated
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/Upazila"
-              example:
-                code: 200
-                success: true
-                message: Status updated successfully.
-                data:
-                  id: 1
-                  company_id: 1
-                  district_id: 1
-                  district:
-                    id: 1
-                    name: Test District
-                  name: Test Upazila
-                  bn_name: টেস্ট উপজেলা
-                  url: test-upazila.example.com
-                  status: Inactive
-                  created_at: "2025-01-18T10:02:08.000000Z"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/UpazilaNotFound"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-
-  /unions:
-    get:
-      tags:
-        - Unions
-      summary: List unions
-      description: |
-        Paginated list of unions (API version of the web list `admin/union-list`). Unions are not
-        filtered by company (same as the web list). Soft-deleted unions are not listed. Each union
-        includes its upazila (`upazila`). Use `upazila_id` to get the unions of one upazila (as the
-        web `admin/union-list-by-upazila-id` does, for example for a dropdown). The unions are in
-        `data.items` and the pagination info in `data.pagination`.
-
-        Required permission: `module:system-configuration.menu:union.permission:view`
-      operationId: listUnions
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - name: search
-          in: query
-          description: Partial match on name, Bangla name or URL.
-          schema:
-            type: string
-          example: Test
-        - name: upazila_id
-          in: query
-          description: Only the unions of this upazila. A non-numeric value is ignored.
-          schema:
-            type: integer
-          example: 1
-        - name: status
-          in: query
-          description: Only unions with this status.
-          schema:
-            type: string
-            enum: [Active, Inactive]
-        - name: per_page
-          in: query
-          description: Items per page (1–100). Any other value falls back to `10`.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 10
-        - name: page
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            default: 1
-        - name: sort_by
-          in: query
-          description: Any other value falls back to `id`.
-          schema:
-            type: string
-            enum: [id, name, status, created_at]
-            default: id
-        - name: sort_dir
-          in: query
-          description: Any value other than `asc` sorts descending.
-          schema:
-            type: string
-            enum: [asc, desc]
-            default: desc
-
-      responses:
-        "200":
-          description: Union list
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          items:
-                            type: array
-                            items:
-                              $ref: "#/components/schemas/Union"
-                          pagination:
-                            $ref: "#/components/schemas/PaginationMeta"
-              example:
-                code: 200
-                success: true
-                message: List Data
-                data:
-                  items:
-                    - id: 1
-                      company_id: 1
-                      upazila_id: 1
-                      upazila:
-                        id: 1
-                        name: Test Upazila
-                      name: Test Union
-                      bn_name: টেস্ট ইউনিয়ন
-                      url: test-union.example.com
-                      status: Active
-                      created_at: "2025-01-18T10:02:08.000000Z"
-                  pagination:
-                    current_page: 1
-                    per_page: 10
-                    total: 1
-                    last_page: 1
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-    post:
-      tags:
-        - Unions
-      summary: Create union
-      description: |
-        Creates a union (API version of the web form `admin/union-create`). The validation rules
-        are written in the API (the same rules the old union form settings had, which were read
-        from the dropped `navigations` / `company_resources` tables, issue #151), plus:
-
-        - `upazila_id` must be an existing (not soft-deleted) upazila.
-        - `name` must be unique **within the upazila** (not case-sensitive; soft-deleted unions
-          are not counted). Different upazilas may have unions with the same name.
-        - `bn_name` may be at most 100 characters and `url` at most 255.
-        - `url` must be a full URL with a scheme (`https://sample-union.example.com`).
-
-        `company_id` is set to the logged-in user's company.
-
-        - `status` is **required**: `Active` or `Inactive` (no default). It needs
-          `module:system-configuration.menu:union.permission:status.active` / `status.inactive` for the
-          sent value; without it `422` on `status` ("You do not have permission to set the status
-          Inactive.").
-
-        Required permission: `module:system-configuration.menu:union.permission:create`
-      operationId: createUnion
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              allOf:
-                - $ref: "#/components/schemas/UnionRequest"
-                - type: object
-                  required:
-                    - upazila_id
-                    - name
-            example:
-              upazila_id: 1
-              name: test
-              bn_name: নমুনা ইউনিয়ন
-              url: https://sample-union.example.com
-              status: Active
-
-      responses:
-        "201":
-          description: Union created
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/Union"
-              example:
-                code: 201
-                success: true
-                message: Union created successfully.
-                data:
-                  id: 21
-                  company_id: 1
-                  upazila_id: 1
-                  upazila:
-                    id: 1
-                    name: Test Upazila
-                  name: test
-                  bn_name: নমুনা ইউনিয়ন
-                  url: https://sample-union.example.com
-                  status: Active
-                  created_at: "2026-11-11T10:05:14.000000Z"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-        "422":
-          $ref: "#/components/responses/UnionValidationError"
-
-  /unions/{id}:
-    put:
-      tags:
-        - Unions
-      summary: Update union
-      description: |
-        Updates a union (API version of the web edit form `admin/union-edit/{id}`). This is a
-        **partial update**:
-
-        - A field that is **not sent** keeps its current value.
-        - A field sent **empty** (`""` or `null`) is saved as `null`. `upazila_id` and `name` are
-          required, so sending them empty returns `422`.
-        - Sent fields use the same rules as create. The name must stay unique within the upazila
-          the union ends up in: changing only `name` checks the current upazila; changing only
-          `upazila_id` checks the current name in the new upazila. The union's own name may be
-          kept.
-        - `url` is checked only when sent, so a union with an older URL without a scheme can still
-          be changed without sending `url`.
-        - `company_id` is set to the logged-in user's company.
-        - `status` is **required**: `Active` or `Inactive` (no default). Changing it needs
-          `module:system-configuration.menu:union.permission:status.active` / `status.inactive` for the
-          sent value; without it `422` on `status` ("You do not have permission to set the status
-          Inactive."). Sending the current status needs no extra permission.
-
-        Required permission: `module:system-configuration.menu:union.permission:edit`
-      operationId: updateUnion
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/UnionId"
-
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UnionRequest"
-            examples:
-              bnNameOnly:
-                summary: Change only the Bangla name
-                value:
-                  bn_name: টেস্ট ইউনিয়ন ২
-                  status: Active
-              moveAndRename:
-                summary: Move to another upazila, rename and change status
-                value:
-                  upazila_id: 2
-                  name: Test Union 2
-                  status: Inactive
-              clearUrl:
-                summary: Clear the URL
-                value:
-                  url: ""
-                  status: Active
-
-      responses:
-        "200":
-          description: Union updated
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/Union"
-              example:
-                code: 200
-                success: true
-                message: Union updated successfully.
-                data:
-                  id: 1
-                  company_id: 1
-                  upazila_id: 1
-                  upazila:
-                    id: 1
-                    name: Test Upazila
-                  name: Test Union
-                  bn_name: টেস্ট ইউনিয়ন ২
-                  url: test-union.example.com
-                  status: Active
-                  created_at: "2025-01-18T10:02:08.000000Z"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/UnionNotFound"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-        "422":
-          $ref: "#/components/responses/UnionValidationError"
-
-    delete:
-      tags:
-        - Unions
-      summary: Delete union
-      description: |
-        Soft-deletes a union (`deleted_at` is set; the row stays in the database). A deleted union
-        is no longer listed, returns `404` on every other endpoint, and its name can be used again
-        in its upazila.
-
-        The union cannot be deleted (`409`) when it is used by any customer or supplier
-        (`union_id`; soft-deleted rows are not counted). `errors.used_in` lists which tables. The
-        web deletes without this check; the API blocks the delete on the server.
-
-        Required permission: `module:system-configuration.menu:union.permission:delete`
-      operationId: deleteUnion
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/UnionId"
-
-      responses:
-        "200":
-          description: Union deleted
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        type: object
-                        properties:
-                          id:
-                            type: integer
-                            example: 21
-              example:
-                code: 200
-                success: true
-                message: Union deleted successfully.
-                data:
-                  id: 21
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/UnionNotFound"
-
-        "409":
-          description: The union is still in use.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 409
-                success: false
-                message: Union is in use and cannot be deleted.
-                errors:
-                  used_in: [customers]
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-  /unions/{id}/active:
-    patch:
-      tags:
-        - Unions
-      summary: Set union status to Active
-      description: |
-        Sets the union's status to `Active`. Only the status changes.
-
-        Required permission: `module:system-configuration.menu:union.permission:status.active`
-      operationId: setUnionActive
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/UnionId"
-
-      responses:
-        "200":
-          description: Status updated
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/Union"
-              example:
-                code: 200
-                success: true
-                message: Status updated successfully.
-                data:
-                  id: 1
-                  company_id: 1
-                  upazila_id: 1
-                  upazila:
-                    id: 1
-                    name: Test Upazila
-                  name: Test Union
-                  bn_name: টেস্ট ইউনিয়ন
-                  url: test-union.example.com
-                  status: Active
-                  created_at: "2025-01-18T10:02:08.000000Z"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/UnionNotFound"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-
-  /unions/{id}/inactive:
-    patch:
-      tags:
-        - Unions
-      summary: Set union status to Inactive
-      description: |
-        Sets the union's status to `Inactive`. Only the status changes.
-
-        Required permission: `module:system-configuration.menu:union.permission:status.inactive`
-      operationId: setUnionInactive
-
-      security:
-        - sessionCookie: []
-
-      parameters:
-        - $ref: "#/components/parameters/CsrfHeader"
-        - $ref: "#/components/parameters/UnionId"
-
-      responses:
-        "200":
-          description: Status updated
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/SuccessEnvelope"
-                  - type: object
-                    properties:
-                      data:
-                        $ref: "#/components/schemas/Union"
-              example:
-                code: 200
-                success: true
-                message: Status updated successfully.
-                data:
-                  id: 1
-                  company_id: 1
-                  upazila_id: 1
-                  upazila:
-                    id: 1
-                    name: Test Upazila
-                  name: Test Union
-                  bn_name: টেস্ট ইউনিয়ন
-                  url: test-union.example.com
-                  status: Inactive
-                  created_at: "2025-01-18T10:02:08.000000Z"
-
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-        "404":
-          $ref: "#/components/responses/UnionNotFound"
-
-        "419":
-          $ref: "#/components/responses/CsrfMismatch"
-
-
   /employees:
     get:
       tags:
@@ -9582,7 +7606,7 @@ paths:
         Paginated list of suppliers (API version of the web list `admin/inventory-setup-supplier-list`).
         Only suppliers of the **logged-in user's company** are listed (same as the web list).
         Soft-deleted suppliers are not listed. Each supplier includes the names of its supplier
-        group, branch and location. The suppliers are in `data.items` and the pagination info in
+        group and branch. The suppliers are in `data.items` and the pagination info in
         `data.pagination`.
 
         Required permission: `module:supplier-manage.menu:supplier.permission:view`
@@ -9606,26 +7630,6 @@ paths:
         - name: branch_id
           in: query
           description: Only suppliers of this branch. A non-numeric value is ignored.
-          schema:
-            type: integer
-        - name: division_id
-          in: query
-          description: Only suppliers of this division. A non-numeric value is ignored.
-          schema:
-            type: integer
-        - name: district_id
-          in: query
-          description: Only suppliers of this district. A non-numeric value is ignored.
-          schema:
-            type: integer
-        - name: upazila_id
-          in: query
-          description: Only suppliers of this upazila. A non-numeric value is ignored.
-          schema:
-            type: integer
-        - name: union_id
-          in: query
-          description: Only suppliers of this union. A non-numeric value is ignored.
           schema:
             type: integer
         - name: status
@@ -9705,22 +7709,6 @@ paths:
                       phone: "01700000021"
                       address: Test Road 1, Test City
                       tax_identification_number: null
-                      division_id: 1
-                      division:
-                        id: 1
-                        name: Test Division
-                      district_id: 1
-                      district:
-                        id: 1
-                        name: Test District
-                      upazila_id: 1
-                      upazila:
-                        id: 1
-                        name: Test Upazila
-                      union_id: 1
-                      union:
-                        id: 1
-                        name: Test Union
                       pay_term: null
                       pay_term_type: null
                       status: Active
@@ -9757,8 +7745,8 @@ paths:
           Saves at the same moment (and an import running at that time) wait for each other, so
           two suppliers never get the same code.
         - The supplier and its status are saved together: if saving fails, nothing is saved.
-        - The location must fit together: `district_id` must be of `division_id`, `upazila_id` of
-          `district_id` and `union_id` of `upazila_id`; a lower level needs the level above it.
+        - **Location is not used by the API:** `division_id`, `district_id`, `upazila_id` and
+          `union_id` are saved empty, even when sent (no error).
 
         `company_id` is set to the logged-in user's company.
 
@@ -9797,10 +7785,6 @@ paths:
               contact_person: Test Contact
               address: Test Road 2, Test City
               branch_id: 1
-              division_id: 1
-              district_id: 1
-              upazila_id: 1
-              union_id: 1
               status: Active
 
       responses:
@@ -9837,22 +7821,6 @@ paths:
                   phone: "01700000022"
                   address: Test Road 2, Test City
                   tax_identification_number: null
-                  division_id: 1
-                  division:
-                    id: 1
-                    name: Test Division
-                  district_id: 1
-                  district:
-                    id: 1
-                    name: Test District
-                  upazila_id: 1
-                  upazila:
-                    id: 1
-                    name: Test Upazila
-                  union_id: 1
-                  union:
-                    id: 1
-                    name: Test Union
                   pay_term: null
                   pay_term_type: null
                   status: Active
@@ -9886,10 +7854,8 @@ paths:
         - `code` **cannot be changed**: it is made by the backend on create, and a sent `code` is
           ignored (the current code is kept).
         - The changes and the status are saved together: if saving fails, nothing is changed.
-        - When any location field (`division_id`, `district_id`, `upazila_id`, `union_id`) is
-          sent, the resulting location — sent values, or the current ones — must fit together.
-          For example, changing only `division_id` fails when the current district is not of the
-          new division.
+        - **Location is not used by the API:** the saved `division_id`, `district_id`, `upazila_id`
+          and `union_id` (e.g. set from the web form) are kept, even when sent (no error).
         - `company_id` is set to the logged-in user's company (the supplier is already of that
           company).
         - `status` is **required**: `Active` or `Inactive` (no default). Changing it needs
@@ -9918,14 +7884,6 @@ paths:
                 summary: Change only the address
                 value:
                   address: Test Road 9, Test City
-                  status: Active
-              moveLocation:
-                summary: Move to another location (whole chain)
-                value:
-                  division_id: 2
-                  district_id: 3
-                  upazila_id: 4
-                  union_id: 5
                   status: Active
               statusOnly:
                 summary: Change only the status
@@ -28217,6 +26175,240 @@ paths:
                       status:
                         - You cannot set your own account Inactive.
 
+  /users/{id}/report-column-display:
+    get:
+      tags:
+        - Users
+      summary: Get the columns permitted for a user
+      description: |
+        Every menu (the exportable menus of `GET /export`) with the columns an admin permits this user.
+        `permitted_columns` is `[]` when nothing is saved for the menu, and also when it was saved as `[]`; while
+        nothing is saved the user still gets **all** columns of the report (see **Report columns** at the top).
+        The full list of a menu's columns is not returned: see the table of `GET /export`.
+
+        Not for an `admin` or `superadmin` user (`422`): they always get all columns.
+
+        Required permission: `module:system-configuration.menu:report-column-display.permission:view`
+      operationId: getReportColumnDisplay
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+
+      responses:
+        "200":
+          description: The menus and the columns permitted for the user (shortened)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ReportColumnDisplayItem"
+              example:
+                code: 200
+                success: true
+                message: Detail data
+                data:
+                  - module: accounts-report
+                    menu: general-ledger
+                    permitted_columns: [sl, date_formatted, voucher_no]
+                  - module: sales-report
+                    menu: sales-only-transaction
+                    permitted_columns: []
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+
+        "422":
+          description: The user is an `admin` or `superadmin`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                admin:
+                  summary: The user is an admin or superadmin
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed."
+                    errors:
+                      id:
+                        - "Not for admin or superadmin."
+
+    put:
+      tags:
+        - Users
+      summary: Set the columns permitted for a user
+      description: |
+        Saves the columns this user may see, per menu. Only the menus in `data` change; the others stay as they are.
+        **Send only the changed menus**: a menu sent with `permitted_columns: []` hides all its columns.
+
+        - `module`, `menu` and the column names are those of the table of `GET /export`. In the reports the serial
+          number is `sl` (`id` gives `422`).
+        - The same `menu` must not come twice.
+        - The limit works in the reports (`GET /reports/...`) and their export only. Columns of other menus can be
+          saved, but their lists and exports are not limited.
+
+        Not for an `admin` or `superadmin` user (`422`): they always get all columns.
+
+        Required permission: `module:system-configuration.menu:report-column-display.permission:edit`
+      operationId: updateReportColumnDisplay
+
+      security:
+        - sessionCookie: []
+
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - $ref: "#/components/parameters/UserId"
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - data
+              properties:
+                data:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: "#/components/schemas/ReportColumnDisplayItem"
+            example:
+              data:
+                - module: accounts-report
+                  menu: general-ledger
+                  permitted_columns: [sl, date_formatted, voucher_no]
+                - module: sales-report
+                  menu: sales-only-transaction
+                  permitted_columns: []
+
+      responses:
+        "200":
+          description: Saved; the sent menus are returned
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ReportColumnDisplayItem"
+              example:
+                code: 200
+                success: true
+                message: Column display updated successfully.
+                data:
+                  - module: accounts-report
+                    menu: general-ledger
+                    permitted_columns: [sl, date_formatted, voucher_no]
+                  - module: sales-report
+                    menu: sales-only-transaction
+                    permitted_columns: []
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+
+        "419":
+          $ref: "#/components/responses/CsrfMismatch"
+
+        "422":
+          description: The user is an `admin` or `superadmin`, or request validation failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErrorEnvelope"
+              examples:
+                admin:
+                  summary: The user is an admin or superadmin
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed."
+                    errors:
+                      id:
+                        - "Not for admin or superadmin."
+                missingData:
+                  summary: data missing
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The data field is required. "
+                    errors:
+                      data:
+                        - "The data field is required."
+                missingColumns:
+                  summary: permitted_columns key missing
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The data.0.permitted_columns field must be present. "
+                    errors:
+                      data.0.permitted_columns:
+                        - "The data.0.permitted_columns field must be present."
+                unknownMenu:
+                  summary: Menu not in the list
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The selected data.0.menu is invalid. "
+                    errors:
+                      data.0.menu:
+                        - "The selected data.0.menu is invalid."
+                wrongModule:
+                  summary: Menu of another module
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The menu sales-only-transaction is not in the module accounts-report. "
+                    errors:
+                      data.0.module:
+                        - "The menu sales-only-transaction is not in the module accounts-report."
+                wrongColumn:
+                  summary: Column that the menu does not have
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Wrong column for general-ledger: id, date. "
+                    errors:
+                      data.0.permitted_columns:
+                        - "Wrong column for general-ledger: id, date."
+                duplicateMenu:
+                  summary: Same menu twice
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The data.0.menu field has a duplicate value. The data.1.menu field has a duplicate value. "
+                    errors:
+                      data.0.menu:
+                        - "The data.0.menu field has a duplicate value."
+                      data.1.menu:
+                        - "The data.1.menu field has a duplicate value."
+
   /general-setup:
     get:
       tags:
@@ -29725,6 +27917,10 @@ paths:
           - At least one product row: `product_id[]` (an `Active` product), `quantity[]` (> 0),
             `unit_price[]` (>= 0), `pack_size[]` and `pack_no[]` optional (> 0). Every row array must
             have one value per product, in the same order.
+          - With `purchase_requisition_id[]`: only products of the sent requisitions, and each product's
+            total `quantity` must not be greater than its total quantity in those requisitions (the same
+            product on several rows, or in several requisitions, is added up). An order without a
+            requisition has no such limit.
         - `voucher_no` is made automatically (general setup `purchases_order_prefix` + next number);
           a `voucher_no` sent is ignored.
         - `total_price[]` (= `quantity × unit_price`) and `sub_total` (= sum of `total_price`) are
@@ -30037,6 +28233,8 @@ paths:
           `409` (an approved or purchased order cannot be changed).
         - Same fields and validation as create. The order's current supplier, products and
           requisitions are accepted even if they are no longer `Approved` / `Pending`.
+        - The requisition quantity limit applies here too; when `purchase_requisition_id[]` is not sent, the
+          order's own requisitions are used.
         - `voucher_no` cannot be changed (a `voucher_no` sent is ignored). `note` is set to `null`.
         - The product rows are replaced by the sent rows; `total_price[]`, `sub_total`,
           `grand_total` and `total_qty` are recalculated from them. `purchases_status` stays `Pending`.
@@ -30076,7 +28274,7 @@ paths:
               branch_id: 1
               purchase_requisition_id: [1]
               product_id: [1]
-              quantity: [120]
+              quantity: [100]
               unit_price: [2.5]
               pack_size: [25]
               pack_no: [4]
@@ -49088,6 +47286,8 @@ paths:
 
         Export: `GET /export?module=sales-report&menu=sales-return-only-transaction&type=all` (see `/export`).
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:sales-report.menu:sales-return-only-transaction.permission:view`
 
         **Page by page, no limit on the data:** `page` (default 1) and `per_page` (1–2000, default 500). Every row of the
@@ -49339,6 +47539,8 @@ paths:
 
         Export: `GET /export?module=inventory-report&menu=purchase-return-only-report&type=all` (see `/export`).
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:inventory-report.menu:purchase-return-only-report.permission:view`
 
         **Page by page, no limit on the data:** `page` (default 1) and `per_page` (1–2000, default 500). Every row of the
@@ -49576,6 +47778,8 @@ paths:
         customers of their own sales reps.
 
         Export: `GET /export?module=inventory-report&menu=loan-return-only-ledger&type=all` (see `/export`).
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:inventory-report.menu:loan-return-only-ledger.permission:view`
 
@@ -49829,6 +48033,8 @@ paths:
 
         Export: `GET /export?module=inventory-report&menu=loan-only-ledger&type=all` (see `/export`).
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:inventory-report.menu:loan-only-ledger.permission:view`
       security:
         - sessionCookie: []
@@ -50020,6 +48226,8 @@ paths:
         once 3–4.5 s; one customer over seven years under 0.15 s. Open the page with a short period.
 
         Export: `GET /export?module=inventory-report&menu=loan-ledger-details&type=all` (see `/export`).
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:inventory-report.menu:loan-ledger-details.permission:view`
       security:
@@ -50218,6 +48426,8 @@ paths:
 
         Export: `GET /export?module=inventory-report&menu=loan-report-by-customer&type=all` (see `/export`).
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:inventory-report.menu:loan-report-by-customer.permission:view`
       security:
         - sessionCookie: []
@@ -50401,6 +48611,8 @@ paths:
         once 3–4.5 s; one customer over seven years under 0.15 s. Open the page with a short period.
 
         Export: `GET /export?module=inventory-report&menu=loan-report-by-product&type=all` (see `/export`).
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:inventory-report.menu:loan-report-by-product.permission:view`
       security:
@@ -50590,6 +48802,8 @@ paths:
         **Branches:** the user's Spatie branch permissions (superadmin: every branch). `All` = the user's branches,
         for the rows and the opening balance; another `branch_id` gives `422`. The web page uses the same branches.
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:accounts-report.menu:general-ledger.permission:view`
       security:
         - sessionCookie: []
@@ -50758,6 +48972,8 @@ paths:
         (`helper::pricePrint()`). `message` is `No results found for the selected criteria.` when no account row has
         an amount.
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:accounts-report.menu:trial-balance.permission:view`
       security:
         - sessionCookie: []
@@ -50870,6 +49086,8 @@ paths:
 
         **Branches:** the user's Spatie branch permissions (superadmin: every branch). `All` = the user's branches;
         another `branch_id` gives `422`. The web page uses the same branches.
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:accounts-report.menu:income-statement.permission:view`
       security:
@@ -51009,6 +49227,8 @@ paths:
         **Branches:** the user's Spatie branch permissions (superadmin: every branch). `All` = the user's branches;
         another `branch_id` gives `422`. The web page uses the same branches.
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:accounts-report.menu:balance-sheet-period.permission:view`
       security:
         - sessionCookie: []
@@ -51134,6 +49354,8 @@ paths:
         **Branches:** the user's Spatie branch permissions (superadmin: every branch). `All` = the user's branches;
         another `branch_id` gives `422`. The web page uses the same branches.
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:accounts-report.menu:balance-sheet.permission:view`
       security:
         - sessionCookie: []
@@ -51240,6 +49462,8 @@ paths:
 
         The vouchers of the user's company and branches (Spatie branch permissions; superadmin: every branch; the web
         page: every branch). `message` when the period has no voucher.
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:accounts-report.menu:journal-check.permission:view`
       security:
@@ -51441,6 +49665,8 @@ paths:
         **Branches:** the user's Spatie branch permissions (superadmin: every branch). An empty or `All`
         `branch_id` = the user's branches; another `branch_id` gives `422`. The web page uses the same branches.
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:accounts-report.menu:money-receipt-by-customer.permission:view`
       security:
         - sessionCookie: []
@@ -51557,6 +49783,8 @@ paths:
         every branch), for the web page too.
 
         The same report with the Sales Report permission: `GET /reports/sales/customer-pending-cheque`.
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:accounts-report.menu:money-receipt-pending-cheque.permission:view`
       security:
@@ -51680,6 +49908,8 @@ paths:
         **Branches** (`customer_id=All`): the cheques of the user's branches (Spatie branch permissions; superadmin:
         every branch), for the web page too.
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:sales-report.menu:customer-pending-cheque.permission:view`
       security:
         - sessionCookie: []
@@ -51795,6 +50025,8 @@ paths:
         - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch), for the web page too.
 
         Export: `GET /export?module=sales-report&menu=sales-ledger-by-product&type=all` (see `/export`).
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:sales-report.menu:sales-ledger-by-product.permission:view`
       security:
@@ -52101,6 +50333,8 @@ paths:
 
         Export: `GET /export?module=sales-report&menu=sales-ledger-by-customer&type=all` (see `/export`).
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:sales-report.menu:sales-ledger-by-customer.permission:view`
       security:
         - sessionCookie: []
@@ -52405,6 +50639,8 @@ paths:
 
         Export: `GET /export?module=sales-report&menu=sales-transaction-details&type=all` (see `/export`).
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:sales-report.menu:sales-transaction-details.permission:view`
       security:
         - sessionCookie: []
@@ -52644,6 +50880,8 @@ paths:
 
         Export: `GET /export?module=sales-report&menu=sales-only-transaction&type=all` (see `/export`).
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:sales-report.menu:sales-only-transaction.permission:view`
       security:
         - sessionCookie: []
@@ -52874,6 +51112,8 @@ paths:
         - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch), for the web page too.
 
         Export: `GET /export?module=sales-report&menu=sales-commission-report&type=all` (see `/export`).
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:sales-report.menu:sales-commission-report.permission:view`
       security:
@@ -53152,6 +51392,8 @@ paths:
         - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch). The web page shows every branch.
 
         Export: `GET /export?module=sales-report&menu=sales-commission-report-by-customer&type=all` (see `/export`).
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:sales-report.menu:sales-commission-report-by-customer.permission:view`
       security:
@@ -53462,6 +51704,8 @@ paths:
         - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch), for the web page too.
 
         Export: `GET /export?module=sales-report&menu=sales-ledger-by-sr&type=all` (see `/export`).
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:sales-report.menu:sales-ledger-by-sr.permission:view`
       security:
@@ -53782,6 +52026,8 @@ paths:
 
         Export: `GET /export?module=sales-report&menu=gross-profit-analyze&type=all` (see `/export`).
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:sales-report.menu:gross-profit-analyze.permission:view`
       security:
         - sessionCookie: []
@@ -54020,6 +52266,8 @@ paths:
 
         Export: `GET /export?module=sales-report&menu=top-customer-sales&type=all` (see `/export`).
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:sales-report.menu:top-customer-sales.permission:view`
       security:
         - sessionCookie: []
@@ -54150,6 +52398,8 @@ paths:
         - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch). The web page shows every branch.
 
         Export: `GET /export?module=sales-report&menu=top-product-sales&type=all` (see `/export`).
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:sales-report.menu:top-product-sales.permission:view`
       security:
@@ -54285,6 +52535,8 @@ paths:
         - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch), for the web page too.
 
         Export: `GET /export?module=sales-report&menu=customer-ledger-details&type=all` (see `/export`).
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:sales-report.menu:customer-ledger-details.permission:view`
       security:
@@ -54508,6 +52760,8 @@ paths:
         - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch), for the web page too.
 
         Export: `GET /export?module=sales-report&menu=customer-ledger-with-pending-cheque&type=all` (see `/export`).
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:sales-report.menu:customer-ledger-with-pending-cheque.permission:view`
       security:
@@ -54824,6 +53078,8 @@ paths:
 
         Export: `GET /export?module=sales-report&menu=customer-payment-only-ledger&type=all` (see `/export`).
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:sales-report.menu:customer-payment-only-ledger.permission:view`
       security:
         - sessionCookie: []
@@ -54962,6 +53218,8 @@ paths:
         - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch), for the web page too.
 
         Export: `GET /export?module=sales-report&menu=customer-due-sales-ledger&type=all` (see `/export`).
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:sales-report.menu:customer-due-sales-ledger.permission:view`
       security:
@@ -55193,6 +53451,8 @@ paths:
         **Dynamic layers (as the web page):** the report runs under its web page's route name, so the dynamic layers of that page apply: a query field named after a layer's label (e.g. label "Pack Size" → `pack_size`) filters the products or stock lines with that column. Its value is not checked, as on the web page (it goes into the report's SQL as the web page sends it). The layers of a report are found by its report navigation id: from the `report_navigations` table, or, on a database without that table, the same ids built in (Inventory Summary 37, Inventory Batch 38, Product Ledger 39, Transfer Send 40, Purchase Report Details 50, Transfer Received 62), so the reports answer on every database.
 
         Export: `GET /export?module=inventory-report&menu=inventory-summary-report&type=all` (see `/export`).
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:inventory-report.menu:inventory-summary-report.permission:view`
       security:
@@ -55471,6 +53731,8 @@ paths:
 
         Export: `GET /export?module=inventory-report&menu=inventory-batch-report&type=all` (see `/export`).
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:inventory-report.menu:inventory-batch-report.permission:view`
       security:
         - sessionCookie: []
@@ -55635,6 +53897,8 @@ paths:
         **Frontend:** open the voucher by `voucher_type` + `voucher_id`; `voucher_url` is the old web page.
 
         Export: `GET /export?module=inventory-report&menu=product-ledger&type=all` (see `/export`).
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:inventory-report.menu:product-ledger.permission:view`
       security:
@@ -55848,6 +54112,8 @@ paths:
 
         Export: `GET /export?module=inventory-report&menu=transfer-send-ledger&type=all` (see `/export`).
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:inventory-report.menu:transfer-send-ledger.permission:view`
       security:
         - sessionCookie: []
@@ -56017,6 +54283,8 @@ paths:
 
         Export: `GET /export?module=inventory-report&menu=transfer-received-ledger&type=all` (see `/export`).
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:inventory-report.menu:transfer-received-ledger.permission:view`
       security:
         - sessionCookie: []
@@ -56185,6 +54453,8 @@ paths:
         **Dynamic layers (as the web page):** the report runs under its web page's route name, so the dynamic layers of that page apply: a query field named after a layer's label (e.g. label "Pack Size" → `pack_size`) filters the products or stock lines with that column. Its value is not checked, as on the web page (it goes into the report's SQL as the web page sends it). The layers of a report are found by its report navigation id: from the `report_navigations` table, or, on a database without that table, the same ids built in (Inventory Summary 37, Inventory Batch 38, Product Ledger 39, Transfer Send 40, Purchase Report Details 50, Transfer Received 62), so the reports answer on every database.
 
         Export: `GET /export?module=inventory-report&menu=purchase-report-details&type=all` (see `/export`).
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:inventory-report.menu:purchase-report-details.permission:view`
       security:
@@ -56394,6 +54664,8 @@ paths:
 
         Export: `GET /export?module=inventory-report&menu=supplier-ledger-details&type=all` (see `/export`).
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:inventory-report.menu:supplier-ledger-details.permission:view`
       security:
         - sessionCookie: []
@@ -56588,6 +54860,8 @@ paths:
 
         Export: `GET /export?module=inventory-report&menu=supplier-ledger-with-pending-payment&type=all` (see `/export`).
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:inventory-report.menu:supplier-ledger-with-pending-payment.permission:view`
       security:
         - sessionCookie: []
@@ -56771,6 +55045,8 @@ paths:
 
         Export: `GET /export?module=inventory-report&menu=supplier-payment-only-ledger&type=all` (see `/export`).
 
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
+
         Required permission: `module:inventory-report.menu:supplier-payment-only-ledger.permission:view`
       security:
         - sessionCookie: []
@@ -56895,6 +55171,8 @@ paths:
         - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch), for the web page too.
 
         Export: `GET /export?module=inventory-report&menu=supplier-due-purchases-ledger&type=all` (see `/export`).
+
+        **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
         Required permission: `module:inventory-report.menu:supplier-due-purchases-ledger.permission:view`
       security:
@@ -58672,50 +56950,6 @@ components:
         type: integer
       example: 6
 
-    DivisionId:
-      name: id
-      in: path
-      required: true
-      description: |
-        Division ID. An unknown, soft-deleted or non-numeric ID returns `404`. Divisions are not
-        filtered by company.
-      schema:
-        type: integer
-      example: 9
-
-    DistrictId:
-      name: id
-      in: path
-      required: true
-      description: |
-        District ID. An unknown, soft-deleted or non-numeric ID returns `404`. Districts are not
-        filtered by company.
-      schema:
-        type: integer
-      example: 65
-
-    UpazilaId:
-      name: id
-      in: path
-      required: true
-      description: |
-        Upazila ID. An unknown, soft-deleted or non-numeric ID returns `404`. Upazilas are not
-        filtered by company.
-      schema:
-        type: integer
-      example: 1
-
-    UnionId:
-      name: id
-      in: path
-      required: true
-      description: |
-        Union ID. An unknown, soft-deleted or non-numeric ID returns `404`. Unions are not
-        filtered by company.
-      schema:
-        type: integer
-      example: 1
-
     EmployeeId:
       name: id
       in: path
@@ -60313,6 +58547,13 @@ components:
               example: Active
             permissions:
               $ref: "#/components/schemas/PermissionTree"
+        report_column_display:
+          type: [array, "null"]
+          description: |
+            The columns an admin permits the user per module + menu (`PUT /users/{id}/report-column-display`).
+            `null`, or a report that is not in the list: all columns. `columns: []`: none.
+          items:
+            $ref: "#/components/schemas/ColumnViewConfigItem"
         column_view_config:
           type: [array, "null"]
           description: |
@@ -60463,6 +58704,28 @@ components:
           type: [string, "null"]
           format: date-time
           example: null
+
+    ReportColumnDisplayItem:
+      type: object
+      required:
+        - module
+        - menu
+        - permitted_columns
+      properties:
+        module:
+          type: string
+          description: Module slug, as in the permission tree (e.g. `sales-report`).
+          example: sales-report
+        menu:
+          type: string
+          description: Menu slug, as in the permission tree (e.g. `sales-only-transaction`).
+          example: sales-only-transaction
+        permitted_columns:
+          type: array
+          description: Columns the user may see. May be empty (`[]`), but the key must be sent.
+          items:
+            type: string
+          example: [sl, date, voucher_no, customer_name]
 
     ColumnViewConfigItem:
       type: object
@@ -60670,316 +58933,6 @@ components:
             Missing or empty is saved as `NO`. `Yes` makes this the only default store (the old
             default store is set to `NO`).
           example: "NO"
-        status:
-          type: string
-          enum: [Active, Inactive]
-          description: Required. The value needs its `status.active` / `status.inactive` permission (on update only when it changes).
-          example: Active
-
-    Division:
-      type: object
-      properties:
-        id:
-          type: integer
-          example: 6
-        company_id:
-          type: integer
-          example: 1
-        name:
-          type: [string, "null"]
-          example: test
-        bn_name:
-          type: [string, "null"]
-          description: Name in Bangla.
-          example: ঢাকা
-        url:
-          type: [string, "null"]
-          description: Website. Older rows may hold a URL without a scheme (`www.dhakadiv.gov.bd`).
-          example: www.dhakadiv.gov.bd
-        status:
-          type: string
-          enum: [Active, Inactive]
-          example: Active
-        created_at:
-          type: [string, "null"]
-          format: date-time
-          example: "2025-01-18T10:02:08.000000Z"
-
-    DivisionRequest:
-      type: object
-      description: |
-        Body for create. Rules are written in the API (the same as the old division form settings), plus
-        a unique name.
-      required:
-        - name
-        - status
-      properties:
-        name:
-          type: string
-          minLength: 2
-          maxLength: 100
-          description: Unique across divisions (not case-sensitive; soft-deleted ones not counted).
-          example: Test Division
-        bn_name:
-          type: [string, "null"]
-          maxLength: 100
-          example: টেস্ট
-        url:
-          type: [string, "null"]
-          format: uri
-          maxLength: 255
-          description: Full URL with a scheme (`https://…`).
-          example: https://test.gov.bd
-        status:
-          type: string
-          enum: [Active, Inactive]
-          description: Required. The value needs its `status.active` / `status.inactive` permission (on update only when it changes).
-          example: Active
-
-    District:
-      type: object
-      properties:
-        id:
-          type: integer
-          example: 1
-        company_id:
-          type: integer
-          example: 1
-        division_id:
-          type: integer
-          example: 1
-        division:
-          type: [object, "null"]
-          description: The district's division (`null` if the division was deleted).
-          properties:
-            id:
-              type: integer
-              example: 1
-            name:
-              type: [string, "null"]
-              example: Chattagram
-        name:
-          type: [string, "null"]
-          example: test
-        bn_name:
-          type: [string, "null"]
-          description: Name in Bangla.
-          example: কুমিল্লা
-        lat:
-          type: [string, "null"]
-          description: Latitude (stored as text).
-          example: "23.4682747"
-        lon:
-          type: [string, "null"]
-          description: Longitude (stored as text).
-          example: "91.1788135"
-        url:
-          type: [string, "null"]
-          description: Website. Older rows may hold a URL without a scheme (`www.comilla.gov.bd`).
-          example: www.comilla.gov.bd
-        status:
-          type: string
-          enum: [Active, Inactive]
-          example: Active
-        created_at:
-          type: [string, "null"]
-          format: date-time
-          example: "2025-01-18T10:02:08.000000Z"
-
-    DistrictRequest:
-      type: object
-      description: |
-        Body for create. Rules are written in the API (the same as the old district form settings), plus
-        an existing division and a unique name.
-      required:
-        - division_id
-        - name
-        - status
-      properties:
-        division_id:
-          type: integer
-          description: Existing (not soft-deleted) division.
-          example: 6
-        name:
-          type: string
-          minLength: 2
-          maxLength: 100
-          description: Unique across all districts, whatever the division (not case-sensitive; soft-deleted ones not counted).
-          example: test
-        bn_name:
-          type: [string, "null"]
-          maxLength: 100
-          example: এপিআই জেলা
-        lat:
-          type: [string, "null"]
-          maxLength: 255
-          example: "23.81"
-        lon:
-          type: [string, "null"]
-          maxLength: 255
-          example: "90.41"
-        url:
-          type: [string, "null"]
-          format: uri
-          maxLength: 255
-          description: Full URL with a scheme (`https://…`).
-          example: https://api.gov.bd
-        status:
-          type: string
-          enum: [Active, Inactive]
-          description: Required. The value needs its `status.active` / `status.inactive` permission (on update only when it changes).
-          example: Active
-
-    Upazila:
-      type: object
-      properties:
-        id:
-          type: integer
-          example: 1
-        company_id:
-          type: integer
-          example: 1
-        district_id:
-          type: integer
-          example: 1
-        district:
-          type: [object, "null"]
-          description: The upazila's district (`null` if the district was deleted).
-          properties:
-            id:
-              type: integer
-              example: 1
-            name:
-              type: [string, "null"]
-              example: Test District
-        name:
-          type: [string, "null"]
-          example: Test Upazila
-        bn_name:
-          type: [string, "null"]
-          description: Name in Bangla.
-          example: টেস্ট উপজেলা
-        url:
-          type: [string, "null"]
-          description: Website. Older rows may hold a URL without a scheme (`test-upazila.example.com`).
-          example: test-upazila.example.com
-        status:
-          type: string
-          enum: [Active, Inactive]
-          example: Active
-        created_at:
-          type: [string, "null"]
-          format: date-time
-          example: "2025-01-18T10:02:08.000000Z"
-
-    UpazilaRequest:
-      type: object
-      description: |
-        Upazila fields. Rules are written in the API (the same as the old upazila form settings),
-        plus an existing district and a name unique within the district. `district_id` and `name` are
-        required on create; on update every field is optional (see the endpoint).
-      required: [status]
-      properties:
-        district_id:
-          type: integer
-          description: Existing (not soft-deleted) district.
-          example: 1
-        name:
-          type: string
-          minLength: 2
-          maxLength: 100
-          description: |
-            Unique within the district (not case-sensitive; soft-deleted upazilas not counted).
-            Other districts may use the same name.
-          example: test
-        bn_name:
-          type: [string, "null"]
-          maxLength: 100
-          example: নমুনা উপজেলা
-        url:
-          type: [string, "null"]
-          format: uri
-          maxLength: 255
-          description: Full URL with a scheme (`https://…`).
-          example: https://sample-upazila.example.com
-        status:
-          type: string
-          enum: [Active, Inactive]
-          description: Required. The value needs its `status.active` / `status.inactive` permission (on update only when it changes).
-          example: Active
-
-    Union:
-      type: object
-      properties:
-        id:
-          type: integer
-          example: 1
-        company_id:
-          type: integer
-          example: 1
-        upazila_id:
-          type: integer
-          example: 1
-        upazila:
-          type: [object, "null"]
-          description: The union's upazila (`null` if the upazila was deleted).
-          properties:
-            id:
-              type: integer
-              example: 1
-            name:
-              type: [string, "null"]
-              example: Test Upazila
-        name:
-          type: [string, "null"]
-          example: Test Union
-        bn_name:
-          type: [string, "null"]
-          description: Name in Bangla.
-          example: টেস্ট ইউনিয়ন
-        url:
-          type: [string, "null"]
-          description: Website. Older rows may hold a URL without a scheme (`test-union.example.com`).
-          example: test-union.example.com
-        status:
-          type: string
-          enum: [Active, Inactive]
-          example: Active
-        created_at:
-          type: [string, "null"]
-          format: date-time
-          example: "2025-01-18T10:02:08.000000Z"
-
-    UnionRequest:
-      type: object
-      description: |
-        Union fields. Rules are written in the API (the same as the old union form settings), plus
-        an existing upazila and a name unique within the upazila. `upazila_id` and `name` are
-        required on create; on update every field is optional (see the endpoint).
-      required: [status]
-      properties:
-        upazila_id:
-          type: integer
-          description: Existing (not soft-deleted) upazila.
-          example: 1
-        name:
-          type: string
-          minLength: 2
-          maxLength: 100
-          description: |
-            Unique within the upazila (not case-sensitive; soft-deleted unions not counted).
-            Other upazilas may use the same name.
-          example: test
-        bn_name:
-          type: [string, "null"]
-          maxLength: 100
-          example: নমুনা ইউনিয়ন
-        url:
-          type: [string, "null"]
-          format: uri
-          maxLength: 255
-          description: Full URL with a scheme (`https://…`).
-          example: https://sample-union.example.com
         status:
           type: string
           enum: [Active, Inactive]
@@ -61444,26 +59397,6 @@ components:
         tax_identification_number:
           type: [string, "null"]
           example: null
-        division_id:
-          type: [integer, "null"]
-          example: 1
-        division:
-          $ref: "#/components/schemas/NamedRef"
-        district_id:
-          type: [integer, "null"]
-          example: 1
-        district:
-          $ref: "#/components/schemas/NamedRef"
-        upazila_id:
-          type: [integer, "null"]
-          example: 1
-        upazila:
-          $ref: "#/components/schemas/NamedRef"
-        union_id:
-          type: [integer, "null"]
-          example: 1
-        union:
-          $ref: "#/components/schemas/NamedRef"
         pay_term:
           type: [string, "null"]
           example: null
@@ -61483,8 +59416,9 @@ components:
       type: object
       description: |
         Supplier fields. Rules are written in the API (the same required fields as the supplier
-        import), plus existing related records, the column lengths and a location chain that fits
-        together. `name`, `supplier_group_id` and `phone` are required on create; on update every
+        import), plus existing related records and the column lengths. Location (`division_id`,
+        `district_id`, `upazila_id`, `union_id`) is not used by the API: create saves it empty and
+        update keeps the saved values. `name`, `supplier_group_id` and `phone` are required on create; on update every
         field is optional (see the endpoint). There is no `code` field: the code is made by the
         backend and a sent `code` is ignored.
       required: [status]
@@ -61537,22 +59471,6 @@ components:
         branch_id:
           type: integer
           description: "Required on create. An existing, not soft-deleted branch of the logged-in user's company; on update it may be left out, but not sent as `null`."
-          example: 1
-        division_id:
-          type: [integer, "null"]
-          description: An existing, not soft-deleted division. Required when `district_id` is set.
-          example: 1
-        district_id:
-          type: [integer, "null"]
-          description: A district of `division_id`. Required when `upazila_id` is set.
-          example: 1
-        upazila_id:
-          type: [integer, "null"]
-          description: An upazila of `district_id`. Required when `union_id` is set.
-          example: 1
-        union_id:
-          type: [integer, "null"]
-          description: A union of `upazila_id`.
           example: 1
         status:
           type: string
@@ -64675,7 +62593,7 @@ components:
           example: [1]
         quantity:
           type: array
-          description: "> 0. `total_qty` is their sum."
+          description: "> 0. `total_qty` is their sum. With requisitions, each product's total is at most its requisition quantity."
           items:
             type: number
           example: [100]
@@ -70314,232 +68232,6 @@ components:
                   is_default:
                     - Only an Active store can be the default store.
 
-    DivisionNotFound:
-      description: No division with this ID, or a non-numeric or soft-deleted ID.
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
-          example:
-            code: 404
-            success: false
-            message: Not Found
-            errors: Data Not Found
-
-    DivisionValidationError:
-      description: Request validation failed.
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ValidationErrorEnvelope"
-          examples:
-            duplicateName:
-              summary: Name already used by another division
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The name has already been taken. "
-                errors:
-                  name:
-                    - The name has already been taken.
-            invalidUrl:
-              summary: URL without a scheme
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The url must be a valid URL. "
-                errors:
-                  url:
-                    - The url must be a valid URL.
-            invalidStatus:
-              summary: Status missing or not Active / Inactive
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The selected status is invalid. "
-                errors:
-                  status:
-                    - The selected status is invalid.
-
-    DistrictNotFound:
-      description: No district with this ID, or a non-numeric or soft-deleted ID.
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
-          example:
-            code: 404
-            success: false
-            message: Not Found
-            errors: Data Not Found
-
-    DistrictValidationError:
-      description: Request validation failed.
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ValidationErrorEnvelope"
-          examples:
-            duplicateName:
-              summary: Name already used by another district (any division)
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The name has already been taken. "
-                errors:
-                  name:
-                    - The name has already been taken.
-            invalidDivisionAndUrl:
-              summary: Unknown division and URL without a scheme
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The selected division id is invalid. The url must be a valid URL. "
-                errors:
-                  division_id:
-                    - The selected division id is invalid.
-                  url:
-                    - The url must be a valid URL.
-            invalidStatus:
-              summary: Status missing or not Active / Inactive
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The selected status is invalid. "
-                errors:
-                  status:
-                    - The selected status is invalid.
-
-    UpazilaNotFound:
-      description: No upazila with this ID, or a non-numeric or soft-deleted ID.
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
-          example:
-            code: 404
-            success: false
-            message: Not Found
-            errors: Data Not Found
-
-    UpazilaValidationError:
-      description: Request validation failed; nothing is saved.
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ValidationErrorEnvelope"
-          examples:
-            duplicateName:
-              summary: Name already used by another upazila of the same district
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The name has already been taken. "
-                errors:
-                  name:
-                    - The name has already been taken.
-            missingName:
-              summary: Create, or update with name sent empty — name missing
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The name field is required. "
-                errors:
-                  name:
-                    - The name field is required.
-            invalidDistrict:
-              summary: District does not exist or is soft-deleted
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The selected district id is invalid. "
-                errors:
-                  district_id:
-                    - The selected district id is invalid.
-            invalidUrl:
-              summary: URL without a scheme
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The url must be a valid URL. "
-                errors:
-                  url:
-                    - The url must be a valid URL.
-            invalidStatus:
-              summary: Status missing or not Active / Inactive
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The selected status is invalid. "
-                errors:
-                  status:
-                    - The selected status is invalid.
-
-    UnionNotFound:
-      description: No union with this ID, or a non-numeric or soft-deleted ID.
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
-          example:
-            code: 404
-            success: false
-            message: Not Found
-            errors: Data Not Found
-
-    UnionValidationError:
-      description: Request validation failed; nothing is saved.
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ValidationErrorEnvelope"
-          examples:
-            duplicateName:
-              summary: Name already used by another union of the same upazila
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The name has already been taken. "
-                errors:
-                  name:
-                    - The name has already been taken.
-            missingName:
-              summary: Create, or update with name sent empty — name missing
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The name field is required. "
-                errors:
-                  name:
-                    - The name field is required.
-            invalidUpazila:
-              summary: Upazila does not exist or is soft-deleted
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The selected upazila id is invalid. "
-                errors:
-                  upazila_id:
-                    - The selected upazila id is invalid.
-            invalidUrl:
-              summary: URL without a scheme
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The url must be a valid URL. "
-                errors:
-                  url:
-                    - The url must be a valid URL.
-            invalidStatus:
-              summary: Status missing or not Active / Inactive
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The selected status is invalid. "
-                errors:
-                  status:
-                    - The selected status is invalid.
-
     EmployeeNotFound:
       description: No employee with this ID in the logged-in user's company, or a non-numeric or soft-deleted ID.
       content:
@@ -71051,15 +68743,6 @@ components:
                 errors:
                   supplier_group_id:
                     - The selected supplier group id is invalid.
-            districtNotOfDivision:
-              summary: The district is not of the division
-              value:
-                code: 422
-                success: false
-                message: "Validation Failed. The selected district id does not belong to the selected division. "
-                errors:
-                  district_id:
-                    - The selected district id does not belong to the selected division.
             invalidStatus:
               summary: Status missing or not Active / Inactive
               value:
@@ -73002,22 +70685,37 @@ components:
         not an `Active` supplier, `branch_id` outside the user's branch access, a requisition not
         `Approved` or already used, no product rows / a product not `Active`, `quantity` not > 0,
         `unit_price` < 0, a row array with a different length, or `documents` not the user's upload path
-        from the last 24 hours (a file is not accepted).
+        from the last 24 hours (a file is not accepted). With requisitions: a product that is not in them, or more
+        than their quantity.
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ValidationErrorEnvelope"
-          example:
-            code: 422
-            success: false
-            message: "Validation Failed. The order date does not match the format Y-m-d. The supplier id field is required. The quantity.0 must be greater than 0. "
-            errors:
-              order_date:
-                - The order date does not match the format Y-m-d.
-              supplier_id:
-                - The supplier id field is required.
-              quantity.0:
-                - The quantity.0 must be greater than 0.
+          examples:
+            wrongValues:
+              summary: Missing or wrong fields
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The order date does not match the format Y-m-d. The supplier id field is required. The quantity.0 must be greater than 0. "
+                errors:
+                  order_date:
+                    - The order date does not match the format Y-m-d.
+                  supplier_id:
+                    - The supplier id field is required.
+                  quantity.0:
+                    - The quantity.0 must be greater than 0.
+            requisitionQuantity:
+              summary: More than the requisition quantity, or a product not in the requisition
+              value:
+                code: 422
+                success: false
+                message: "Validation Failed. The quantity must not be greater than the requisition quantity (10). This product is not in the purchase requisition. "
+                errors:
+                  quantity.0:
+                    - The quantity must not be greater than the requisition quantity (10).
+                  quantity.1:
+                    - This product is not in the purchase requisition.
 
     PurchasesOrderSaveFailed:
       description: Saving failed; nothing is saved. `errors` is the error message (`Server Error` when `APP_DEBUG` is off).
