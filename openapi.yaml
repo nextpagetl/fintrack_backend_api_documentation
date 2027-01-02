@@ -15226,6 +15226,10 @@ paths:
         - **API checks (API only):** exactly one `credit_id` (the web form has one; the web code writes the full
           total on every credit row, so more would double the credit); `date` on or after the general setup
           `opening_date`; `branch_id` one of the user's branches.
+        - **"Paid from" (`credit_id`, API only):** must be a cash or bank account: a posted ledger directly under the
+          account of an `Active` pay head config (`GET /pay-head-configs`; not `Credit`). Example: pay head Cash =
+          Cash in Hand, so Main Cash and Petty Cash are accepted; Cash in Hand itself (a group), Accounts Receivable
+          or an expense account returns `422` on `credit_id.0`. A new pay head's accounts are accepted too.
         - The credit ledger row's `memo` is the first row's `memo[0]` (web behaviour; there is no separate credit memo).
         - `availabel_balance` is saved with the voucher: the credit account's balance in the voucher's branch before
           this voucher (also with "Auto Approval"). It is not a request field.
@@ -15346,6 +15350,15 @@ paths:
                     errors:
                       credit_id:
                         - Only one credit account is allowed.
+                creditNotCashOrBank:
+                  summary: Credit account is not a cash or bank account
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The credit account must be a cash or bank account. "
+                    errors:
+                      credit_id.0:
+                        - The credit account must be a cash or bank account.
                 openingDate:
                   summary: Date before the opening date
                   value:
@@ -15510,7 +15523,9 @@ paths:
         **API only:**
 
         - Only a **Pending** voucher can be edited; any other status returns `409` (the web has no status check).
-        - Same API checks as create: exactly one `credit_id`, `date` on or after `opening_date`, balance, branch access.
+        - Same API checks as create: exactly one `credit_id`, a cash or bank account, `date` on or after
+          `opening_date`, balance, branch access. The voucher's own account is still accepted when its pay head is
+          `Inactive` now.
         - `supplier_id` / `customer_id` that do not belong to `voucher_type` are set to null (same transaction).
 
         Responses: `200` with the voucher's details; `422` (non-numeric ID, validation, or the balance check, which
@@ -29338,8 +29353,11 @@ paths:
           nothing is deleted.
         - `404` "Not Found": no purchase with this ID, or a purchase of a branch outside the user's
           branch access (also for a non-numeric ID).
-        - As on the web, the MRR record itself is kept and the purchases orders are **not** set back
-          to `Pending`.        - **Difference from the web:** when the purchase is really deleted, its document file is deleted
+        - The purchases order of the purchase gets `purchases_status` `Pending` again in the same
+          transaction, so a new purchase can be made from it. It is left unchanged when another
+          purchase that is not `Cancel` uses it. (The web's own delete does not do this.)
+        - As on the web, the MRR record itself is kept.
+        - **Difference from the web:** when the purchase is really deleted, its document file is deleted
           too — only a file in `public/uploads/purchases/{id}/` that no MRR uses. Since the MRR record
           is kept, the file of a purchase whose MRR copied the document stays.
 
@@ -34873,6 +34891,9 @@ paths:
           types) the payment entry. When delivery challan is off, or on with `Auto Approval`, the
           delivery challan, stock and stock summary are written too and `challan_status` is
           `Approved`.
+        - **Cost of goods** (Dr Cost of Goods / Cr Inventory Stock) is posted when the goods leave the
+          stock: with the sale when its delivery challan is made at once (as above); with manual challan
+          approval only when the challan is approved, for the delivered quantity.
         - Otherwise the sale stays `Pending` (`paid_amount` = the sent amount for non-`Credit` types; a
           `Bank` sale keeps a temporary pending cheque).
         - The sent quotations get `sales_status` `Approved`.
@@ -35217,7 +35238,8 @@ paths:
         - `sr_id`, `total_qty`, `paid_amount` / `due_amount` (customer advance first) are worked out as
           in `POST /sales`.
         - **Sales approval `Auto Approval`**: the sale is `Approved` again at once, with the payment,
-          journals and (as in `POST /sales`) the delivery challan and stock. Otherwise it is `Pending`.
+          journals and (as in `POST /sales`) the delivery challan, stock and cost of goods. Otherwise it
+          is `Pending`.
         - `transaction_summary`: saved as in `POST /sales` when sent; when not sent the saved value is
           kept; `null` clears it.
         - Everything is saved in **one transaction** (`500` when it fails, also on a PHP error; the
@@ -35451,6 +35473,9 @@ paths:
         `sales_status` `Approved` and `approved_by`. Everything is dated the sale's `sales_date`. A
         failed approval (for example not enough stock) is rolled back and returns `500`. Only needed
         when general setup `sales_approval` is not `Auto Approval`.
+
+        **Cost of goods** (Dr Cost of Goods / Cr Inventory Stock) is posted here only when the delivery
+        challan is made here too; with manual challan approval it is posted when the challan is approved.
 
         **Credit limit** (API only): checked again as in `POST /sales`, with the customer's due and limit now;
         over the limit gets `422` on `credit_limit` and the sale stays `Pending` (it can still be cancelled).
@@ -35824,12 +35849,16 @@ paths:
         - Rows with `approved_quantity` 0 are not saved.
         - **Challan approval setting** (General Setup `delivery_challan` = `Yes` and `challan_approval`):
           - **Manual** (`challan_approval` not `Auto Approval`): the challan and its rows are saved with
-            `receive_status` `Pending` and nothing else. The sale's delivered quantity, stock and stock
-            summary are made when it is approved with `PATCH /delivery-challans/{id}/approved`.
-          - **Auto Approval** (or delivery challan off): the challan is saved `Approved` and the two
+            `receive_status` `Pending` and nothing else. The sale's delivered quantity, stock, stock
+            summary and cost of goods entry are made when it is approved with `PATCH /delivery-challans/{id}/approved`.
+          - **Auto Approval** (or delivery challan off): the challan is saved `Approved` and the three
             points below are done too (`approved_by` stays `null`).
         - The sales rows' delivered quantity goes up, a stock **out** row is written per product
           (price, VAT / SD and cost of goods from the sales row) and the stock summary goes down.
+        - The cost of the delivered goods is posted (Dr Cost of Goods / Cr Inventory Stock), dated
+          `challan_date`. Example: 15 of 40 delivered at a cost of 10 = 150. The sale's approval does not
+          post it, so Inventory Stock in the Trial Balance is the same as the Inventory Summary Report
+          while a challan is `Pending`.
         - The sale's `challan_status` is set from **all** its rows: nothing remaining → `Approved`,
           some delivered and some remaining → `Partial Received`. A `Partial Received` sale can get
           another challan for the rest.
@@ -36089,12 +36118,12 @@ paths:
         **What the save does:**
 
         - A Pending challan **not posted yet** (manual approval, without stock rows) keeps its status and
-          only the challan and its rows are written - no sale quantity, stock or stock summary (they come
-          on approval). The next point is for an older Pending challan that already has stock rows (set
+          only the challan and its rows are written - no sale quantity, stock, stock summary or cost of
+          goods entry (they come on approval). The next point is for an older Pending challan that already has stock rows (set
           Pending by the web status route); it becomes `Approved`.
         - The challan's old stock rows are removed and its old quantity is given back to the sales
           rows and the stock summary; then the challan, its rows, the sales rows' delivered quantity,
-          the stock rows and the stock summary are written again from the body (as in
+          the stock rows, the stock summary and the cost of goods entry are written again from the body (as in
           `POST /delivery-challans`).
         - `updated_by` is the logged-in user (`created_by` is kept).
         - For a posted challan the sale's `challan_status` is set again from all its rows (`Pending`,
@@ -36244,7 +36273,7 @@ paths:
           `409`.
         - A challan **not posted yet** (`Pending` under manual approval, no stock rows) has nothing to
           undo: only the challan and its rows are soft-deleted.
-        - For a posted challan the stock rows are removed, its delivered quantity is given back to the
+        - For a posted challan the stock rows and its cost of goods entry are removed, its delivered quantity is given back to the
           sales rows and the stock summary, and the challan and its rows are soft-deleted.
         - The sale's `challan_status` is set again from all its rows (e.g. a fully delivered sale goes
           back to `Partial Received` or `Pending`), so the sale can get a new challan.
@@ -36323,8 +36352,9 @@ paths:
       summary: Approve a delivery challan
       description: |
         In one transaction, what an auto-approved save does: the sales rows' delivered quantity and the
-        sale's `challan_status`, stock **out** rows and the stock summary, from the challan's own rows;
-        then `approved_by` and the status. `409` when the sale is not `Approved` or a product + batch's
+        sale's `challan_status`, stock **out** rows, the stock summary and the cost of goods
+        entry (Dr Cost of Goods / Cr Inventory Stock, the delivered quantity's cost, dated `challan_date`),
+        from the challan's own rows; then `approved_by` and the status. `409` when the sale is not `Approved` or a product + batch's
         quantity is more than the sale's remaining quantity now.
 
         When the challan leaves a quantity undelivered (the sale becomes `Partial Received`), the user
@@ -63321,7 +63351,7 @@ components:
           example: test
         credit_id:
           type: array
-          description: Select Account (CR). Exactly one account (as the web form); more than one returns `422` "Only one credit account is allowed." Its balance is checked against the total.
+          description: Select Account (CR). Exactly one account (as the web form); more than one returns `422` "Only one credit account is allowed." It must be a cash or bank account, i.e. a posted ledger under the account of an `Active` pay head config (not `Credit`), else `422` "The credit account must be a cash or bank account." Its balance is checked against the total.
           minItems: 1
           maxItems: 1
           items:
