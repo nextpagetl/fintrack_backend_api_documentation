@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: FinTrack360 Backend API
-  version: 1.42.0
+  version: 1.43.0
   description: |
     FinTrack360 Backend REST API Documentation.
 
@@ -1778,7 +1778,7 @@ paths:
         | account head | branch | debit | credit | memo | date |
         |---|---|---|---|---|---|
         | test | test | 50000 | | test | 2024-12-31 |
-        | test 2 | test | | 100000 | | 2024-12-31 |
+        | test 2 | test | | 50000 | | 2024-12-31 |
 
         - **First row is the header** and must be these 6 columns in this order (upper / lower case
           and spaces around a heading are ignored), no other columns. No data after column F. Same
@@ -1789,16 +1789,20 @@ paths:
           (`The account head "test" is not a posted (ledger) account.`) or inactive is an error.
         - `branch`: required; an existing, active branch of the company. Not found
           (`The branch "test" was not found.`) or inactive is an error; **no branch is created**
-          (the web import creates one).
+          (the web import creates one). A branch that already has opening balance rows can be imported again.
         - `debit`, `credit`: numbers, 0 or more (empty = 0). In each row **exactly one** of them must
           be greater than 0.
         - `memo`: optional.
         - `date`: required; a text date (e.g. `2024-12-31`) or an Excel date cell, on or after the
           opening date (general setup `opening_date`; not checked when it is not set). Each row is
           saved with its own date.
-        - **Each row is added** as a new opening balance row; the rows already saved are **kept**
-          (as on the web), so importing the same file twice saves its rows twice. To replace a
-          branch's rows use `PUT /opening-balances`.
+        - **Balanced:** each branch's rows in the file must have total debit = total credit, otherwise
+          `422` on `balance`.
+        - **Each row is added** as a new opening balance row; the rows already saved are **kept**.
+        - **Accounts:** the same checks as `POST /opening-balances`, per branch and together with the rows
+          already saved: Accounts Receivable, Accounts Payable and Inventory Stock must match the branch's
+          customer, supplier and inventory openings, and any other account except Owner's Equity accounts
+          can be opened once per branch. The error is on the account's first row (`row_<N>`).
 
         ### menu `sales`
 
@@ -1855,8 +1859,7 @@ paths:
         - Sales returns are not imported.
 
         Required permission: the menu's permission, `module:<module>.menu:<menu>.permission:create`
-        (e.g. `module:customer-manage.menu:customer.permission:create`). `opening-balance` has no
-        create permission, so it needs `module:opening.menu:opening-balance.permission:edit`.
+        (e.g. `module:customer-manage.menu:customer.permission:create`).
       operationId: importData
 
       security:
@@ -2552,6 +2555,15 @@ paths:
                       row_5:
                         - The debit or credit must be greater than 0.
                         - The date field is required.
+                accountsOpeningBalance:
+                  summary: "opening-balance: an account does not match, or is opened already"
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The Accounts Payable opening (100.00 credit) does not match the supplier opening balance of this branch (12,000.00). "
+                    errors:
+                      row_2:
+                        - The Accounts Payable opening (100.00 credit) does not match the supplier opening balance of this branch (12,000.00).
                 headerSales:
                   summary: "sales: a sheet's first row is not the demo columns (`errors` is null)"
                   value:
@@ -15218,8 +15230,8 @@ paths:
         - settings — `payment_types` (`account_id`, `payment_types.default_account_id`), `banks`,
           `general_setups.deposit_account_id`, `report_models`;
         - general setup COA configuration — `general_setups.<column>` for `cheque_clearance_accounts`
-          (a comma separated list), `accounts_payable`, `accounts_receivable`, `work_in_progress`,
-          `cheque_in_hand`, `adjustment_account`, `inventory_stock`, `sales`, `cost_of_goods`,
+          (a comma separated list), `accounts_payable`, `accounts_receivable`, `customer_advance_account`,
+          `work_in_progress`, `cheque_in_hand`, `adjustment_account`, `inventory_stock`, `sales`, `cost_of_goods`,
           `wip_adjusted_expense`, `bad_debts_reserve_fund`, `loan_stock`, `default_cash_in_hand`,
           `assets`, `liability`, `owners_equity`, `sales_revenue`, `income`, `expense`,
           `vat_and_sd_payable`, `vat_and_sd_expense`, `service_sales`;
@@ -22491,12 +22503,14 @@ paths:
         - `branch_id` is not checked: an unknown ID returns no rows, and a non-numeric value
           (e.g. `abc`) returns the rows saved with branch `0`.
         - `date` (API only, the web page has no date filter): only the rows of that date. Each row
-          has its own date (see `PUT /opening-balances` and the import). Can be sent together with
+          has its own date (see `POST /opening-balances` and the import). Can be sent together with
           `branch_id`.
 
-        `inventory_balance`, `customer_balance` and `supplier_balance` are the company's totals of
-        inventory, customer and supplier openings (shown next to the form on the web page); they
-        are not filtered by `branch_id` or `date`.
+        `inventory_balance`, `customer_balance` and `supplier_balance` are the totals of the inventory,
+        customer and supplier openings. With `branch_id=<id>` they are of that branch (inventory by the
+        opening's branch; customers and suppliers by their own branch), otherwise of the whole company.
+        They are not filtered by `date`. The Inventory Stock, Accounts Receivable and Accounts Payable rows
+        of a branch must match them (see `POST /opening-balances`).
         Accounts to choose from: `GET /chart-of-accounts` (only posted accounts can be saved).
 
         Required permission: `module:opening.menu:opening-balance.permission:view`
@@ -22575,25 +22589,21 @@ paths:
                   date:
                     - The date does not match the format Y-m-d.
 
-    put:
+    post:
       tags:
         - Opening Balance
-      summary: Update opening balance
+      summary: Add opening balance rows
       description: |
-        Saves the opening balance rows of **one branch** (API version of the web form submit
-        `admin/account-setup-opening-balance-update`), with the same saving code as the web:
+        Adds opening balance rows to **one branch**. It can be called again for the same branch: the sent rows
+        are **added** to the saved ones, so the remaining accounts can be entered later. Send only the new rows.
 
-        - All current rows of the branch are **soft-deleted**, then the sent rows are saved as new
-          rows (new IDs), in **one transaction**: when saving fails, nothing is changed (the old
-          rows are kept) and `500` is returned. To remove a row, leave it out; there is no separate
-          delete endpoint (same as the web), so a branch cannot be emptied (at least one row is needed).
+        - The rows already saved are never changed or deleted; there is no edit or delete endpoint.
+        - The rows are saved in **one transaction**: when saving fails nothing is saved and `500` is returned.
         - One row per `debit_id` (account ID), with the `debit`, `credit`, `memo` and `date` at the
           same index.
-        - The new rows get `created_by` / `updated_by` (the logged-in user) and
-          `created_at` / `updated_at`.
 
         **Validation** (written in the API; the web form has none). Anything wrong returns `422`
-        and nothing is changed:
+        and nothing is saved:
 
         - `branch_id`: required, one active branch of the company. **`All` is not allowed** (the
           body has no branch per row, so the rows would lose their branch); send one request per branch.
@@ -22601,9 +22611,18 @@ paths:
           repeated in the request.
         - `debit[]`, `credit[]`: one value per account; numbers, 0 or more (blank = `0`). In each
           row **exactly one** of debit / credit must be greater than 0.
-        - **Balanced:** total debit must equal total credit (the request is one branch's whole sheet),
+        - **Balanced:** total debit must equal total credit in every request,
           otherwise `422` on `balance`, e.g. "Total debit (300,000.00) and total credit (250,000.00)
           must be equal. The difference is 50,000.00." Nothing is saved.
+        - **Accounts Receivable, Accounts Payable and Inventory Stock** (the accounts of the general setup
+          `accounts_receivable`, `accounts_payable`, `inventory_stock`): the saved rows plus the sent row must
+          be equal to the branch's `customer_balance` (debit), `supplier_balance` (credit) and
+          `inventory_balance` (debit). Example: customer openings 8,000 and Accounts Receivable debit 5,000 is
+          refused; with 8,000 it is saved. Checked only when the account is sent, so it can be added later.
+          Save the customer, supplier and inventory openings first.
+        - **Any other account** can be opened once per branch, except Owner's Equity accounts (e.g. Capital),
+          which can be sent again to balance each request.
+        - The errors of these two checks are on `debit_id.<index>`.
         - `memo[]`: optional; when sent, one value per account.
         - `date`: one date **per row** (`date[]`, one per account) or one date for every row (a
           string, as on the web); `Y-m-d`, on or after the general setup `opening_date` (not checked
@@ -22611,8 +22630,8 @@ paths:
 
         `data` is the result for the sent `branch_id` (see `GET /opening-balances`).
 
-        Required permission: `module:opening.menu:opening-balance.permission:edit`
-      operationId: updateOpeningBalance
+        Required permission: `module:opening.menu:opening-balance.permission:create`
+      operationId: createOpeningBalance
 
       security:
         - sessionCookie: []
@@ -22646,8 +22665,8 @@ paths:
                   date: "2024-12-31"
 
       responses:
-        "200":
-          description: Opening balance saved
+        "201":
+          description: Opening balance rows saved; `data` has all rows of the branch
           content:
             application/json:
               schema:
@@ -22658,9 +22677,9 @@ paths:
                       data:
                         $ref: "#/components/schemas/OpeningBalance"
               example:
-                code: 200
+                code: 201
                 success: true
-                message: Opening balance updated successfully.
+                message: Opening balance created successfully.
                 data:
                   inventory_balance: "1817481.539000"
                   customer_balance: "442228.031500"
@@ -22697,7 +22716,7 @@ paths:
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          description: Request validation failed; nothing is changed.
+          description: Request validation failed; nothing is saved.
           content:
             application/json:
               schema:
@@ -22708,10 +22727,10 @@ paths:
                   value:
                     code: 422
                     success: false
-                    message: "Validation Failed. The branch must be one branch id; all branches cannot be updated at once. "
+                    message: "Validation Failed. The branch must be one branch id; all branches cannot be saved at once. "
                     errors:
                       branch_id:
-                        - The branch must be one branch id; all branches cannot be updated at once.
+                        - The branch must be one branch id; all branches cannot be saved at once.
                 missing:
                   summary: Required fields missing
                   value:
@@ -22744,6 +22763,24 @@ paths:
                         - The debit.1 must be at least 0.
                       date.0:
                         - The date.0 must be on or after the opening date (2024-12-31).
+                notMatching:
+                  summary: Accounts Receivable does not match the customer openings
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The Accounts Receivable opening (5,000.00 debit) does not match the customer opening balance of this branch (8,000.00). "
+                    errors:
+                      debit_id.0:
+                        - The Accounts Receivable opening (5,000.00 debit) does not match the customer opening balance of this branch (8,000.00).
+                alreadyOpened:
+                  summary: The account is opened already in this branch
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The account \"test\" already has an opening balance in this branch. "
+                    errors:
+                      debit_id.0:
+                        - The account "test" already has an opening balance in this branch.
                 rowAmounts:
                   summary: Debit and credit both given / neither given
                   value:
@@ -22768,7 +22805,7 @@ paths:
                         - The date must have one value per account.
 
         "500":
-          description: Saving failed; nothing is changed (the old rows are kept). The real error is sent only when APP_DEBUG is on.
+          description: Saving failed; nothing is saved. The real error is sent only when APP_DEBUG is on.
           content:
             application/json:
               schema:
@@ -22776,7 +22813,7 @@ paths:
               example:
                 code: 500
                 success: false
-                message: Opening balance could not be updated.
+                message: Opening balance could not be saved.
                 errors: Server Error
 
   /companies:
@@ -25671,6 +25708,7 @@ paths:
                   coa_configuration:
                     accounts_payable: {id: 20, name: test}
                     accounts_receivable: {id: 11, name: test}
+                    customer_advance_account: {id: 62, name: test}
                     cheque_in_hand: {id: 12, name: test}
                     work_in_progress: {id: 13, name: test}
                     adjustment_account: {id: 42, name: test}
@@ -25764,6 +25802,7 @@ paths:
         |---|---|---|
         | `accounts_payable` | posting account | Liability |
         | `accounts_receivable` | posting account | Assets |
+        | `customer_advance_account` | posting account | Liability |
         | `cheque_in_hand` | posting account | Assets |
         | `work_in_progress` | posting account | Assets |
         | `adjustment_account` | posting account | Income or Expense |
@@ -25783,6 +25822,9 @@ paths:
         | `income` | account group | Income |
         | `expense` | account group | Expense |
         | `cheque_clearance_accounts` | array of posting accounts | Assets |
+
+        `customer_advance_account` is credited with the part of a sales payment that is above the customer's due
+        (see `POST /sales-payments`). When it is not set, the whole payment is credited to `accounts_receivable`.
 
         Required permission: `module:system-configuration.menu:general-setup.permission:edit`
       operationId: updateGeneralSetup
@@ -25900,6 +25942,7 @@ paths:
                   form_name: coa_configuration
                   accounts_payable: 20
                   accounts_receivable: 11
+                  customer_advance_account: 62
                   cheque_in_hand: 12
                   work_in_progress: 13
                   adjustment_account: 42
@@ -26031,6 +26074,7 @@ paths:
                   coa_configuration:
                     accounts_payable: {id: 20, name: test}
                     accounts_receivable: {id: 11, name: test}
+                    customer_advance_account: {id: 62, name: test}
                     cheque_in_hand: {id: 12, name: test}
                     work_in_progress: {id: 13, name: test}
                     adjustment_account: {id: 42, name: test}
@@ -33403,7 +33447,9 @@ paths:
         - `voucher_no` is made automatically (general setup `sales_prefix`); a `voucher_no` sent is
           ignored. `documents` are not accepted here.
         - `sr_id` is the customer's sales representative; `total_qty` = sum of `quantity`.
-        - `paid_amount` / `due_amount`: a customer advance (negative customer balance) is used first.
+        - `paid_amount` / `due_amount`: a customer advance (negative customer balance) is used first. When the
+          sale is approved, the advance it uses is also posted: general setup `customer_advance_account`
+          debit, `accounts_receivable` credit. Example: advance 5,000, credit sale 3,000: 2,000 stays as advance.
         - **Sales approval `Auto Approval`** (general setup `sales_approval`): the sale is `Approved`
           at once, with the customer payment, journals and (for `Cash`, `Bank` and other non-`Credit`
           types) the payment entry. When delivery challan is off, or on with `Auto Approval`, the
@@ -35157,7 +35203,8 @@ paths:
         - **Approved:** the bank journal is written per payment row — deposit account debit, general
           setup `cheque_in_hand` credit, on `date_picker`.
         - **Cancel:** the fail journal is written per payment row — general setup
-          `accounts_receivable` debit, `cheque_in_hand` credit.
+          `accounts_receivable` debit, `cheque_in_hand` credit. For an advance, `customer_advance_account` is
+          debited instead; the part that sales have used already is due again (`accounts_receivable`).
         - The response is the web's `Status Update` body (HTTP 200, `code: 204`, no record data).
 
         Required permission: `module:sales-transaction.menu:pending-cheque.permission:approve`
@@ -35434,6 +35481,10 @@ paths:
         - For each paid row: a payment detail row, the sale's (or POS sale's) `paid_amount` / `due_amount`, and
           the journal — debit the general setup `default_cash_in_hand` for `Cash`, `cheque_in_hand` for `Bank`,
           `account_id` for any other type; credit `accounts_receivable`.
+        - **Advance:** the part of an advance row that is above the customer's due is credited to the general
+          setup `customer_advance_account` (a liability) instead of `accounts_receivable`. Example: due 60,000,
+          received 65,000: 60,000 to Accounts Receivable, 5,000 to Customer Advance. A payment without voucher
+          rows lowers the customer's due first. Later sales use the advance (see `POST /sales`).
         - **Cash** (and other types): the payment is `Approved`. **Bank:** a pending cheque is made (see
           `GET /sales-pending-cheques/{id}`) and the payment and its rows are `Pending` until the cheque is
           cleared with `PUT /sales-pending-cheques/{id}/status`.
@@ -35907,7 +35958,8 @@ paths:
           `Approved` (or `Dishonoured`) payment gets `409`. A payment not posted yet (manual approval) is only
           soft-deleted (nothing to undo).
         - The payment's pending cheque, journals (general and general ledger), detail rows and the payment are
-          soft-deleted, and its amounts are taken off the sales' `paid_amount` / `due_amount`.
+          soft-deleted, and its amounts are taken off the sales' `paid_amount` / `due_amount`. When sales have
+          used its advance already, that part is due again (`accounts_receivable`).
         - `200` with `code: 204` "Data Deleted" — deleted.
         - `422` "Invalid ID": the ID is not numeric.
         - `404` "Not Found": no payment with this ID, a payment outside the user's branch access, or a payment
@@ -50123,6 +50175,7 @@ paths:
         **Same code as the web page:** the input, the dates (a period that starts before the company opening date starts at it), and the rows, sums and if-rules of the web view; the web page's bugs are kept (listed below). Report title, company info and date format are left to the frontend (the company comes from `GET /me`). Each amount is a number and `<key>_formatted` (as the view prints it).
 
         - The opening stock lines (`type: opening`, quantity not 0) then the stock lines (`type`, `type_name`, `stock_in` / `stock_out`, the party, the voucher) with the running `present_stock`.
+        - `type_name` is the name of the entry: `Purchases`, `Sales`, `Sale Return`, `Purchases Return`, `Transfer Received`, `Transfer Out`, `Sales Loan`, `Sales Loan Return`, `Inventory Adjustment` (In and Out), `Opening Stock` (an inventory opening inside the period), `Manufacture` (raw material used and goods made), or `Opening` (the opening stock lines). `type` (`in`, `out`, ...) only says how the goods moved. The web page still shows `Purchases` / `Sales` for the adjustment, inventory opening and manufacture lines.
         - The lines are numbered from `1`, and `present_stock` runs from the first opening line (the view numbers from `0` and shows an opening line's own quantity).
         - Only the user's company (the report's SQL filters its company; the web page's did not).
         - `message` is always `null`.
@@ -50230,6 +50283,7 @@ paths:
                                   type: string
                                 type_name:
                                   type: string
+                                  description: Name of the entry, e.g. `Inventory Adjustment` for goods damage (not `Sales`).
                                 stock_in:
                                   type: number
                                 stock_out:
@@ -50292,7 +50346,7 @@ paths:
                       batch_name: BATCH-1
                       store_name: Karamtola
                       type: in
-                      type_name: Purchases
+                      type_name: Opening Stock
                       stock_in: 20
                       stock_out: null
                       present_stock: 19
@@ -57028,15 +57082,15 @@ components:
       properties:
         inventory_balance:
           type: [string, number, "null"]
-          description: Company's total of inventory openings (`grand_total`).
+          description: Total of inventory openings - of the branch with `branch_id=<id>`, otherwise of the company.
           example: "1817481.539000"
         customer_balance:
           type: [string, number, "null"]
-          description: Company's total of customer openings (`total_balance`).
+          description: Total of customer openings - of the branch with `branch_id=<id>`, otherwise of the company.
           example: "442228.031500"
         supplier_balance:
           type: [string, number, "null"]
-          description: Company's total of supplier openings (`total_balance`).
+          description: Total of supplier openings - of the branch with `branch_id=<id>`, otherwise of the company.
           example: "679068.100000"
         items:
           type: array
@@ -57072,7 +57126,7 @@ components:
       type: object
       description: |
         Same fields as the web form; the arrays are matched by index (one value per `debit_id`).
-        Validated in the API (the web form has none), see `PUT /opening-balances`.
+        Validated in the API (the web form has none), see `POST /opening-balances`.
       required:
         - branch_id
         - debit_id
@@ -58069,6 +58123,8 @@ components:
               $ref: "#/components/schemas/GeneralSetupAccount"
             accounts_receivable:
               $ref: "#/components/schemas/GeneralSetupAccount"
+            customer_advance_account:
+              $ref: "#/components/schemas/GeneralSetupAccount"
             cheque_in_hand:
               $ref: "#/components/schemas/GeneralSetupAccount"
             work_in_progress:
@@ -58317,6 +58373,7 @@ components:
             form_name: {type: string, const: coa_configuration}
             accounts_payable: {type: [integer, "null"], description: "Posting account - Liability.", example: 20}
             accounts_receivable: {type: [integer, "null"], description: "Posting account - Assets.", example: 11}
+            customer_advance_account: {type: [integer, "null"], description: "Posting account - Liability. Credited with customer advances.", example: 62}
             cheque_in_hand: {type: [integer, "null"], description: "Posting account - Assets.", example: 12}
             work_in_progress: {type: [integer, "null"], description: "Posting account - Assets.", example: 13}
             adjustment_account: {type: [integer, "null"], description: "Posting account - Income or Expense.", example: 42}
