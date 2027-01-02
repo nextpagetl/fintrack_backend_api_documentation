@@ -14857,7 +14857,7 @@ paths:
           `cheque_in_hand`, `adjustment_account`, `inventory_stock`, `sales`, `cost_of_goods`,
           `wip_adjusted_expense`, `bad_debts_reserve_fund`, `loan_stock`, `default_cash_in_hand`,
           `assets`, `liability`, `owners_equity`, `sales_revenue`, `income`, `expense`,
-          `vat_and_sd_payable`, `vat_and_sd_expense`, `service_sales`;
+          `vat_and_sd_payable`, `vat_and_sd_expense`, `service_sales`, `sales_return_account`;
         - other documents holding `account_id` — sale payments, purchases, sales, POS, bookings,
           inventory adjustments, debit / credit notes, service documents, BOM / WIP cost lines;
         - non-inventory items — `bom_non_inventories.non_inventory_account_id`,
@@ -26500,7 +26500,7 @@ paths:
                   purchases:
                     product_prefix: PRID
                     supplier_prefix: SUID
-                    purchases_requisition_prefix: PRID
+                    purchases_requisition_prefix: PRQID
                     purchases_order_prefix: POID
                     purchases_prefix: PUID
                     purchases_payment_prefix: PAID
@@ -26564,6 +26564,7 @@ paths:
                     adjustment_account: {id: 42, name: test}
                     inventory_stock: {id: 9, name: test}
                     sales: {id: 33, name: test}
+                    sales_return_account: {id: 34, name: test}
                     cost_of_goods: {id: 36, name: test}
                     bad_debts_reserve_fund: {id: 25, name: test}
                     wip_adjusted_expense: {id: 37, name: test}
@@ -26664,6 +26665,7 @@ paths:
         | `adjustment_account` | posting account | Income or Expense |
         | `inventory_stock` | posting account | Assets |
         | `sales` | posting account | Income |
+        | `sales_return_account` | posting account, debited with sales returns (with or without reference); `sales` is used while it is not set | Income |
         | `cost_of_goods` | posting account | Income or Expense |
         | `bad_debts_reserve_fund` | posting account | Liability |
         | `wip_adjusted_expense` | posting account | Income or Expense |
@@ -26726,7 +26728,7 @@ paths:
                   form_name: purchases
                   product_prefix: PRID
                   supplier_prefix: SUID
-                  purchases_requisition_prefix: PRID
+                  purchases_requisition_prefix: PRQID
                   purchases_order_prefix: POID
                   purchases_prefix: PUID
                   purchases_payment_prefix: PAID
@@ -26802,6 +26804,7 @@ paths:
                   adjustment_account: 42
                   inventory_stock: 9
                   sales: 33
+                  sales_return_account: 34
                   cost_of_goods: 36
                   bad_debts_reserve_fund: 25
                   wip_adjusted_expense: 37
@@ -26870,7 +26873,7 @@ paths:
                   purchases:
                     product_prefix: PRID
                     supplier_prefix: SUID
-                    purchases_requisition_prefix: PRID
+                    purchases_requisition_prefix: PRQID
                     purchases_order_prefix: POID
                     purchases_prefix: PUID
                     purchases_payment_prefix: PAID
@@ -26934,6 +26937,7 @@ paths:
                     adjustment_account: {id: 42, name: test}
                     inventory_stock: {id: 9, name: test}
                     sales: {id: 33, name: test}
+                    sales_return_account: {id: 34, name: test}
                     cost_of_goods: {id: 36, name: test}
                     bad_debts_reserve_fund: {id: 25, name: test}
                     wip_adjusted_expense: {id: 37, name: test}
@@ -27053,7 +27057,7 @@ paths:
           description: Partial match on voucher no, requisition date, total qty, note, branch name or department name.
           schema:
             type: string
-          example: PRID
+          example: PRQID
         - name: branch_id
           in: query
           schema:
@@ -27143,7 +27147,7 @@ paths:
                 data:
                   items:
                     - id: 2
-                      voucher_no: PRID00000001
+                      voucher_no: PRQID00000001
                       requisition_date: "2026-11-15"
                       branch_id: 1
                       branch:
@@ -27188,7 +27192,7 @@ paths:
           (an active department of the user's company). The same `requisition_date` is saved on
           every product row.
         - `voucher_no` is made automatically like the web form (general setup
-          `purchases_requisition_prefix` + the next number, e.g. `PRID00000005`); a `voucher_no`
+          `purchases_requisition_prefix` + the next number, e.g. `PRQID00000005`); a `voucher_no`
           sent in the request is ignored.
         - `branch_id` is required (missing is `422`); it must be one of the user's branch access
           branches (superadmin: any branch), otherwise `422`.
@@ -27249,7 +27253,7 @@ paths:
                   requisition_date: "2026-11-16"
                   department_id: 22
                   branch_id: 1
-                  voucher_no: PRID00000002
+                  voucher_no: PRQID00000002
                   documents: null
                   total_qty: "140.000000"
                   note: "<p>test</p>"
@@ -27352,7 +27356,7 @@ paths:
                   requisition_date: "2026-11-15"
                   department_id: 22
                   branch_id: 1
-                  voucher_no: PRID00000001
+                  voucher_no: PRQID00000001
                   documents: null
                   total_qty: "1.000000"
                   note: "<p>test</p>"
@@ -38555,12 +38559,12 @@ paths:
                   journal:
                     - id: 1225
                       account:
-                        id: 33
-                        name: Sales
-                        code: AC00000411
+                        id: 34
+                        name: Sales Return
+                        code: AC00000412
                       debit: 1050
                       credit: 0
-                      memo: Sales
+                      memo: Sales Return
                     - id: 1226
                       account:
                         id: 11
@@ -39099,12 +39103,12 @@ paths:
                   journal:
                     - id: 1235
                       account:
-                        id: 33
-                        name: Sales
-                        code: AC00000411
+                        id: 34
+                        name: Sales Return
+                        code: AC00000412
                       debit: 1050
                       credit: 0
-                      memo: Sales
+                      memo: Sales Return
                     - id: 1236
                       account:
                         id: 11
@@ -39280,12 +39284,12 @@ paths:
                   journal:
                     - id: 1231
                       account:
-                        id: 33
-                        name: Sales
-                        code: AC00000411
+                        id: 34
+                        name: Sales Return
+                        code: AC00000412
                       debit: 1575
                       credit: 0
-                      memo: Sales
+                      memo: Sales Return
                     - id: 1232
                       account:
                         id: 11
@@ -39432,8 +39436,8 @@ paths:
       tags: [Sales Returns]
       summary: Approve a sale return
       description: |
-        Posts the return (on `date` when sent): customer credit of the grand total; journal Dr Sales /
-        Cr Accounts Receivable and Dr Inventory Stock / Cr Cost of Goods; with VAT & SD Dr VAT & SD
+        Posts the return (on `date` when sent): customer credit of the grand total; journal Dr Sales
+        Return (general setup `sales_return_account`; Sales when it is not set) / Cr Accounts Receivable and Dr Inventory Stock / Cr Cost of Goods; with VAT & SD Dr VAT & SD
         Payable / Cr VAT & SD Expense; for `Cash` the refund Dr Accounts Receivable / Cr Cash in Hand;
         the goods back into stock.
 
@@ -40028,12 +40032,12 @@ paths:
                   journal:
                     - id: 1251
                       account:
-                        id: 33
-                        name: Sales
-                        code: AC00000411
+                        id: 34
+                        name: Sales Return
+                        code: AC00000412
                       debit: 190
                       credit: 0
-                      memo: Sales
+                      memo: Sales Return
                     - id: 1252
                       account:
                         id: 11
@@ -40709,12 +40713,12 @@ paths:
                   journal:
                     - id: 1261
                       account:
-                        id: 33
-                        name: Sales
-                        code: AC00000411
+                        id: 34
+                        name: Sales Return
+                        code: AC00000412
                       debit: 190
                       credit: 0
-                      memo: Sales
+                      memo: Sales Return
                     - id: 1262
                       account:
                         id: 11
@@ -40895,12 +40899,12 @@ paths:
                   journal:
                     - id: 1257
                       account:
-                        id: 33
-                        name: Sales
-                        code: AC00000411
+                        id: 34
+                        name: Sales Return
+                        code: AC00000412
                       debit: 390
                       credit: 0
-                      memo: Sales
+                      memo: Sales Return
                     - id: 1258
                       account:
                         id: 11
@@ -41415,7 +41419,7 @@ paths:
                   data:
                     - id: 107
                       date: '2026-12-12'
-                      voucher_no: PRID00000001
+                      voucher_no: PRTID00000001
                       purchase:
                         id: 1
                         name: PUID00000001
@@ -41478,7 +41482,7 @@ paths:
       description: |
         There is **no edit** (`PUT`): delete the return and save it again.
 
-        The return gets the next `purchases_return_prefix` voucher number (default `PRID`). Amounts are worked out by the
+        The return gets the next `purchases_return_prefix` voucher number (default `PRTID`). Amounts are worked out by the
         server from the purchase lines, as for a sale return: discount part = `discount_per_unit` × quantity; deduction =
         (base − discount part) × deduction % / 100; grand total = Σ line total − Σ discount part − Σ deduction. The purchase's
         discount goes back in proportion (10 × 100 with discount 100 was billed at 900; returning 5 gives back 450).
@@ -41561,7 +41565,7 @@ paths:
                 data:
                   id: 105
                   date: '2026-12-12'
-                  voucher_no: PRID00000001
+                  voucher_no: PRTID00000001
                   purchase:
                     id: 1
                     name: PUID00000001
@@ -42068,7 +42072,7 @@ paths:
                 data:
                   id: 105
                   date: '2026-12-12'
-                  voucher_no: PRID00000001
+                  voucher_no: PRTID00000001
                   purchase:
                     id: 1
                     name: PUID00000001
@@ -42262,7 +42266,7 @@ paths:
                 data:
                   id: 104
                   date: '2026-12-12'
-                  voucher_no: PRID00000001
+                  voucher_no: PRTID00000001
                   purchase:
                     id: 1
                     name: PUID00000001
@@ -42415,7 +42419,7 @@ paths:
                 data:
                   id: 104
                   date: '2026-12-12'
-                  voucher_no: PRID00000001
+                  voucher_no: PRTID00000001
                   purchase:
                     id: 1
                     name: PUID00000001
@@ -47753,7 +47757,7 @@ paths:
                 data:
                   rows:
                     - date: '2026-12-12'
-                      voucher_no: PRID00000001
+                      voucher_no: PRTID00000001
                       branch_name: Dhaka
                       store_name: Karamtola
                       supplier_name: Bengal Chem Traders
@@ -49096,7 +49100,8 @@ paths:
         and its view `accountReport/incomeStatement`), from `Journal::getChildList()` of income and expense:
 
         - **Sales Revenue**: the sales revenue group's accounts, the cost of goods under `Less Cost of goods sold`
-          (without sign), its `Sub-Total`, then `Gross Profit / Loss` (when not 0);
+          (without sign), its `Sub-Total`, then `Gross Profit / Loss` (when not 0). Sales returns are their own
+          `Sales Return` row with a negative `balance` (general setup `sales_return_account`) and lower the sales;
         - **Expenses**: each expense group (when it has a debit) with its accounts and the groups under it, `Sub-Total`;
         - **Income**: the other income groups the same way, `Sub-Total`;
         - `Net Expenses` (expense - other income) and `Operating Profit / Loss` (when not 0; with its sign as
@@ -61815,11 +61820,11 @@ components:
           properties:
             product_prefix: {type: [string, "null"], maxLength: 25, example: PRID}
             supplier_prefix: {type: [string, "null"], maxLength: 25, example: SUID}
-            purchases_requisition_prefix: {type: [string, "null"], maxLength: 25, example: PRID}
+            purchases_requisition_prefix: {type: [string, "null"], maxLength: 25, example: PRQID}
             purchases_order_prefix: {type: [string, "null"], maxLength: 25, example: POID}
             purchases_prefix: {type: [string, "null"], maxLength: 25, example: PUID}
             purchases_payment_prefix: {type: [string, "null"], maxLength: 25, example: PAID}
-            purchases_return_prefix: {type: [string, "null"], maxLength: 20, description: "Voucher prefix of purchase returns (return API).", example: PRID}
+            purchases_return_prefix: {type: [string, "null"], maxLength: 20, description: "Voucher prefix of purchase returns (return API).", example: PRTID}
             purchases_return_without_ref_prefix: {type: [string, "null"], maxLength: 25, description: "Voucher prefix of purchase returns without reference (return API, default PRWR).", example: PRWR}
             purchases_pending_cheque_prefix: {type: [string, "null"], maxLength: 25, example: PEID}
             inventory_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
@@ -61897,6 +61902,8 @@ components:
             inventory_stock:
               $ref: "#/components/schemas/GeneralSetupAccount"
             sales:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            sales_return_account:
               $ref: "#/components/schemas/GeneralSetupAccount"
             cost_of_goods:
               $ref: "#/components/schemas/GeneralSetupAccount"
@@ -62070,11 +62077,11 @@ components:
             form_name: {type: string, const: purchases}
             product_prefix: {type: [string, "null"], maxLength: 25, example: PRID}
             supplier_prefix: {type: [string, "null"], maxLength: 25, example: SUID}
-            purchases_requisition_prefix: {type: [string, "null"], maxLength: 25, example: PRID}
+            purchases_requisition_prefix: {type: [string, "null"], maxLength: 25, example: PRQID}
             purchases_order_prefix: {type: [string, "null"], maxLength: 25, example: POID}
             purchases_prefix: {type: [string, "null"], maxLength: 25, example: PUID}
             purchases_payment_prefix: {type: [string, "null"], maxLength: 25, example: PAID}
-            purchases_return_prefix: {type: [string, "null"], maxLength: 20, description: "Voucher prefix of purchase returns (return API).", example: PRID}
+            purchases_return_prefix: {type: [string, "null"], maxLength: 20, description: "Voucher prefix of purchase returns (return API).", example: PRTID}
             purchases_return_without_ref_prefix: {type: [string, "null"], maxLength: 25, description: "Voucher prefix of purchase returns without reference (return API, default PRWR).", example: PRWR}
             purchases_pending_cheque_prefix: {type: [string, "null"], maxLength: 25, example: PEID}
             inventory_approval: {type: [string, "null"], enum: [Auto Approval, Pending Approval, null], example: Auto Approval}
@@ -62156,6 +62163,7 @@ components:
             adjustment_account: {type: [integer, "null"], description: "Posting account - Income or Expense.", example: 42}
             inventory_stock: {type: [integer, "null"], description: "Posting account - Assets.", example: 9}
             sales: {type: [integer, "null"], description: "Posting account - Income.", example: 33}
+            sales_return_account: {type: [integer, "null"], description: "Posting account - Income. Debited with sales returns (with or without reference); `sales` is used while it is not set.", example: 34}
             cost_of_goods: {type: [integer, "null"], description: "Posting account - Income or Expense.", example: 36}
             bad_debts_reserve_fund: {type: [integer, "null"], description: "Posting account - Liability.", example: 25}
             wip_adjusted_expense: {type: [integer, "null"], description: "Posting account - Income or Expense.", example: 37}
@@ -62188,7 +62196,7 @@ components:
           example: 2
         voucher_no:
           type: [string, "null"]
-          example: PRID00000001
+          example: PRQID00000001
         requisition_date:
           type: [string, "null"]
           format: date
@@ -62255,7 +62263,7 @@ components:
           example: 1
         voucher_no:
           type: [string, "null"]
-          example: PRID00000001
+          example: PRQID00000001
         documents:
           type: [string, "null"]
           example: null
