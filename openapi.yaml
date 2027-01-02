@@ -1204,6 +1204,7 @@ paths:
         - The tree reports (`trial-balance`, `income-statement`, both balance sheets) write their `rows` in the web
           table's order: the section, group, sub-total and total rows are rows of the file; the label is indented by
           4 spaces per `level`. `trial-balance` ends with its **Total Ending Balance** row (the report's `total`).
+        - `branch_id` of `trial-balance` and `journal-check` is optional (`All` when not sent).
         - `journal-check`: one row per voucher (the journal lines are in the API only); `type=range` works with the
           voucher ids (`id` of the report rows).
         - `money-receipt-by-customer` ends with a **Grand Total:** row (`total_payment`).
@@ -14857,7 +14858,8 @@ paths:
           `cheque_in_hand`, `adjustment_account`, `inventory_stock`, `sales`, `cost_of_goods`,
           `wip_adjusted_expense`, `bad_debts_reserve_fund`, `loan_stock`, `default_cash_in_hand`,
           `assets`, `liability`, `owners_equity`, `sales_revenue`, `income`, `expense`,
-          `vat_and_sd_payable`, `vat_and_sd_expense`, `service_sales`, `sales_return_account`;
+          `vat_and_sd_payable`, `vat_and_sd_expense`, `service_sales`, `sales_return_account`,
+          `inter_branch_account`;
         - other documents holding `account_id` — sale payments, purchases, sales, POS, bookings,
           inventory adjustments, debit / credit notes, service documents, BOM / WIP cost lines;
         - non-inventory items — `bom_non_inventories.non_inventory_account_id`,
@@ -26563,6 +26565,7 @@ paths:
                     work_in_progress: {id: 13, name: test}
                     adjustment_account: {id: 42, name: test}
                     inventory_stock: {id: 9, name: test}
+                    inter_branch_account: {id: 61, name: test}
                     sales: {id: 33, name: test}
                     sales_return_account: {id: 34, name: test}
                     cost_of_goods: {id: 36, name: test}
@@ -26649,6 +26652,10 @@ paths:
           - A failed check returns `422` with the error on `decimal_separate`.
           - Prices are printed with `.` as the decimal point and `thousand_separate` between thousands
             (no separator when it is `null`); `decimal_separate` is only saved.
+        - **Rounding** (`form_name = general`): printed amounts (the `*_formatted` fields, the due amounts of the payment
+          forms, the web pages) are rounded to `price_decimal_point` places with every `price_calculate_type`, `Round`
+          too: with `2`, 3083.333333 is `3,083.33`; with `0` it is `3,083`. Only the printed amount is rounded: the saved
+          vouchers and ledger rows keep up to 6 decimal places. Show the `price_decimal_point` field for `Round` too.
         - Prefixes are text of at most 25 characters.
         - `is_store` is saved as `false` when `is_branch` is `No`.
         - The whole application cache is cleared after saving.
@@ -26664,6 +26671,7 @@ paths:
         | `work_in_progress` | posting account | Assets |
         | `adjustment_account` | posting account | Income or Expense |
         | `inventory_stock` | posting account | Assets |
+        | `inter_branch_account` | posting account, the other side of Inventory Stock in a transfer between two branches; while it is not set such a transfer cannot be approved (`422`) | Assets or Liability |
         | `sales` | posting account | Income |
         | `sales_return_account` | posting account, debited with sales returns (with or without reference); `sales` is used while it is not set | Income |
         | `cost_of_goods` | posting account | Income or Expense |
@@ -26803,6 +26811,7 @@ paths:
                   work_in_progress: 13
                   adjustment_account: 42
                   inventory_stock: 9
+                  inter_branch_account: 61
                   sales: 33
                   sales_return_account: 34
                   cost_of_goods: 36
@@ -26936,6 +26945,7 @@ paths:
                     work_in_progress: {id: 13, name: test}
                     adjustment_account: {id: 42, name: test}
                     inventory_stock: {id: 9, name: test}
+                    inter_branch_account: {id: 61, name: test}
                     sales: {id: 33, name: test}
                     sales_return_account: {id: 34, name: test}
                     cost_of_goods: {id: 36, name: test}
@@ -28804,7 +28814,8 @@ paths:
           `quantity`. `paid_amount` / `due_amount` come from the supplier's advance balance.
         - Status starts as `Pending`. With **auto approval** (general setup `inventory_approval` =
           `Auto Approval`) the payment, journal, MRR and stock are made at once and the status is
-          `Approved`. A `Bank` purchase that is not auto-approved keeps the cheque as a temporary
+          `Approved` (with a manual MRR approval the MRR, the stock and the Inventory Stock / Accounts Payable
+          lines come later, with each received MRR). A `Bank` purchase that is not auto-approved keeps the cheque as a temporary
           pending cheque.
         - `documents`, either:
           - an image **file** (send the request as `multipart/form-data`) — saved as on the web; or
@@ -29448,7 +29459,9 @@ paths:
         In one transaction (`PurchasesService::accountApproved()`): debit payment, general and journal;
         MRR, stock and stock summary when Purchases MRR is off or auto-approved; the payment by payment
         type (cash, bank with a pending cheque, or other) and its journal; then `purchases_status`
-        `Approved` and `approved_by`. The journal is dated `date_picker` (**required**). Only needed
+        `Approved` and `approved_by`. With a manual MRR approval (Purchases MRR on, `mrr_approval` not `Auto
+        Approval`) the Inventory Stock / Accounts Payable lines are not posted here: each MRR posts its part when it
+        is received. The journal is dated `date_picker` (**required**). Only needed
         when general setup `inventory_approval` is `Pending Approval`; with `Auto Approval` purchases
         are approved when saved.
 
@@ -29790,6 +29803,9 @@ paths:
             user), a batch is made for a new `batch_no`, the purchase rows' received quantity and the purchase's
             `mrr_status` (`Approved` or `Partial Received`) are updated, stock rows are made at the purchase
             unit price, and the stock summary is raised for rows with a `pack_size`.
+        - **Journal:** receiving an MRR (at once, or on its approval) posts Dr Inventory Stock / Cr Accounts Payable
+          on the purchase's voucher for the part received so far, one pair per receipt date: a purchase of 99,000 for
+          200 kg with 50 kg received has 24,750 posted. A full receipt adds up to the purchase's `grand_total`.
         - **Received quantity is checked** (`422` on `approved_quantity`): for each product the total sent
           must not be more than the purchase row's remaining quantity (`quantity - approved_quantity`). A
           product that is not in the purchase gets `422` on `product_id`. Empty batch or pack values are
@@ -30139,7 +30155,8 @@ paths:
           its own old quantity is counted as back.
         - In one transaction the old rows are undone first (their received quantity is taken off the
           purchase rows and the stock summary, their stock rows removed), then the new rows, received
-          quantities, purchase `mrr_status`, stock and stock summary are written.
+          quantities, purchase `mrr_status`, stock, stock summary and the purchase's Inventory Stock / Accounts
+          Payable journal are written.
         - When the update fails nothing is changed and the API returns `500` (the web shows the error
           too) — for example when part of the received stock was already sold ("Insufficient stock").
         - Batch and pack values are not checked, as on the web server.
@@ -30267,7 +30284,8 @@ paths:
           transaction each row's received quantity is taken off the purchase row (and the purchase's
           `mrr_status` is worked out again when that reaches zero — as on the web it may become `Partial
           Received`, not `Pending`), the MRR's stock rows are removed and the quantity is taken off the
-          stock summary; then the MRR and its rows are soft-deleted. An MRR not received yet (`Pending`
+          stock summary, and the purchase's Inventory Stock / Accounts Payable journal is made again from what is
+          still received; then the MRR and its rows are soft-deleted. An MRR not received yet (`Pending`
           under manual approval, no stock rows) has nothing to undo: only the MRR and its rows are
           soft-deleted.
         - `500` "Purchases MRR could not be deleted.": deleting failed; nothing is deleted.
@@ -30358,7 +30376,8 @@ paths:
       description: |
         In one transaction, what an auto-approved save does: the purchase rows' received quantity and
         the purchase's `mrr_status`, stock rows at the purchase unit price and the stock summary, from
-        the MRR's own rows; then `approved_by` and the status. `409` when the purchase is not `Approved`
+        the MRR's own rows, and the journal of the part received (Dr Inventory Stock / Cr Accounts Payable, see
+        `POST /purchases-mrrs`); then `approved_by` and the status. `409` when the purchase is not `Approved`
         or a row's quantity is more than the purchase's remaining quantity now.
 
         When the MRR leaves a quantity not received (the purchase becomes `Partial Received`), the user
@@ -31749,6 +31768,10 @@ paths:
         - **Amounts are worked out by the server:** each row's `total_price` = `quantity` × `unit_price`,
           `subtotal` and `grand_total` = their sum, `total_qty` = sum of `quantity`. `total_price` and `sub_total`
           are not needed; values sent are ignored (e.g. 5 × 10 sent with `total_price` 99999 is saved as 50).
+        - **`Out` uses the stock cost:** the goods leave at their cost (general setup `stock_account_method`), so for
+          `Out` the sent `unit_price` is replaced: `unit_price`, `total_price`, `subtotal` and `grand_total` are saved at
+          the cost, the amount the journal posts (e.g. 1 piece sent at 999 with a cost of 250 is saved as 250). `In`
+          keeps the sent price.
         - `status` starts as `Pending`.
         - **Auto approval:** when general setup `inventory_adjust_approval` is `Auto Approval`, the same
           save also makes the journal (`general` with `form_id` 16: debit / credit accounts of the
@@ -32133,7 +32156,7 @@ paths:
         - **Status rules:** only a `Pending` adjustment can be updated; any other status gets `409`
           and nothing is changed (the web has no status check).
         - The product rows are replaced, `total_price`, `subtotal`, `grand_total` and `total_qty` are worked out again as in
-          create (a sent `total_price` or `sub_total` is ignored), `voucher_no` is
+          create (a sent `total_price` or `sub_total` is ignored, and `Out` rows get the stock cost), `voucher_no` is
           kept (a sent one is not used), `status` goes back to `Pending` and `created_by` becomes the logged-in user.
         - `adjustment_type` and `reason` are **not** updated.
         - Auto approval does not run again.
@@ -32350,6 +32373,9 @@ paths:
         Posts the general (`form_id` 16), journal, stock rows and stock summary and sets `status`
         `Approved`, in one transaction. This does **not** depend on the `inventory_adjust_approval`
         setting. `approved_by` is not set.
+
+        For an `Out` adjustment the rows and totals are first set to the stock cost of now (it may have changed since
+        the save), so the saved `grand_total` is the amount posted.
 
         Only a `Pending` inventory adjustment can be changed; any other status gets `409`. No request
         body.
@@ -32768,6 +32794,11 @@ paths:
         - When the transfer is `Approved`, stock is taken out of the from store (`tout` stock rows,
           general voucher `form_id` 11) and put into the to store (`tin` stock rows, general voucher
           `form_id` 10), and both stock summaries are updated.
+        - **Journal:** an `Approved` transfer between two **branches** is posted to the ledger with its
+          `grand_total`: in the from branch Dr Inter-Branch / Cr Inventory Stock (`form_id` 11), in the to branch
+          Dr Inventory Stock / Cr Inter-Branch (`form_id` 10). The accounts are the general setup's
+          `inter_branch_account` and `inventory_stock`; over all branches both add up to 0. Between two stores of
+          the same branch nothing is posted.
 
         Rules (written in the API, not read from the web form setup):
 
@@ -32780,6 +32811,8 @@ paths:
           Every array has one value per product, in the same order.
         - **Stock check:** the from store must have the quantity of each product and batch (rows of the
           same product and batch are added together), otherwise `422` — the web does not check this.
+        - **Inter-branch account:** `status` `Approved` with two different branches needs the general setup's
+          `inter_branch_account`, otherwise `422` on `to_branch_id`. A `Pending` one is saved without it.
         - `voucher_no` is generated (general setup `transfer_prefix`, e.g. `TRID00000597`); a sent
           `voucher_no` is not used.
         - `documents` (optional), either:
@@ -32979,18 +33012,30 @@ paths:
           $ref: "#/components/responses/CsrfMismatch"
 
         "422":
-          description: A field is missing or wrong, a branch is not the user's, a store is not of its branch, or the from store does not have enough stock.
+          description: A field is missing or wrong, a branch is not the user's, a store is not of its branch, the from store does not have enough stock, or the general setup has no `inter_branch_account` (`Approved` between two branches).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ValidationErrorEnvelope"
-              example:
-                code: 422
-                success: false
-                message: "Validation Failed. Not enough stock in the from store for product 159, batch 49 (stock 3). "
-                errors:
-                  quantity:
-                    - Not enough stock in the from store for product 159, batch 49 (stock 3).
+              examples:
+                stock:
+                  summary: Not enough stock
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. Not enough stock in the from store for product 159, batch 49 (stock 3). "
+                    errors:
+                      quantity:
+                        - Not enough stock in the from store for product 159, batch 49 (stock 3).
+                interBranchAccount:
+                  summary: Approved between two branches without the inter-branch account
+                  value:
+                    code: 422
+                    success: false
+                    message: "Validation Failed. The general setup has no account for: inter_branch_account. "
+                    errors:
+                      to_branch_id:
+                        - "The general setup has no account for: inter_branch_account."
 
         "500":
           description: Saving failed; nothing is saved. `errors` is `Server Error` when `APP_DEBUG` is off, the error details when it is on.
@@ -33265,9 +33310,9 @@ paths:
           every store, product and batch is checked: the from store must have enough stock, and the old
           to store must not have used the stock it received — otherwise `422`.
         - Saving uses the existing `TransferService::update()`, in one transaction: the old transfer's
-          stock is taken back (its stock summaries, `tout` / `tin` stock rows and general vouchers), the
+          stock is taken back (its stock summaries, `tout` / `tin` stock rows, general vouchers and journal), the
           transfer and its rows are saved again, and the stock is moved when the sent `status` is
-          `Approved`.
+          `Approved` (with the journal of `POST /transfers` between two branches).
         - If taking the old stock back fails — for example a store's stock summary row for a product and
           batch is not found — **nothing is changed** (the whole update is rolled back) and the API returns `500`.
         - `documents`: a path or an image file, as in create; not sent — kept. When a new document is
@@ -33510,6 +33555,11 @@ paths:
         (`tout`) and enter the to store (`tin`), and both stock summaries are updated. `422`
         (`errors.record`) when the from store does not have the goods any more.
 
+        Between two branches the transfer's `grand_total` is posted to the ledger too: from branch Dr
+        Inter-Branch / Cr Inventory Stock, to branch Dr Inventory Stock / Cr Inter-Branch (see `POST
+        /transfers`). `422` (`errors.record`) when the general setup has no `inter_branch_account`.
+        Between two stores of one branch nothing is posted.
+
         Only a `Pending` transfer can be changed; any other status gets `409`. No request body.
 
         Required permission: `module:transfer.menu:transfer.permission:status.approved`
@@ -33547,13 +33597,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-              example:
-                code: 422
-                success: false
-                message: Not enough stock in the from store for product 1, batch 1 (stock 2).
-                errors:
-                  record:
-                    - Not enough stock in the from store for product 1, batch 1 (stock 2).
+              examples:
+                stock:
+                  summary: Not enough stock
+                  value:
+                    code: 422
+                    success: false
+                    message: Not enough stock in the from store for product 1, batch 1 (stock 2).
+                    errors:
+                      record:
+                        - Not enough stock in the from store for product 1, batch 1 (stock 2).
+                interBranchAccount:
+                  summary: Between two branches without the inter-branch account
+                  value:
+                    code: 422
+                    success: false
+                    message: "The general setup has no account for: inter_branch_account."
+                    errors:
+                      record:
+                        - "The general setup has no account for: inter_branch_account."
         "404":
           description: Not numeric, not found, or its from and to branches are not both the user's.
           content:
@@ -48994,7 +49056,9 @@ paths:
           next groups of B to E at 0 and numbers the cost of goods row with the asset counters.) The amounts are the
           web page's.
 
-        No branch input: the user's branches (Spatie branch permissions; superadmin: every branch).
+        **Branches:** `branch_id` is a branch of the user, or `All` (the default): all of the user's branches (Spatie
+        branch permissions; superadmin: every branch); another branch gives `422`. With a branch, Brought Forward,
+        This Period and the totals count that branch only. The web page has no branch input.
 
         **Same code as the web page:** the input, the dates (a period that starts before the company opening date
         starts at it), the Journal helpers and the rows, sums and if-rules of the web view. Report title, company
@@ -49019,6 +49083,11 @@ paths:
           schema:
             type: string
           example: 01/01/2026 - 12/31/2026
+        - name: branch_id
+          in: query
+          description: A branch id of the user, or `All` (all of the user's branches; also when not sent or empty).
+          schema: {type: string, default: All}
+          example: All
       responses:
         '200':
           description: The report
@@ -49089,6 +49158,7 @@ paths:
                 message: Validation Failed.
                 errors:
                   date_range: ['The date range must be two dates, e.g. 01/01/2026 - 12/31/2026.']
+                  branch_id: ['The branch was not found or is not one of your branches.']
 
   /reports/accounts/income-statement:
     get:
@@ -49489,14 +49559,18 @@ paths:
       operationId: journalCheckReport
       description: |
         The Journal Check of the web page `account-report-journal-statement` (`AccountReport::journalCheck`,
-        `Journal::journalCheck()` and its view `accountReport/journalCheck`): the vouchers of the period (no forms
-        10 and 11) by date, in pages, each with its voucher type and number (`helper::getVoucherType()` /
+        `Journal::journalCheck()` and its view `accountReport/journalCheck`): the vouchers of the period
+        by date, in pages, each with its voucher type and number (`helper::getVoucherType()` /
         `getVoucher()`), its debit, credit and balance (debit - credit) and its journal lines (`journals`, the rows
         the web page opens under a voucher). `show_url` is the web voucher page of the report, `voucher_url` the
         voucher's own page.
 
-        The vouchers of the user's company and branches (Spatie branch permissions; superadmin: every branch; the web
-        page: every branch). `message` when the period has no voucher.
+        A transfer between two branches has two vouchers with the same number: `Transfer Out` (from branch) and
+        `Transfer In` (to branch).
+
+        **Branches:** `branch_id` is a branch of the user, or `All` (the default): all of the user's branches (Spatie
+        branch permissions; superadmin: every branch); another branch gives `422`. The web page shows every branch.
+        `message` when the period has no voucher.
 
         **Columns:** the rows have only the columns permitted for the user (see **Report columns** at the top).
 
@@ -49511,6 +49585,11 @@ paths:
           schema:
             type: string
           example: 01/01/2026 - 12/31/2026
+        - name: branch_id
+          in: query
+          description: A branch id of the user, or `All` (all of the user's branches; also when not sent or empty).
+          schema: {type: string, default: All}
+          example: All
         - name: page
           in: query
           schema: {type: integer, minimum: 1}
@@ -49612,6 +49691,7 @@ paths:
                 message: Validation Failed.
                 errors:
                   date_range: ['The date range must be two dates, e.g. 01/01/2026 - 12/31/2026.']
+                  branch_id: ['The branch was not found or is not one of your branches.']
 
   /reports/accounts/journal-check/{id}:
     get:
@@ -52566,6 +52646,7 @@ paths:
 
         - `customer_id=All`: a row per customer with a transaction (opening, payable, paid, balance) and the Grand-Total; the row `balance` and the Grand-Total `total_balance` take off the sales returns (the view: the row only).
         - One customer: `opening`, a row per ledger line (payment / invoice voucher, payment type, memo, `description` = the view's Description text with its parts `sales_details`, `cheque`, `account_name`) with a running `balance`.
+        - The `Opening Balance` row has the customer opening's own `voucher_no` (e.g. `COID00000005`, the customer's latest opening), not the number of the payment made for it (`SAIP…`).
         - `message` is always `null`: the web page shows its table for any result.
         - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch), for the web page too.
 
@@ -52791,6 +52872,7 @@ paths:
 
         - `customer_id=All`: a row per customer (opening, payable = sales - returns, paid = payments + pending cheques, balance) and the Grand Total.
         - One customer: the ledger lines, `net_total`, then `pending_cheques` and the Grand Total; one line counter runs through all of them (`opening_sl`, `pending_cheques_sl` are the numbers of the Opening and "List of pending cheque" lines).
+        - The `Opening Balance` row has the customer opening's own `voucher_no` (e.g. `COID00000005`, the customer's latest opening), not the number of the payment made for it (`SAIP…`).
         - `message` is always `null`.
         - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch), for the web page too.
 
@@ -54694,6 +54776,7 @@ paths:
 
         - `supplier_id=All`: a row per supplier with a payable or opening; `supplier_id` of a row is the one of its payments in the period (`0` without any), as the report sets it. Only the suppliers of the user's company.
         - One supplier: `opening` and a row per payment line with a running `balance`. The purchase link (`purchase_id`, `purchase_voucher_no`, `purchase_url`) is given only when the line has a purchase; a payment record has none, so they are `null` (the web page leaves the cell empty).
+        - An `Opening Balance` row has the supplier opening's own `voucher_no` and `voucher_url` (e.g. `SOID00000003`, the supplier's latest opening), not those of the payment made for it (`PAID…`).
         - `message` is always `null`.
         - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch), for the web page too.
 
@@ -55075,6 +55158,7 @@ paths:
         - The payments to suppliers, a payment register: `opening` = the payments before the period (a positive amount), `paid` = the payments of the period, `balance` = the total paid (opening + paid). It is not the amount owed: see Supplier Ledger Details for that. (The web page shows the opening as a negative number and adds it to the payments.)
         - `supplier_id=All`: a row per supplier with a payment before or in the period; `total_*` are the Grand-Total.
         - One supplier: `opening` and a row per payment with a running `balance` (opening + the payments so far). The purchase link fields are `null`, as Supplier Ledger Details.
+        - An `Opening Balance` row has the supplier opening's own `voucher_no` and `voucher_url` (e.g. `SOID00000003`, the supplier's latest opening), not those of the payment made for it (`PAID…`).
         - `message` is always `null`.
         - **Branches:** without `branch_id` (or with `All`), the rows of the user's branches (Spatie branch permissions; superadmin: every branch), for the web page too.
 
@@ -58638,13 +58722,13 @@ components:
               example: ","
             price_calculate_type:
               type: [string, "null"]
-              description: "`Round`: amounts are rounded to a whole number. Any other value: rounded to `price_decimal_point` places."
+              description: "How amounts are rounded. Every value, `Round` too, rounds to `price_decimal_point` places (use `0` there for whole numbers)."
               example: Round
             price_decimal_point:
               type: integer
               minimum: 0
               maximum: 6
-              description: Number of decimal places of the amounts.
+              description: Number of decimal places the amounts are rounded to and shown with, whatever the `price_calculate_type`.
               example: 2
             is_vat_and_sd:
               type: boolean
@@ -61799,7 +61883,7 @@ components:
             decimal_separate: {type: [string, "null"], description: "One of `options.decimal_separator` (now `,`, `-` or `.`). `null` when not set.", example: "."}
             thousand_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`). `null` when not set.", example: ","}
             price_calculate_type: {type: [string, "null"], description: One of `options.price_calculate_type`., example: Round}
-            price_decimal_point: {type: [integer, "null"], minimum: 0, maximum: 6, example: 2}
+            price_decimal_point: {type: [integer, "null"], minimum: 0, maximum: 6, description: "Decimal places the printed amounts are rounded to, with every `price_calculate_type` (`0`: whole numbers).", example: 2}
             discount_type:
               type: [array, "null"]
               description: The chosen discount types, one or more of `options.discount_type`. `null` when not set.
@@ -61900,6 +61984,8 @@ components:
             adjustment_account:
               $ref: "#/components/schemas/GeneralSetupAccount"
             inventory_stock:
+              $ref: "#/components/schemas/GeneralSetupAccount"
+            inter_branch_account:
               $ref: "#/components/schemas/GeneralSetupAccount"
             sales:
               $ref: "#/components/schemas/GeneralSetupAccount"
@@ -62057,7 +62143,7 @@ components:
             decimal_separate: {type: [string, "null"], description: "One of `options.decimal_separator` (now `,`, `-` or `.`). Must be different from `thousand_separate`. `null` clears it.", example: "."}
             thousand_separate: {type: [string, "null"], description: "One of `options.separator` (now `,` or `-`). Must be different from `decimal_separate`. `null` clears it.", example: ","}
             price_calculate_type: {type: [string, "null"], description: One of `options.price_calculate_type`., example: Round}
-            price_decimal_point: {type: [integer, "null"], minimum: 0, maximum: 6, example: 2}
+            price_decimal_point: {type: [integer, "null"], minimum: 0, maximum: 6, description: "Decimal places the printed amounts are rounded to, with every `price_calculate_type` (`0`: whole numbers).", example: 2}
             discount_type:
               type: [array, "null"]
               description: |
@@ -62162,6 +62248,7 @@ components:
             work_in_progress: {type: [integer, "null"], description: "Posting account - Assets.", example: 13}
             adjustment_account: {type: [integer, "null"], description: "Posting account - Income or Expense.", example: 42}
             inventory_stock: {type: [integer, "null"], description: "Posting account - Assets.", example: 9}
+            inter_branch_account: {type: [integer, "null"], description: "Posting account - Assets or Liability. The other side of Inventory Stock in a transfer between two branches; needed to approve one.", example: 61}
             sales: {type: [integer, "null"], description: "Posting account - Income.", example: 33}
             sales_return_account: {type: [integer, "null"], description: "Posting account - Income. Debited with sales returns (with or without reference); `sales` is used while it is not set.", example: 34}
             cost_of_goods: {type: [integer, "null"], description: "Posting account - Income or Expense.", example: 36}
